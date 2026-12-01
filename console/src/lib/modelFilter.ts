@@ -142,12 +142,42 @@ export function defaultChatModel(
   return (credentialed ?? candidates[0] ?? models[0])?.id ?? "";
 }
 
+// usableProviderIDs lists the providers whose operator credential is usable.
+export function usableProviderIDs(providers: ProviderRuntimeStatus[]): Set<string> {
+  return new Set(
+    providers
+      .filter((provider) => provider.operator_credential?.usable === true)
+      .map((provider) => provider.provider_id),
+  );
+}
+
+// servableChatModels keeps the chat models that a provider with a usable
+// operator credential serves for chat completions: the models a chat turn
+// can get an answer from today. An empty list with a non-empty catalog means
+// that no provider can answer yet, which the chat page states with a way to
+// Providers rather than opening on a model that fails on send.
+export function servableChatModels(
+  models: Model[],
+  providers: ProviderRuntimeStatus[],
+): Model[] {
+  const usable = usableProviderIDs(providers);
+  if (usable.size === 0) return [];
+  return models.filter((model) =>
+    (model.offerings ?? []).some(
+      (offering) => answersChatTurn(offering) && usable.has(offering.provider),
+    ),
+  );
+}
+
 // ChatReadiness says whether a chat turn on one model can get an answer for
 // this caller, and why. The console shows it beside each chat and compare
-// action, so a default the reader never chose is never silent.
+// action, so a default the reader never chose is never silent. fix names the
+// console page that repairs the state; the note links its label after the
+// text, so the sentence reads whole.
 export type ChatReadiness = {
   state: "ready" | "no_credential" | "unknown" | "unavailable";
   text: string;
+  fix?: { label: string; to: "/providers" };
 };
 
 // chatReadiness reads the catalog and the provider credentials. A model is
@@ -182,9 +212,7 @@ export function chatReadiness(
       text: "This key cannot read the provider credentials, so readiness is not known. A send shows whether a provider answers.",
     };
   }
-  const usable = new Set(
-    providers.filter((provider) => provider.operator_credential?.usable === true).map((provider) => provider.provider_id),
-  );
+  const usable = usableProviderIDs(providers);
   const serving = [
     ...new Set(
       (model.offerings ?? [])
@@ -197,7 +225,8 @@ export function chatReadiness(
   }
   return {
     state: "no_credential",
-    text: "No provider that serves this model has a usable credential. A send fails until an operator adds one in Providers.",
+    text: "No provider that serves this model has a usable credential. A send fails until an operator adds one in",
+    fix: { label: "Providers", to: "/providers" },
   };
 }
 

@@ -1,3 +1,4 @@
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { cloneElement, isValidElement, useId, type ReactNode } from "react";
 
 // Shared form scaffolding (DESIGN.md): 36px controls on the raised
@@ -95,18 +96,34 @@ export function GhostButton({
   );
 }
 
+const PRIMARY_CLASS =
+  "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50";
+
 export function PrimaryButton({
   children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button
-      type="button"
-      {...props}
-      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50"
-    >
+    <button type="button" {...props} className={PRIMARY_CLASS}>
       {children}
     </button>
+  );
+}
+
+// PrimaryLink is the primary action when the action goes to another page,
+// for example the one step an empty state names. It looks like PrimaryButton
+// and is a link, so it opens in a new tab and reads as navigation.
+export function PrimaryLink({
+  to,
+  children,
+}: {
+  to: LinkProps["to"];
+  children: React.ReactNode;
+}) {
+  return (
+    <Link to={to} className={PRIMARY_CLASS}>
+      {children}
+    </Link>
   );
 }
 

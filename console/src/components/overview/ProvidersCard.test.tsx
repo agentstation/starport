@@ -8,10 +8,17 @@ import type { ProviderRuntimeStatus } from "@/lib/api";
 
 import { credentialBlocked, ProvidersCard } from "./ProvidersCard";
 
-// The card's one read is the provider status. Each test sets the
-// providers the stub answers with.
+// The card reads the provider status and the catalog. Each test sets the
+// providers the stub answers with; the catalog lists one model for each of
+// groq, anthropic, and openai, and none for ollama.
 const gateway = vi.hoisted(() => ({
   providers: [] as unknown[],
+  models: [
+    { id: "meta/llama-3.1-8b", offerings: [{ provider: "groq", provider_model_id: "llama-3.1-8b" }] },
+    { id: "meta/llama-3.3-70b", offerings: [{ provider: "groq", provider_model_id: "llama-3.3-70b" }] },
+    { id: "anthropic/claude-fable-5", offerings: [{ provider: "anthropic", provider_model_id: "claude-fable-5" }] },
+    { id: "openai/gpt-x", offerings: [{ provider: "openai", provider_model_id: "gpt-x" }] },
+  ] as unknown[],
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -23,6 +30,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       catalog_generation_id: "gen-0123456789abcdef",
       providers: gateway.providers,
     }),
+    listModels: async () => gateway.models,
   };
 });
 
@@ -124,7 +132,9 @@ test("a count of zero explains itself instead of opening an empty list", async (
   mount();
 
   fireEvent.click(await screen.findByTestId("count-usable"));
-  expect(await screen.findByText("No provider credential is usable.")).toBeTruthy();
+  expect(
+    await screen.findByText("No provider holds a usable credential for a catalog model."),
+  ).toBeTruthy();
   expect(screen.queryByTestId("count-usable-list")).toBeNull();
 });
 
@@ -148,4 +158,38 @@ test("credentialBlocked falls back to the state when the reason is absent", () =
     { providerId: "a", reason: "credential source denied" },
     { providerId: "b", reason: "refreshing" },
   ]);
+});
+
+const ollama: ProviderRuntimeStatus = {
+  provider_id: "ollama",
+  adapter: { state: "no_offerings" },
+  operator_credential: { state: "ready", usable: true },
+};
+
+// A first run often holds one usable credential: the local runtime that
+// needs none. It serves no catalog model, so it answers nothing, and the
+// card must not call it usable. The card counts what the usable providers
+// actually route instead.
+test("a usable credential for a provider with no catalog models is not usable", async () => {
+  gateway.providers = [ollama, invalid, unconfigured];
+  mount();
+
+  const list = await screen.findByTestId("credential-reasons");
+  expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+    "anthropicauthentication failed",
+    "ollamaserves no catalog models",
+  ]);
+  expect(screen.getByText("Credentialed").nextElementSibling?.textContent).toBe("2");
+  expect(screen.getByText("Usable").nextElementSibling?.textContent).toBe("0");
+  expect(screen.getByText("Routable models").nextElementSibling?.textContent).toBe("0");
+});
+
+test("routable models counts the catalog models a usable provider serves", async () => {
+  gateway.providers = [usable, invalid, ollama];
+  mount();
+
+  const routable = await screen.findByTestId("count-routable");
+  expect(routable.getAttribute("href")).toBe("/models");
+  expect(screen.getByText("Routable models").nextElementSibling?.textContent).toBe("2");
+  expect(screen.getByText("Usable").nextElementSibling?.textContent).toBe("1");
 });

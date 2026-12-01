@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ArrowDown, PanelLeftClose, PanelLeftOpen, PlugZap, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -15,6 +15,8 @@ import { ReadinessNote } from "@/components/chat/Readiness";
 import { AssistantMessage, UserMessage } from "@/components/chat/Messages";
 import { supportsReasoning } from "@/components/chat/ModelPicker";
 import { ThreadList } from "@/components/chat/ThreadList";
+import { Empty } from "@/components/ui/Empty";
+import { PrimaryLink } from "@/components/ui/Form";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   ApiError,
@@ -23,7 +25,12 @@ import {
 } from "@/lib/api";
 import { queries } from "@/lib/queries";
 import type { Attachment, ContentPart } from "@/lib/attachments";
-import { chatReadiness, defaultChatModel } from "@/lib/modelFilter";
+import {
+  chatReadiness,
+  defaultChatModel,
+  servableChatModels,
+  usableProviderIDs,
+} from "@/lib/modelFilter";
 import { useShellTier } from "@/lib/useMediaQuery";
 import {
   DEFAULT_PARAMS,
@@ -171,11 +178,7 @@ function ChatPage() {
     if (!models.data?.length) return;
     // Wait for the credential picture; a status error ends the wait.
     if (status.isPending) return;
-    const usable = new Set(
-      (status.data?.providers ?? [])
-        .filter((provider) => provider.operator_credential?.usable === true)
-        .map((provider) => provider.provider_id),
-    );
+    const usable = usableProviderIDs(status.data?.providers ?? []);
     const chosen = defaultChatModel(newModel, models.data, usable);
     if (chosen && chosen !== newModel) setNewModel(chosen);
   }, [newModel, models.data, status.isPending, status.data]);
@@ -235,6 +238,16 @@ function ChatPage() {
       ? undefined
       : chatReadiness(model, models.data, providers);
   const params = active ? active.params : newParams;
+  // A catalog with models but no provider that can answer a chat turn opens
+  // on an empty state that leads to Providers, not on a composer whose first
+  // send fails. Without provider status (a key that cannot read it) the
+  // console cannot tell, so the composer stays.
+  const noProvider =
+    !models.isPending &&
+    !status.isPending &&
+    Boolean(models.data?.length) &&
+    providers !== undefined &&
+    servableChatModels(models.data ?? [], providers).length === 0;
 
   const setModel = (next: string) => {
     rememberModel(next);
@@ -755,9 +768,21 @@ function ChatPage() {
               <h1 className="mb-6 text-center text-2xl font-semibold">
                 Try a model through this gateway
               </h1>
-              {composer}
-              {readiness && <ReadinessNote readiness={readiness} className="mt-2" />}
-              {!startersDismissed && (
+              {noProvider ? (
+                <Empty
+                  icon={PlugZap}
+                  action={<PrimaryLink to="/providers">Open Providers</PrimaryLink>}
+                >
+                  No provider with a usable credential serves a chat model yet, so
+                  nothing can answer a message.
+                </Empty>
+              ) : (
+                composer
+              )}
+              {!noProvider && readiness && (
+                <ReadinessNote readiness={readiness} className="mt-2" />
+              )}
+              {!noProvider && !startersDismissed && (
                 <div className="mt-4">
                   <div className="mb-2 flex items-center justify-between">
                     <p className="text-xs font-medium text-text-4">
