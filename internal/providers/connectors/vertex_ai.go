@@ -16,11 +16,6 @@ type VertexAIConnector struct {
 	googleBaseConnector
 }
 
-// NewVertexAIConnector creates a new Vertex AI connector
-func NewVertexAIConnector(config ProviderConfig) (*VertexAIConnector, error) {
-	return newGoogleCloudConnector(string(catalogs.ProviderIDGoogleVertex), config)
-}
-
 func newGoogleCloudConnector(provider string, config ProviderConfig) (*VertexAIConnector, error) {
 	if err := config.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
