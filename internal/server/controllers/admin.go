@@ -420,6 +420,8 @@ func budgetUsage(
 func isKeyValidationError(err error) bool {
 	return errors.Is(err, apikey.ErrInvalidName) ||
 		errors.Is(err, apikey.ErrMissingScopes) ||
+		errors.Is(err, apikey.ErrSCIMScopeAlone) ||
+		errors.Is(err, apikey.ErrSCIMScopeReserved) ||
 		errors.Is(err, apikey.ErrInvalidScope) ||
 		errors.Is(err, apikey.ErrInvalidModel) ||
 		errors.Is(err, apikey.ErrInvalidExpiration) ||
@@ -502,6 +504,11 @@ func (h *AdminController) UpdateKey(w http.ResponseWriter, r *http.Request) {
 		apiKey.Active = *req.Active
 	}
 
+	// Only the SCIM token endpoint adds or removes the scim scope.
+	if apiKey.IsSCIM() != record.APIKey.IsSCIM() {
+		dto.WriteError(w, http.StatusBadRequest, dto.ErrorTypeInvalidRequest, apikey.ErrSCIMScopeReserved.Error())
+		return
+	}
 	if err := apiKey.Validate(); err != nil {
 		dto.WriteError(w, http.StatusBadRequest, dto.ErrorTypeInvalidRequest, err.Error())
 		return

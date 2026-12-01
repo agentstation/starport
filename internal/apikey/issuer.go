@@ -99,6 +99,9 @@ func (i *Issuer) Issue(ctx context.Context, request IssueRequest) (IssueResult, 
 	if i == nil || i.repository == nil {
 		return IssueResult{}, ErrIssuerRequired
 	}
+	if err := refuseSCIM(request); err != nil {
+		return IssueResult{}, err
+	}
 	return i.issue(ctx, request, i.repository.Create)
 }
 
@@ -106,6 +109,9 @@ func (i *Issuer) Issue(ctx context.Context, request IssueRequest) (IssueResult, 
 func (i *Issuer) IssueInitial(ctx context.Context, request IssueRequest) (IssueResult, error) {
 	if i == nil || i.repository == nil {
 		return IssueResult{}, ErrIssuerRequired
+	}
+	if err := refuseSCIM(request); err != nil {
+		return IssueResult{}, err
 	}
 	return i.issue(ctx, request, i.repository.CreateInitial)
 }

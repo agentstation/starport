@@ -211,6 +211,10 @@ func (s *RepositorySource) callerKey(ctx context.Context, caller Identity) (apik
 	subject, session := strings.CutPrefix(caller.Subject, SessionSubjectPrefix)
 	if !session {
 		key, err := s.keys.GetByHash(ctx, caller.Subject)
+		// A SCIM token reaches only the SCIM routes, so it never gets a bundle.
+		if err == nil && key.APIKey.IsSCIM() {
+			return apikey.Record{}, nil, ErrDenied
+		}
 		return key, nil, err
 	}
 	if s.users == nil || s.grants == nil {

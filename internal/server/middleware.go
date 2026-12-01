@@ -299,6 +299,12 @@ func (m *AuthMiddleware) RequireAPIKey(next http.Handler) http.Handler {
 
 		apiKeyModel := record.APIKey
 
+		// A SCIM token reaches only the SCIM routes.
+		if apiKeyModel.IsSCIM() {
+			writeProtocolError(w, r, http.StatusForbidden, "permission_error", "Account or key access denied")
+			return
+		}
+
 		// Check if key is active
 		if !apiKeyModel.Active {
 			writeProtocolError(w, r, http.StatusForbidden, "permission_error", "API key is disabled")
