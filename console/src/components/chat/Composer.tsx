@@ -432,8 +432,12 @@ export function Composer({
     (compareActive ? compareCount >= 2 : Boolean(model));
 
   return (
-    <div className="relative rounded-xl border border-border-2 bg-bg-raised">
+    <div
+      data-focus-ring="card"
+      className="relative rounded-xl border border-border-2 bg-bg-raised transition-colors duration-150 ease-standard"
+    >
       <textarea
+        data-focus-ring="field"
         ref={textareaRef}
         value={draft}
         onChange={(event) => onDraftChange(event.target.value)}

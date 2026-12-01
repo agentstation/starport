@@ -351,6 +351,11 @@ after the first send.
 - **Bottom-right:** the **model picker trigger** (`provider icon · short
   model name · ▾`), an effort selector when the model supports reasoning, a
   params popover (temperature, max tokens, routing), and the send button.
+- Focus: the textarea has no border, so the card carries its focus. While
+  the textarea holds focus the card shows the accent border and the
+  two-layer ring (`--shadow-focus`), and the textarea shows none. Mark the
+  card `data-focus-ring="card"` and the field `data-focus-ring="field"`;
+  `tokens.css` owns the rule.
 - Send: muted when empty → accent fill when text present → morphs to a Stop
   square during streaming (same position; Stop aborts upstream). Enter
   sends; Shift+Enter newline; Esc stops; drafts persist per thread.
