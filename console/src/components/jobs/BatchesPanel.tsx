@@ -134,7 +134,7 @@ function FileDownload({
   };
   return (
     <GhostButton onClick={() => void collect()} disabled={busy} title={`Download ${fileID}`}>
-      <Download className="mr-1.5 size-3.5" />
+      <Download className="size-3.5" />
       {busy ? "Fetching…" : label}
     </GhostButton>
   );

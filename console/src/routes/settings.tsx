@@ -293,7 +293,7 @@ function ChatDataSection() {
       </p>
       <div className="mt-3 flex gap-2">
         <GhostButton onClick={exportJson} disabled={count === 0}>
-          <Download className="mr-1.5 size-4" />
+          <Download className="size-4" />
           Export JSON
         </GhostButton>
         <button

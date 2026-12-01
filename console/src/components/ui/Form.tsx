@@ -88,7 +88,7 @@ export function GhostButton({
     <button
       type="button"
       {...props}
-      className="flex h-9 items-center rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover disabled:opacity-50"
+      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover disabled:opacity-50"
     >
       {children}
     </button>
@@ -103,7 +103,7 @@ export function PrimaryButton({
     <button
       type="button"
       {...props}
-      className="flex h-9 items-center gap-1.5 rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50"
+      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50"
     >
       {children}
     </button>
@@ -121,7 +121,7 @@ export function DestructiveButton({
     <button
       type="button"
       {...props}
-      className="flex h-9 items-center gap-1.5 rounded-sm bg-error px-4 text-sm font-medium text-error-ink transition-opacity duration-150 ease-standard hover:opacity-90 disabled:opacity-50"
+      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-error px-4 text-sm font-medium text-error-ink transition-opacity duration-150 ease-standard hover:opacity-90 disabled:opacity-50"
     >
       {children}
     </button>

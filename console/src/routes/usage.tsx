@@ -833,7 +833,7 @@ function UsagePage() {
           onClick={() => void exportRows("ndjson")}
           title="Download the filtered rows as NDJSON, one JSON record per line"
         >
-          <Download className="mr-1.5 size-3.5" aria-hidden="true" />
+          <Download className="size-3.5" aria-hidden="true" />
           {exporting === "ndjson" ? "Exporting…" : "Export NDJSON"}
         </GhostButton>
         <GhostButton
@@ -841,7 +841,7 @@ function UsagePage() {
           onClick={() => void exportRows("csv")}
           title="Download the filtered rows as CSV"
         >
-          <Download className="mr-1.5 size-3.5" aria-hidden="true" />
+          <Download className="size-3.5" aria-hidden="true" />
           {exporting === "csv" ? "Exporting…" : "Export CSV"}
         </GhostButton>
         </div>
