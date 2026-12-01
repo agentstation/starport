@@ -71,6 +71,10 @@ describe("scope pills", () => {
     );
     expect(screen.getByTestId("admin").textContent).toBe("all scopes");
     expect(screen.getByTestId("wildcard").textContent).toBe("all scopes");
+    // Law 1: amber marks action, links, focus, and selection. A scope chip is
+    // none of them, so the all-scopes chip carries no accent.
+    const allScopes = screen.getByTestId("admin").firstElementChild?.className ?? "";
+    expect(allScopes).not.toMatch(/accent/);
     const many = screen.getByTestId("many");
     expect(many.textContent).toBe("chat:writeembeddings:writeimages:writeaudio:write+2");
     expect(

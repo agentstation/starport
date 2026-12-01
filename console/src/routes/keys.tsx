@@ -88,8 +88,11 @@ function ScopePill({ scope }: { scope: string }) {
 
 // ScopePills reads a key's scopes. The admin scope and the wildcard the
 // local operator key carries each stand for every scope, so they read as
-// that in words. Past four scopes, the rest fold into a count whose
-// tooltip lists them.
+// that in words. The chip is neutral like every other scope chip: amber is
+// reserved for action, links, focus, and selection (DESIGN.md law 1), and an
+// all-scopes key is the normal state of the operator's own key, so a warning
+// tint on every operator row would be noise, not a risk signal. Past four
+// scopes, the rest fold into a count whose tooltip lists them.
 export function ScopePills({ scopes }: { scopes: string[] }) {
   if (scopes.length === 0) return <span className="text-text-4">—</span>;
   const everyScope = scopes.find((scope) => scope === "admin" || scope === "*");
@@ -97,7 +100,7 @@ export function ScopePills({ scopes }: { scopes: string[] }) {
     return (
       <span
         title={everyScope}
-        className="inline-flex h-5 items-center rounded-xs bg-accent-tint px-1.5 text-xs text-accent-link"
+        className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-2"
       >
         all scopes
       </span>
