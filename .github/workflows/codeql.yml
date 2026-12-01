@@ -1,0 +1,86 @@
+name: CodeQL
+
+# Advanced setup that replaces CodeQL default setup. The languages, the
+# default query suite, and the `/language:<lang>` categories match default
+# setup, so the existing alerts carry over. The Go analysis also runs the
+# alert-suppression query, and on main the dismiss step closes each alert
+# that a reviewed suppression comment marks. See docs/SECURITY-POSTURE.md
+# ("Code scanning suppressions") for the comment rule.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 8 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOTOOLCHAIN: go1.27.4
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+            packs: ''
+          - language: go
+            build-mode: autobuild
+            packs: codeql/go-queries:AlertSuppression.ql
+          - language: javascript-typescript
+            build-mode: none
+            packs: ''
+          - language: python
+            build-mode: none
+            packs: ''
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          packs: ${{ matrix.packs }}
+
+      - name: Perform CodeQL analysis
+        id: analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          output: sarif-results
+
+      # Dismissal is repository-wide state, so only main changes it. A pull
+      # request shows its alerts until its suppression comment reaches main.
+      - name: Dismiss alerts that a suppression comment marks
+        if: github.ref == 'refs/heads/main' && matrix.language == 'go'
+        uses: advanced-security/dismiss-alerts@a18f986bdb40edba0dd7a74382c15d4a3d50a1c8 # v2.0.3
+        with:
+          sarif-id: ${{ steps.analyze.outputs.sarif-id }}
+          sarif-file: sarif-results
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

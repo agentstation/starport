@@ -301,6 +301,30 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 - Keep GitHub Actions supply-chain pins intact. The
   `verify-action-pins.sh` gate refuses an unpinned action.
 
+## Code scanning suppressions
+
+CodeQL runs from `.github/workflows/codeql.yml`. The Go analysis also runs
+the alert-suppression query. On `main`, the workflow dismisses each alert
+that a suppression comment marks. The dismissal is "won't fix" with the
+comment "Suppressed via SARIF". If you remove the comment, the next run on
+`main` opens the alert again. Thus a suppression comment is a dismissal, and
+its review is the only review of that dismissal.
+
+The rule:
+
+- Use `// codeql[<query-id>]` only for a proved false positive. Put the
+  proof in the pull request.
+- Put the reason in the same comment, after the bracket, for example
+  `// codeql[go/weak-sensitive-data-hashing] Integrity hash over audit
+  fields; no password reaches it.`
+- Put the comment on its own line, directly above the flagged line. It
+  covers that one line only.
+- Never use it on a real finding. Fix the code.
+
+The `verify-codeql-suppressions.sh` gate refuses a comment without a reason
+and any comment in a file that holds a confirmed real finding
+(`internal/credentials/encryption.go`).
+
 ## Verification gates
 
 | Gate | Holds |
@@ -311,6 +335,7 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 | `verify-enterprise-readiness.sh` | the audit trail, signed webhooks, and this document's link from the README |
 | `verify-doc-links.sh` | every link in this document resolves |
 | `verify-action-pins.sh` | pinned GitHub Actions |
+| `verify-codeql-suppressions.sh` | each CodeQL suppression comment has a reason and avoids a real finding |
 | `verify-dependency-direction.sh` | package dependency direction around the credential seams |
 
 Run any gate with `bash scripts/<gate>.sh` from the repository root.
