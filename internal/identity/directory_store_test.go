@@ -195,30 +195,34 @@ func TestListDirectoryFiltersAndPagesInTheStore(t *testing.T) {
 // a directory user stored before the keys existed: it is not listed and its
 // name is not held until the next write stores its keys.
 func TestKeylessDirectoryRowWaitsForItsNextWrite(t *testing.T) {
-	db := identityReplayDB(t, identityReplayConfig(t, "sqlite"))
-	repositories, err := Open(db)
-	require.NoError(t, err)
-	users := repositories.Users
-	ctx := t.Context()
-	created, err := users.Create(ctx, directoryUser("ada", "ada@example.com", "ext-ada"))
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `UPDATE users SET directory_user_key = NULL, directory_external_key = NULL WHERE id = 'ada'`)
-	require.NoError(t, err)
+	for _, backend := range directoryBackends {
+		t.Run(backend, func(t *testing.T) {
+			db := identityReplayDB(t, identityReplayConfig(t, backend))
+			repositories, err := Open(db)
+			require.NoError(t, err)
+			users := repositories.Users
+			ctx := t.Context()
+			created, err := users.Create(ctx, directoryUser("ada", "ada@example.com", "ext-ada"))
+			require.NoError(t, err)
+			_, err = db.ExecContext(ctx, `UPDATE users SET directory_user_key = NULL, directory_external_key = NULL WHERE id = 'ada'`)
+			require.NoError(t, err)
 
-	_, total, err := users.ListDirectory(ctx, DirectoryUserQuery{Limit: 10})
-	require.NoError(t, err)
-	require.Zero(t, total)
-	_, err = users.GetByDirectoryUserName(ctx, "ada@example.com")
-	require.ErrorIs(t, err, ErrUserNotFound)
+			_, total, err := users.ListDirectory(ctx, DirectoryUserQuery{Limit: 10})
+			require.NoError(t, err)
+			require.Zero(t, total)
+			_, err = users.GetByDirectoryUserName(ctx, "ada@example.com")
+			require.ErrorIs(t, err, ErrUserNotFound)
 
-	directory, err := NewDirectory(repositories, RoleMapping{})
-	require.NoError(t, err)
-	_, err = directory.ReplaceUser(ctx, "ada", DirectoryProfile{UserName: "ada@example.com", ExternalID: "ext-ada"}, true, created.Revision)
-	require.NoError(t, err)
-	page, total, err := users.ListDirectory(ctx, DirectoryUserQuery{ExternalID: "ext-ada", Limit: 10})
-	require.NoError(t, err)
-	require.Equal(t, 1, total)
-	require.Equal(t, []string{"ada"}, userIDs(page))
+			directory, err := NewDirectory(repositories, RoleMapping{})
+			require.NoError(t, err)
+			_, err = directory.ReplaceUser(ctx, "ada", DirectoryProfile{UserName: "ada@example.com", ExternalID: "ext-ada"}, true, created.Revision)
+			require.NoError(t, err)
+			page, total, err := users.ListDirectory(ctx, DirectoryUserQuery{ExternalID: "ext-ada", Limit: 10})
+			require.NoError(t, err)
+			require.Equal(t, 1, total)
+			require.Equal(t, []string{"ada"}, userIDs(page))
+		})
+	}
 }
 
 // TestDirectoryCreateUserRaceAnswersTaken drives the directory itself: of
@@ -226,9 +230,17 @@ func TestKeylessDirectoryRowWaitsForItsNextWrite(t *testing.T) {
 // other gets ErrDirectoryUserTaken, also when they race to adopt the same
 // existing user.
 func TestDirectoryCreateUserRaceAnswersTaken(t *testing.T) {
-	for _, adopt := range []bool{false, true} {
-		t.Run(fmt.Sprintf("adopt=%t", adopt), func(t *testing.T) {
-			repositories := directoryStore(t, "sqlite")
+	for _, run := range []struct {
+		backend string
+		adopt   bool
+	}{
+		{"sqlite", false}, {"sqlite", true},
+		{"postgres", false}, {"postgres", true},
+		{"mysql", false}, {"mysql", true},
+	} {
+		backend, adopt := run.backend, run.adopt
+		t.Run(fmt.Sprintf("%s/adopt=%t", backend, adopt), func(t *testing.T) {
+			repositories := directoryStore(t, backend)
 			ctx := t.Context()
 			if adopt {
 				_, err := repositories.Users.Create(ctx, User{ID: "existing", Subject: "google:ada", Email: "ada@example.com", EmailVerified: true})
