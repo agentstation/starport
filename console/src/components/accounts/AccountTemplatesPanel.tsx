@@ -23,6 +23,7 @@ import {
 } from "@/lib/api";
 import { queries } from "@/lib/queries";
 import { announce } from "@/lib/mutations";
+import { useAdminReadOnly } from "@/lib/useGatewayAccess";
 import { cn } from "@/lib/utils";
 
 // AccountTemplatesPanel manages the account templates this gateway holds. A
@@ -39,6 +40,7 @@ const STRATEGIES = Object.keys(
 // policy rules an account has, saved to the template instead of any account.
 function TemplateEditor({ template }: { template: AccountTemplate }) {
   const queryClient = useQueryClient();
+  const readOnly = useAdminReadOnly();
   const [name, setName] = useState(template.name ?? "");
   const [strategy, setStrategy] = useState<CredentialStrategy>(
     template.credential_strategy ?? "operator_first",
@@ -67,6 +69,7 @@ function TemplateEditor({ template }: { template: AccountTemplate }) {
           onChange={(event) => setName(event.target.value)}
           aria-label="Template name"
           autoComplete="off"
+          disabled={readOnly}
           className={INPUT_CLASS}
         />
       </Field>
@@ -80,6 +83,7 @@ function TemplateEditor({ template }: { template: AccountTemplate }) {
             setStrategy(event.target.value as CredentialStrategy)
           }
           aria-label="Template credential strategy"
+          disabled={readOnly}
         >
           {STRATEGIES.map((option) => (
             <option key={option} value={option}>
@@ -88,14 +92,16 @@ function TemplateEditor({ template }: { template: AccountTemplate }) {
           ))}
         </Select>
       </Field>
-      <div>
-        <PrimaryButton
-          onClick={() => save.mutate()}
-          disabled={save.isPending}
-        >
-          Save template
-        </PrimaryButton>
-      </div>
+      {!readOnly && (
+        <div>
+          <PrimaryButton
+            onClick={() => save.mutate()}
+            disabled={save.isPending}
+          >
+            Save template
+          </PrimaryButton>
+        </div>
+      )}
       {error && <p className="text-xs text-error">Save failed: {error}</p>}
 
       {/* The same policy editor an account has, landing on the template. */}
@@ -188,6 +194,8 @@ function CreateTemplateForm({ onCreated }: { onCreated: () => void }) {
 
 export function AccountTemplatesPanel({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
+  // An auditor reads the templates and changes none.
+  const readOnly = useAdminReadOnly();
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -272,14 +280,16 @@ export function AccountTemplatesPanel({ onClose }: { onClose: () => void }) {
                           ]
                         }
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setDeleting(template.id)}
-                        aria-label={`Delete the ${template.id} template`}
-                        className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleting(template.id)}
+                          aria-label={`Delete the ${template.id} template`}
+                          className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      )}
                     </div>
                     {open === template.id && (
                       <div className="mt-3">
@@ -300,16 +310,18 @@ export function AccountTemplatesPanel({ onClose }: { onClose: () => void }) {
                 }}
               />
             ) : (
-              <div>
-                <GhostButton
-                  onClick={() => {
-                    setOpen(null);
-                    setCreating(true);
-                  }}
-                >
-                  New template
-                </GhostButton>
-              </div>
+              !readOnly && (
+                <div>
+                  <GhostButton
+                    onClick={() => {
+                      setOpen(null);
+                      setCreating(true);
+                    }}
+                  >
+                    New template
+                  </GhostButton>
+                </div>
+              )
             )}
           </div>
         </SheetBody>

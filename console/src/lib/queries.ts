@@ -87,6 +87,14 @@ export const queries = {
     queryOptions({ queryKey: ["webhooks"], queryFn: ({ signal }) => api.webhookSummary({ signal }) }),
   authMode: () =>
     queryOptions({ queryKey: ["auth-mode"], queryFn: ({ signal }) => api.readAuthMode({ signal }) }),
+  // The admin-plane answer belongs to one credential, so the session
+  // identity sits in the key. A new key or session reads its own answer
+  // rather than showing the last one until a refetch lands.
+  adminAccess: (session: string) =>
+    queryOptions({
+      queryKey: ["admin-access", session],
+      queryFn: ({ signal }) => api.getAdminAccess({ signal }),
+    }),
   configSchema: () =>
     queryOptions({
       queryKey: ["config-schema"],

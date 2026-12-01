@@ -19,7 +19,7 @@ import {
 import { queries, settle } from "@/lib/queries";
 import { optionalString } from "@/lib/search";
 import { formatNanoUSD } from "@/lib/format";
-import { useGatewayAccess } from "@/lib/useGatewayAccess";
+import { useAdminReadOnly, useGatewayAccess } from "@/lib/useGatewayAccess";
 import { announce, report } from "@/lib/mutations";
 
 // A team is the operator's grouping lever: grant an account to a team once
@@ -39,6 +39,7 @@ export const Route = createFileRoute("/teams")({
 
 function TeamsPage() {
   const access = useGatewayAccess();
+  const readOnly = useAdminReadOnly();
   const queryClient = useQueryClient();
   const { selected } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -134,14 +135,16 @@ function TeamsPage() {
                     <RowAction onClick={() => setSelected(team.id)}>
                       open
                     </RowAction>
-                    <button
-                      type="button"
-                      onClick={() => setDeleting(team)}
-                      aria-label={`Delete the ${team.name} team`}
-                      className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleting(team)}
+                        aria-label={`Delete the ${team.name} team`}
+                        className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -160,7 +163,7 @@ function TeamsPage() {
         title="Teams"
         description="Grant an account to a team once and everyone on its roster reaches it, including whoever joins later."
         actions={
-          !identityOff && (
+          !identityOff && !readOnly && (
             <div className="flex items-center gap-2">
               <input
                 value={draftName}

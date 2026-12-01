@@ -8,6 +8,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
+	"github.com/agentstation/starport/internal/audit"
+	"github.com/agentstation/starport/internal/identity"
 	"github.com/agentstation/starport/internal/localauth"
 )
 
@@ -22,8 +24,9 @@ type IdentityAuthenticator interface {
 	// Begin redirects the browser to the named provider's consent page.
 	Begin(w http.ResponseWriter, r *http.Request, provider string) error
 	// Complete verifies the provider's callback and returns the one-time
-	// claim the identity grant redeems.
-	Complete(w http.ResponseWriter, r *http.Request, provider string) (string, error)
+	// claim the identity grant redeems, with any role change the operator's
+	// role mapping applied on the way.
+	Complete(w http.ResponseWriter, r *http.Request, provider string) (identity.Completion, error)
 }
 
 // ConsoleIdentityController serves the third way into a console session: a
@@ -33,6 +36,7 @@ type IdentityAuthenticator interface {
 type ConsoleIdentityController struct {
 	authenticator IdentityAuthenticator
 	gate          *localauth.Gate
+	audit         AuditRecorder
 	// now is injected so a test can control session expiry. Production passes
 	// nil and gets time.Now.
 	now func() time.Time
@@ -95,13 +99,20 @@ func (c *ConsoleIdentityController) Callback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	provider := chi.URLParam(r, "provider")
-	claim, err := c.authenticator.Complete(w, r, provider)
+	completion, err := c.authenticator.Complete(w, r, provider)
 	if err != nil {
 		c.refuse(w, r, err)
 		return
 	}
+	// The mapping changed the role while the person arrived, so the person
+	// is the actor and the action names the mapping as the cause. The role
+	// is already stored: the record lands even when the session below fails.
+	if change := completion.RoleChange; change != nil {
+		recordAudit(r.Context(), c.audit, audit.ActorUserPrefix+completion.Subject,
+			"user_role.map", change.UserID+"/"+string(change.To), nil)
+	}
 	value, session, err := c.gate.MintSession(
-		localauth.GrantIdentity, localauth.GrantRequest{Claim: claim}, c.clock())
+		localauth.GrantIdentity, localauth.GrantRequest{Claim: completion.Claim}, c.clock())
 	if err != nil {
 		c.refuse(w, r, err)
 		return

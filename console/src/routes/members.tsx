@@ -61,7 +61,7 @@ function MembersPage() {
       </p>
     );
   } else if (members.isPending) {
-    body = <TableSkeleton columns={5} />;
+    body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
     body = (
       <p className="text-base text-text-3">
@@ -78,6 +78,7 @@ function MembersPage() {
               <th className="px-4 py-2.5">Subject</th>
               <th className="px-4 py-2.5">Name</th>
               <th className="px-4 py-2.5">Email</th>
+              <th className="px-4 py-2.5">Role</th>
               <th className="px-4 py-2.5">Resolved</th>
               <th className="px-4 py-2.5" />
             </tr>
@@ -102,6 +103,12 @@ function MembersPage() {
                   {member.display_name || "—"}
                 </td>
                 <td className="px-4 py-2 text-text-2">{member.email || "—"}</td>
+                <td className="px-4 py-2 text-text-2" data-testid="member-role-cell">
+                  {member.role ?? "member"}
+                  {member.role_source === "mapping" && (
+                    <span className="text-xs text-text-3"> · mapped</span>
+                  )}
+                </td>
                 <td className="px-4 py-2 text-xs text-text-3">
                   <RelativeTime iso={member.created_at} />
                 </td>
@@ -126,11 +133,11 @@ function MembersPage() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Members"
-        description="The users an identity provider resolved for this gateway. Open one to grant an account directly, or grant through a team."
+        description="The users an identity provider resolved for this gateway. Open one to set the role or grant an account directly, or grant through a team."
       />
       {body}
       {open && (
-        <MemberDetailPanel member={open} onClose={() => setSelected(null)} />
+        <MemberDetailPanel key={open.id} member={open} onClose={() => setSelected(null)} />
       )}
     </div>
   );

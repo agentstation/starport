@@ -24,11 +24,16 @@ type User struct {
 	ID string `json:"id"`
 	// Subject is the provider-qualified external identity subject, such as
 	// "google:114380...". It never changes for the life of the user.
-	Subject     string    `json:"subject"`
-	Email       string    `json:"email,omitempty"`
-	DisplayName string    `json:"display_name,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Subject     string `json:"subject"`
+	Email       string `json:"email,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+	// Role is the stored role: absent for member, otherwise auditor or
+	// admin. Read it through EffectiveRole.
+	Role Role `json:"role,omitempty"`
+	// RoleSource names what set Role. It is absent exactly when Role is.
+	RoleSource RoleSource `json:"role_source,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // Team is a named group of users. Access granted to a team reaches every
@@ -130,6 +135,9 @@ func (u User) Validate() error {
 	}
 	if len(u.DisplayName) > maxNameLength {
 		return ErrInvalidName
+	}
+	if err := u.validateRole(); err != nil {
+		return err
 	}
 	if !u.UpdatedAt.IsZero() && u.UpdatedAt.Before(u.CreatedAt) {
 		return ErrInvalidTimestamps

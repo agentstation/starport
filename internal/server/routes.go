@@ -132,9 +132,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			r.Get("/auth/mode", s.controllers.Auth.Mode)
 		})
 
-		// Operator diagnostics do not dispatch inference or consume account budgets.
-		r.With(s.requireAPIKey, s.requireAdmin).Get("/admin/info", s.controllers.Admin.SystemInfo)
-		r.With(s.requireAPIKey, s.requireAdmin).Get("/admin/catalog/status", s.controllers.Catalog.Status)
+		// Operator diagnostics do not dispatch inference or consume account
+		// budgets. An auditor reads them. Video reconciliation stays admin
+		// alone: its reads name provider job state an auditor has no use for.
+		r.With(s.requireAPIKey, s.requireAdminRead).Get("/admin/info", s.controllers.Admin.SystemInfo)
+		r.With(s.requireAPIKey, s.requireAdminRead).Get("/admin/catalog/status", s.controllers.Catalog.Status)
 		r.With(s.requireAPIKey, s.requireAdmin).Get("/admin/accounts/{account_id}/videos/{video_id}/reconciliation", s.controllers.Videos.InspectReconciliation)
 		r.With(s.requireAPIKey, s.requireAdmin).Post("/admin/accounts/{account_id}/videos/{video_id}/reconciliation", s.controllers.Videos.ReconcileAdministrator)
 		r.With(s.requireAPIKey, s.requireAdmin).Post("/admin/accounts/{account_id}/videos/{video_id}/reconciliation/corrections", s.controllers.Videos.CorrectAdministrator)
@@ -250,6 +252,10 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 				r.With(s.requireAnyScope("presets:write")).Delete("/{name}", s.controllers.Presets.Delete)
 			})
 
+			// How much of the admin plane the caller reaches, so the console
+			// draws only the controls the caller's role can use.
+			r.Get("/auth/access", s.controllers.Auth.Access)
+
 			// Request activity for the authenticated key
 			r.With(s.requireAnyScope("activity:read")).Get("/activity", s.controllers.Activity.List)
 			r.With(s.requireAnyScope("activity:read")).Get("/activity/export", s.controllers.Activity.ActivityExport)
@@ -267,8 +273,12 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 				// and a switch nobody can reach is a switch stuck on.
 				r.With(s.requireSwitchAccess).Put("/auth/mode", s.controllers.Auth.SetMode)
 
+				// The admin plane. Admin reads and changes it. An
+				// auditor (admin:read) reads it and changes nothing:
+				// every write below is a POST, PUT, or DELETE, which
+				// the read guard refuses without admin.
 				r.Group(func(r chi.Router) {
-					r.Use(s.requireAdmin)
+					r.Use(s.requireAdminRead)
 
 					// API key management
 					r.Route("/keys", func(r chi.Router) {
@@ -311,6 +321,7 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 						r.Get("/", s.controllers.Members.ListUsers)
 						r.Get("/{user_id}/grants", s.controllers.Members.ListUserGrants)
 						r.Get("/{user_id}/accounts", s.controllers.Members.ReachableAccounts)
+						r.Put("/{user_id}/role", s.controllers.Members.SetUserRole)
 					})
 					r.Route("/teams", func(r chi.Router) {
 						r.Get("/", s.controllers.Members.ListTeams)
@@ -488,6 +499,7 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET  /api/v1/authors/{author}           - Get catalog author details
 //   GET  /api/v1/logos/{kind}/{id}.svg      - Catalog identity mark (public, cached)
 //   GET  /api/v1/auth/mode                  - Whether a gateway API key is required (public)
+//   GET  /api/v1/auth/access                - How much of the admin plane the caller reaches
 //   GET  /api/v1/activity                   - List request activity for the authenticated key
 //   GET  /api/v1/activity/export            - Stream that activity as NDJSON or CSV
 //
@@ -518,7 +530,9 @@ func carriesOwnBodyBound(r *http.Request) bool {
 // Account Usage:
 //   GET    /api/v1/accounts/{account_id}/usage/providers - One account's spend grouped by serving provider
 //
-// Admin API:
+// Admin API (admin; an auditor's admin:read reads every GET below and
+// changes nothing; video reconciliation and the authentication switch are
+// admin alone):
 //   GET    /api/v1/admin/keys              - List all API keys
 //   POST   /api/v1/admin/keys              - Create API key
 //   GET    /api/v1/admin/keys/{key_id}     - Get API key details
@@ -537,6 +551,7 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET    /api/v1/admin/users                            - List the users an identity provider resolved
 //   GET    /api/v1/admin/users/{user_id}/grants           - List one user's direct account grants
 //   GET    /api/v1/admin/users/{user_id}/accounts         - Every account the user's grants reach
+//   PUT    /api/v1/admin/users/{user_id}/role             - Set a user's role: member, auditor, or admin
 //   GET    /api/v1/admin/teams                            - List teams
 //   POST   /api/v1/admin/teams                            - Create a team
 //   PUT    /api/v1/admin/teams/{team_id}                  - Update a team's name and budget

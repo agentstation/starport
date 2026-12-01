@@ -51,13 +51,14 @@ Most routes require a scope. The key must hold that scope or the wildcard `*`.
 | `presets:write` | Preset changes |
 | `provider_keys:read`, `provider_keys:write` | Account BYOK credentials |
 | `admin` | Keys, accounts, providers, and other admin routes |
+| `admin:read` | Reads the admin routes and changes nothing. It does not read the shared provider credentials. |
 | `*` | Every scope |
 
 Only `*` is a wildcard. The `admin` scope does not grant inference scopes. Give an operator key `admin` and the inference scopes that it needs, or give it `*`.
 
 A new key from the console gets eleven default inference and read scopes. The defaults do not include `videos:write` or `admin`.
 
-When authentication is off, every request holds every scope except `admin`. Refer to the [operator guide](../../OPERATOR-GUIDE.md#authentication-mode) for the authentication switch.
+When authentication is off, every request holds every scope except `admin` and `admin:read`. Refer to the [operator guide](../../OPERATOR-GUIDE.md#authentication-mode) for the authentication switch.
 
 ## The local admin token
 

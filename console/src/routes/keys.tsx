@@ -38,7 +38,7 @@ import {
   formatWindow,
   utcTooltip,
 } from "@/lib/format";
-import { useGatewayAccess } from "@/lib/useGatewayAccess";
+import { useAdminReadOnly, useGatewayAccess } from "@/lib/useGatewayAccess";
 import { announce, report } from "@/lib/mutations";
 import { cn } from "@/lib/utils";
 
@@ -692,7 +692,7 @@ function DeleteKeyModal({
 
 // --- Empty and locked states ---
 
-function EmptyState({ onCreate }: { onCreate: () => void }) {
+function EmptyState({ onCreate }: { onCreate?: () => void }) {
   const curl = [
     `curl -X POST ${window.location.origin}/api/v1/admin/keys \\`,
     `  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \\`,
@@ -703,10 +703,12 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
     <Empty
       icon={KeyRound}
       action={
-        <PrimaryButton onClick={onCreate}>
-          <Plus className="size-3.5" />
-          New key
-        </PrimaryButton>
+        onCreate && (
+          <PrimaryButton onClick={onCreate}>
+            <Plus className="size-3.5" />
+            New key
+          </PrimaryButton>
+        )
       }
       snippet={curl}
     >
@@ -726,6 +728,9 @@ type KeysTableMeta = {
   toggle: (apiKey: GatewayKey) => void;
   toggling: boolean;
   remove: (apiKey: GatewayKey) => void;
+  // readOnly leaves out every row action: an auditor reads the keys and
+  // changes none.
+  readOnly: boolean;
 };
 
 declare module "@tanstack/react-table" {
@@ -834,6 +839,7 @@ const KEY_COLUMNS = keyColumns.columns([
     minSize: 200,
     cell: ({ row, table }) => {
       const apiKey = row.original;
+      if (keysMeta(table).readOnly) return null;
       return (
         <div className="flex items-center justify-end gap-1">
           <RowAction onClick={() => keysMeta(table).select(apiKey.id)}>edit</RowAction>
@@ -865,6 +871,7 @@ type ModalState =
 
 function KeysPage() {
   const keyUsable = useGatewayAccess();
+  const readOnly = useAdminReadOnly();
   const queryClient = useQueryClient();
   const [modal, setModal] = useState<ModalState>(null);
   const search = Route.useSearch();
@@ -877,7 +884,7 @@ function KeysPage() {
     enabled: keyUsable,
   });
   const budgets = useBudgets(keys.data ?? [], keyUsable);
-  const editing = search.selected
+  const editing = search.selected && !readOnly
     ? (keys.data ?? []).find((apiKey) => apiKey.id === search.selected)
     : undefined;
 
@@ -913,7 +920,11 @@ function KeysPage() {
   } else if (keys.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if ((keys.data ?? []).length === 0) {
-    body = <EmptyState onCreate={() => setModal({ kind: "create" })} />;
+    body = (
+      <EmptyState
+        onCreate={readOnly ? undefined : () => setModal({ kind: "create" })}
+      />
+    );
   } else {
     body = (
       <DataTable
@@ -927,6 +938,7 @@ function KeysPage() {
             toggle: (apiKey) => toggle.mutate(apiKey),
             toggling: toggle.isPending,
             remove: (apiKey) => setModal({ kind: "delete", apiKey }),
+            readOnly,
           },
         }}
         getRowId={(apiKey) => apiKey.id}
@@ -936,7 +948,7 @@ function KeysPage() {
   }
 
   const canCreate =
-    !keys.error && !keys.isPending && (keys.data ?? []).length > 0;
+    !readOnly && !keys.error && !keys.isPending && (keys.data ?? []).length > 0;
 
   return (
     <div className="flex flex-col gap-4">

@@ -1701,6 +1701,34 @@
       "secret": false
     },
     {
+      "name": "STARPORT_IDENTITY_ROLES_ADMIN_GROUPS",
+      "section": "identity",
+      "field": "Identity.Roles.AdminGroups",
+      "type": "[]string",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_ROLES_ADMIN_EMAILS",
+      "section": "identity",
+      "field": "Identity.Roles.AdminEmails",
+      "type": "[]string",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS",
+      "section": "identity",
+      "field": "Identity.Roles.AuditorGroups",
+      "type": "[]string",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS",
+      "section": "identity",
+      "field": "Identity.Roles.AuditorEmails",
+      "type": "[]string",
+      "secret": false
+    },
+    {
       "name": "STARPORT_TELEMETRY_METRICS",
       "section": "telemetry",
       "field": "Telemetry.Metrics",

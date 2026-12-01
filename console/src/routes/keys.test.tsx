@@ -107,3 +107,31 @@ describe("keys table on a phone", () => {
     phone.mockRestore();
   });
 });
+
+describe("admin access", () => {
+  const KEY = {
+    id: "k-1",
+    name: "ci",
+    scopes: ["chat:write"],
+    active: true,
+    created_at: "2026-09-01T10:00:00Z",
+  };
+
+  // The gateway names the admin plane each credential holds. A writer gets
+  // the create and row controls; an auditor reads the same keys without them.
+  it.each([
+    { access: "write", controls: true },
+    { access: "read", controls: false },
+  ])("draws the key controls only for a writer ($access)", async ({ access, controls }) => {
+    stubGateway({
+      "/api/v1/auth/access": { admin_access: access },
+      "/api/v1/admin/keys": { keys: [KEY] },
+      "/api/v1/models": MODELS,
+    });
+    openConsole("/keys");
+
+    expect(await screen.findByText("ci")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /New key/ }) !== null).toBe(controls);
+    expect(screen.queryByRole("button", { name: "Delete ci" }) !== null).toBe(controls);
+  });
+});

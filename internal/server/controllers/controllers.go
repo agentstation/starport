@@ -192,6 +192,7 @@ func NewControllers(cfg Config) *Controllers {
 	collections.Accounts.audit = cfg.Audit
 	collections.AccountTemplates.audit = cfg.Audit
 	collections.Members.audit = cfg.Audit
+	collections.ConsoleIdentity.audit = cfg.Audit
 	collections.ProviderCredentials.audit = cfg.Audit
 	collections.Presets.audit = cfg.Audit
 	collections.Auth.audit = cfg.Audit
