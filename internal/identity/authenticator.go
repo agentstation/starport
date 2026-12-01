@@ -49,6 +49,10 @@ type AcquisitionConfig struct {
 	CallbackBaseURL string
 	OAuthProviders  []OAuthProvider
 	WorkOS          WorkOSConfig
+	// Roles maps identity-provider groups and verified emails to roles. An
+	// empty mapping makes every user a member unless an admin changes the
+	// role from the console.
+	Roles RoleMapping
 }
 
 // CallbackPath returns the route a provider redirects back to. It lives here
@@ -71,6 +75,12 @@ type acquiredIdentity struct {
 	id          string
 	email       string
 	displayName string
+	// emailVerified is true only when the path proved the provider verified
+	// the email. The role mapping matches an email only then.
+	emailVerified bool
+	// groups are the identity-provider groups the person belongs to, as the
+	// provider spells them. A path without groups leaves this empty.
+	groups []string
 }
 
 // acquisitionPath is one way a person proves who they are. Begin sends the
@@ -94,6 +104,7 @@ type Authenticator struct {
 	users  UserRepository
 	paths  map[string]acquisitionPath
 	names  []string
+	roles  RoleMapping
 	claims claimBroker
 	// now is injected for tests. A nil value means time.Now.
 	now func() time.Time
@@ -124,7 +135,12 @@ func NewAuthenticator(cfg AcquisitionConfig, users UserRepository) (*Authenticat
 		}
 		paths[workosProviderName] = sso
 	}
-	return newAuthenticator(users, paths)
+	authenticator, err := newAuthenticator(users, paths)
+	if err != nil {
+		return nil, err
+	}
+	authenticator.roles = cfg.Roles
+	return authenticator, nil
 }
 
 // newAuthenticator is the constructor under NewAuthenticator, split so a test
@@ -174,28 +190,39 @@ func (a *Authenticator) Begin(w http.ResponseWriter, r *http.Request, provider s
 	return acquisition.begin(w, r, provider)
 }
 
+// Completion is what a completed callback hands the caller: the one-time
+// claim the identity grant redeems, the subject it names, and the role
+// change the operator's mapping made, if it made one. The caller records
+// that change on the audit trail.
+type Completion struct {
+	Claim      string
+	Subject    string
+	RoleChange *RoleChange
+}
+
 // Complete finishes the provider's callback: the acquisition path verifies
-// what came back, the seam resolves the person to the one user model, and the
-// caller receives a one-time claim the identity grant will redeem. The claim
-// is the seam: a path proved who the person is, and only the grant may turn
-// that proof into a session.
-func (a *Authenticator) Complete(w http.ResponseWriter, r *http.Request, provider string) (string, error) {
+// what came back, the seam resolves the person to the one user model and
+// applies the role mapping, and the caller receives a one-time claim the
+// identity grant will redeem. The claim is the seam: a path proved who the
+// person is, and only the grant may turn that proof into a session.
+func (a *Authenticator) Complete(w http.ResponseWriter, r *http.Request, provider string) (Completion, error) {
 	acquisition, err := a.path(provider)
 	if err != nil {
-		return "", err
+		return Completion{}, err
 	}
 	acquired, err := acquisition.complete(w, r, provider)
 	if err != nil {
-		return "", err
+		return Completion{}, err
 	}
 	if strings.TrimSpace(acquired.id) == "" {
-		return "", fmt.Errorf("%s named no subject for this person", provider)
+		return Completion{}, fmt.Errorf("%s named no subject for this person", provider)
 	}
 	subject := provider + ":" + acquired.id
-	if err := a.resolveUser(r.Context(), subject, acquired.email, acquired.displayName); err != nil {
-		return "", err
+	change, err := a.resolveUser(r.Context(), subject, acquired)
+	if err != nil {
+		return Completion{}, err
 	}
-	return a.claims.issue(subject, a.clock()), nil
+	return Completion{Claim: a.claims.issue(subject, a.clock()), Subject: subject, RoleChange: change}, nil
 }
 
 // Authenticate redeems a claim for the subject it names. It is the
@@ -207,52 +234,79 @@ func (a *Authenticator) Authenticate(claim string) (string, error) {
 
 // resolveUser folds one authenticated profile into the user model: the first
 // arrival of a subject creates the user, and every later arrival refreshes
-// the profile fields. The subject is the identity; email and display name
-// are descriptions of it.
-func (a *Authenticator) resolveUser(ctx context.Context, subject, email, displayName string) error {
+// the profile fields and the mapped role. The subject is the identity; email
+// and display name are descriptions of it. It returns the role change it
+// stored, or nil.
+func (a *Authenticator) resolveUser(ctx context.Context, subject string, acquired acquiredIdentity) (*RoleChange, error) {
 	now := a.clock().UTC()
+	claims := RoleClaims{Email: acquired.email, EmailVerified: acquired.emailVerified, Groups: acquired.groups}
 	record, err := a.users.GetBySubject(ctx, subject)
 	if errors.Is(err, ErrUserNotFound) {
-		user := User{
+		user := a.mapRole(User{
 			ID:          uuid.NewString(),
 			Subject:     subject,
-			Email:       email,
-			DisplayName: displayName,
+			Email:       acquired.email,
+			DisplayName: acquired.displayName,
 			CreatedAt:   now,
 			UpdatedAt:   now,
-		}
+		}, claims)
 		_, err = a.users.Create(ctx, user)
 		if errors.Is(err, ErrUserConflict) {
 			// Two callbacks for the same new person raced; the other one won.
 			record, err = a.users.GetBySubject(ctx, subject)
 			if err != nil {
-				return fmt.Errorf("resolve %s after a creation race: %w", subject, err)
+				return nil, fmt.Errorf("resolve %s after a creation race: %w", subject, err)
 			}
 		} else if err != nil {
-			return fmt.Errorf("create user for %s: %w", subject, err)
+			return nil, fmt.Errorf("create user for %s: %w", subject, err)
 		} else {
-			return nil
+			return roleChange(user.ID, RoleMember, user.EffectiveRole()), nil
 		}
 	} else if err != nil {
-		return fmt.Errorf("resolve %s: %w", subject, err)
+		return nil, fmt.Errorf("resolve %s: %w", subject, err)
 	}
-	if record.User.Email == email && record.User.DisplayName == displayName {
-		return nil
+	updated := a.mapRole(record.User, claims)
+	updated.Email = acquired.email
+	updated.DisplayName = acquired.displayName
+	if updated.Email == record.User.Email && updated.DisplayName == record.User.DisplayName &&
+		updated.Role == record.User.Role && updated.RoleSource == record.User.RoleSource {
+		return nil, nil
 	}
-	updated := record.User
-	updated.Email = email
-	updated.DisplayName = displayName
 	updated.UpdatedAt = now
 	_, err = a.users.Update(ctx, updated, record.Revision)
 	if errors.Is(err, ErrUserConflict) {
-		// A concurrent arrival refreshed the profile first. The person is
-		// resolved either way, which is all a callback needs.
-		return nil
+		// A concurrent arrival refreshed the user first. That arrival read
+		// the same provider facts and stored the same mapping, so the person
+		// is resolved either way, which is all a callback needs.
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("refresh profile for %s: %w", subject, err)
+		return nil, fmt.Errorf("refresh profile for %s: %w", subject, err)
 	}
-	return nil
+	return roleChange(updated.ID, record.User.EffectiveRole(), updated.EffectiveRole()), nil
+}
+
+// mapRole applies the operator's mapping to one user. A match sets the
+// mapped role and gives the mapping ownership of it. No match returns a
+// mapping-owned role to member, because the facts that earned it are gone,
+// and leaves a console-set role alone.
+func (a *Authenticator) mapRole(user User, claims RoleClaims) User {
+	role, matched := a.roles.Resolve(claims)
+	switch {
+	case matched:
+		return user.withRole(role, RoleSourceMapping)
+	case user.RoleSource == RoleSourceMapping:
+		return user.withRole(RoleMember, "")
+	default:
+		return user
+	}
+}
+
+func roleChange(userID string, from, to Role) *RoleChange {
+	if from == to {
+		return nil
+	}
+	return &RoleChange{UserID: userID, From: from, To: to}
 }
 
 func (a *Authenticator) clock() time.Time {

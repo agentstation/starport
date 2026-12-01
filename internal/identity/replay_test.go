@@ -65,6 +65,9 @@ func TestIdentityReplayNativeOrderedLifecycle(t *testing.T) {
 			later := user
 			later.Revision = 9
 			later.User.DisplayName = "Later private name"
+			// A role rides the user record through replay in its canonical
+			// stored form.
+			later.User.Role, later.User.RoleSource = RoleAuditor, RoleSourceConsole
 			later.User.UpdatedAt = later.User.UpdatedAt.Add(time.Hour)
 			next, err := NewRecoveryTransition([]RecoveryIdentityEvent{{User: &RecoveryUserChange{Before: &user, After: &later}}, {Grant: &RecoveryGrantChange{Before: &direct}}, {Membership: &RecoveryMembershipChange{Before: &member}}})
 			require.NoError(t, err)
@@ -82,6 +85,9 @@ func TestIdentityReplayNativeOrderedLifecycle(t *testing.T) {
 			require.Equal(t, user, got)
 			last, err := db.ReplayRelationalImport(t.Context(), snapshot, identity, second, func(ctx context.Context, conn *sql.Conn) error { return ApplyRecoveryTransition(ctx, db, conn, next) })
 			require.NoError(t, err)
+			got, err = repos.Users.GetByID(t.Context(), user.User.ID)
+			require.NoError(t, err)
+			require.Equal(t, later, got)
 			old, err := db.ReplayRelationalImport(t.Context(), snapshot, identity, step, func(context.Context, *sql.Conn) error { return errors.New("old callback must not run") })
 			require.NoError(t, err)
 			require.Equal(t, receipt, old)

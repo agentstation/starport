@@ -52,3 +52,22 @@ func TestRuntimeAcquisitionProjectsProviders(t *testing.T) {
 		APIKey: "sk_test", ClientID: "client_01", Organization: "org_01H",
 	}, got.WorkOS)
 }
+
+// TestRuntimeAcquisitionProjectsRoles holds the role mapping projection: the
+// spaces around each list entry are removed, and an empty entry stays so
+// the identity contract refuses it at startup.
+func TestRuntimeAcquisitionProjectsRoles(t *testing.T) {
+	cfg := IdentityConfig{Roles: RoleMappingConfig{
+		AdminGroups:   []string{"platform-admins", " sre "},
+		AuditorEmails: []string{" audit@example.com"},
+	}}
+	got := cfg.RuntimeAcquisition().Roles
+	require.Equal(t, identity.RoleMapping{
+		AdminGroups:   []string{"platform-admins", "sre"},
+		AuditorEmails: []string{"audit@example.com"},
+	}, got)
+	require.False(t, cfg.Enabled(), "a role mapping alone turns on no acquisition path")
+
+	empty := IdentityConfig{Roles: RoleMappingConfig{AdminEmails: []string{"a@example.com", " "}}}
+	require.ErrorIs(t, empty.RuntimeAcquisition().Roles.Validate(), identity.ErrInvalidRoleMapping)
+}
