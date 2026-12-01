@@ -190,9 +190,13 @@ suite holds the Postgres and MySQL peers. Evidence:
 - The role mapping reads SCIM groups. A holder of the SCIM token can make
   a user an `admin` or an `auditor` when the operator names a SCIM group in
   `STARPORT_IDENTITY_ROLES_ADMIN_GROUPS` or
-  `STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS`. Treat the token as an admin
-  credential when either setting names a directory group. Evidence:
+  `STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS`. Evidence:
   `TestSCIMGroupMembershipMapsTheRole`.
+- A holder of the SCIM token can deactivate or delete any user with a
+  verified email, including an admin whose role an admin set in the
+  console. This is true with or without a group mapping. Treat the token
+  as an admin credential in all cases, and keep one break-glass admin
+  outside the directory.
 - The console cannot rename or delete a directory team, or change its
   members. Evidence: `TestManagedTeamRefusesConsoleChanges`.
 - SCIM has no rate limit of its own.
