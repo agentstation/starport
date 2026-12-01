@@ -59,4 +59,24 @@ describe("accounts", () => {
     expect(deleteCalls()).toEqual(["/api/v1/admin/accounts/acme"]);
     expect(screen.getByRole("dialog", { name: "Delete account" })).toBeTruthy();
   });
+
+  // A phone holds about 358px of table. The raw table this page used to draw
+  // clipped its columns behind a scrollbar; the dense table drops them by
+  // priority and keeps the account and its actions.
+  it("drops columns by priority on a phone and keeps the row actions", async () => {
+    stubGateway({ "/api/v1/admin/accounts": ACCOUNTS, "/api/v1/admin/keys": { keys: [] } });
+    const phone = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 358, height: 0, top: 0, left: 0, right: 358, bottom: 0, x: 0, y: 0, toJSON: () => ({}),
+    });
+    openConsole("/accounts");
+
+    await screen.findByRole("button", { name: "Delete the acme account" });
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(headers).toContain("Account");
+    for (const dropped of ["Name", "Credentials", "Limits", "Keys"]) {
+      expect(headers).not.toContain(dropped);
+    }
+    expect(screen.getAllByTestId("account-row")).toHaveLength(2);
+    phone.mockRestore();
+  });
 });

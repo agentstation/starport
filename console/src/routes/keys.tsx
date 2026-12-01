@@ -745,6 +745,10 @@ function keysMeta(table: { options: { meta?: { keys?: KeysTableMeta } } }): Keys
 const keyColumns = dataColumns<GatewayKey>();
 // Default widths sum to 1,120px so the table fits a 1,440px viewport beside
 // the sidebar; the name column takes the slack and every column resizes.
+// A narrower table drops columns by priority (DESIGN.md dense tables): the
+// name and the row actions always show, then status, the key, scopes,
+// limits, the account, and the creation time. Each threshold holds the
+// widths of every column at or above its priority.
 const KEY_COLUMNS = keyColumns.columns([
   keyColumns.accessor((apiKey) => apiKey.name || "unnamed", {
     id: "name",
@@ -759,6 +763,7 @@ const KEY_COLUMNS = keyColumns.columns([
     header: "Key",
     size: 190,
     minSize: 140,
+    meta: { minTableWidth: 640 },
     cell: ({ row }) => (
       <span className="inline-flex items-center gap-1">
         <code
@@ -777,6 +782,7 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 110,
     minSize: 90,
+    meta: { minTableWidth: 1050 },
     cell: ({ getValue }) => (
       <Link
         to="/accounts"
@@ -791,6 +797,7 @@ const KEY_COLUMNS = keyColumns.columns([
     header: "Scopes",
     size: 150,
     minSize: 120,
+    meta: { minTableWidth: 800 },
     cell: ({ row }) => <ScopePills scopes={row.original.scopes ?? []} />,
   }),
   keyColumns.display({
@@ -798,6 +805,7 @@ const KEY_COLUMNS = keyColumns.columns([
     header: "Limits",
     size: 140,
     minSize: 120,
+    meta: { minTableWidth: 940 },
     cell: ({ row, table }) => (
       <LimitsCell apiKey={row.original} budgets={keysMeta(table).budgets.get(row.original.id)} />
     ),
@@ -808,6 +816,7 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 90,
     minSize: 80,
+    meta: { minTableWidth: 440 },
     cell: ({ row }) => <StatusPill apiKey={row.original} />,
   }),
   keyColumns.accessor((apiKey) => apiKey.created_at ?? "", {
@@ -816,6 +825,7 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 100,
     minSize: 90,
+    meta: { minTableWidth: 1120 },
     cell: ({ row }) => (
       <RelativeTime iso={row.original.created_at} className="text-xs text-text-3" />
     ),
