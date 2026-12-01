@@ -211,7 +211,7 @@ func (r *modelRouter) SelectModel(ctx context.Context, req *Request) (string, co
 	if owned {
 		defer runtime.Release()
 	}
-	plan, err := r.planRoute(ctx, req, runtime)
+	plan, _, err := r.planRoute(ctx, req, runtime)
 	if err != nil {
 		if mapped := routePlanFailure(err); mapped != nil {
 			return "", nil, mapped
@@ -245,7 +245,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 	if owned {
 		defer runtime.Release()
 	}
-	plan, err := r.planRoute(ctx, req, runtime)
+	plan, plannedSnapshot, err := r.planRoute(ctx, req, runtime)
 	if err != nil {
 		if mapped := routePlanFailure(err); mapped != nil {
 			return nil, mapped
@@ -346,7 +346,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 		CredentialSource: credentialSourceUsed(result.Attempts),
 		Attempts:         len(result.Attempts),
 		Metadata:         responseMetadata(result.Attempts, selectionReason(result.Attempts)),
-		CatalogSnapshot:  runtime.Snapshot(),
+		CatalogSnapshot:  plannedSnapshot,
 	}, nil
 }
 

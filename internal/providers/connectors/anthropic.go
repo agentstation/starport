@@ -22,11 +22,6 @@ type AnthropicConnector struct {
 	provider   string
 }
 
-// NewAnthropicConnector creates a new Anthropic connector
-func NewAnthropicConnector(config ProviderConfig) (*AnthropicConnector, error) {
-	return newAnthropicConnector(string(catalogs.ProviderIDAnthropic), config)
-}
-
 func newAnthropicConnector(provider string, config ProviderConfig) (*AnthropicConnector, error) {
 	if err := config.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)

@@ -31,7 +31,7 @@ func (r *modelRouter) RouteEmbeddings(ctx context.Context, req *EmbeddingRequest
 	}
 
 	planningRequest := embeddingPlanningRequest(req, r.config.EnableCostOptimization)
-	plan, err := r.planOperation(ctx, planningRequest, routing.OperationEmbeddings, runtime, nil)
+	plan, plannedSnapshot, err := r.planOperation(ctx, planningRequest, routing.OperationEmbeddings, runtime, nil)
 	if err != nil {
 		if mapped := routePlanFailure(err); mapped != nil {
 			return nil, mapped
@@ -117,7 +117,7 @@ func (r *modelRouter) RouteEmbeddings(ctx context.Context, req *EmbeddingRequest
 		CredentialSource: credentialSourceUsed(result.Attempts),
 		Attempts:         len(result.Attempts),
 		Metadata:         responseMetadata(result.Attempts, selectionReason(result.Attempts)),
-		CatalogSnapshot:  runtime.Snapshot(),
+		CatalogSnapshot:  plannedSnapshot,
 	}, nil
 }
 
