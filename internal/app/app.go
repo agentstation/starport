@@ -938,7 +938,10 @@ func (b *runtimeBuilder) openIdentity() error {
 	if err != nil {
 		return fmt.Errorf("open identity repositories: %w", err)
 	}
-	acquisition := b.config.Identity.RuntimeAcquisition()
+	acquisition, err := b.config.IdentityAcquisition()
+	if err != nil {
+		return fmt.Errorf("open identity acquisition: %w", err)
+	}
 	if acquisition.CallbackBaseURL == "" {
 		// The bind address is the one URL this gateway certainly serves. An
 		// operator fronting it with a proxy sets the base explicitly.
@@ -960,6 +963,14 @@ func (b *runtimeBuilder) openIdentity() error {
 	log.Info().
 		Strs("providers", authenticator.Providers()).
 		Msg("Identity acquisition ready")
+	// Discovery runs in the background and bounds itself. A provider that
+	// fails refuses requests and retries later; startup continues.
+	go func() {
+		for provider, failure := range authenticator.Prepare(context.Background()) {
+			log.Warn().Err(failure).Str("provider", provider).
+				Msg("Identity provider is unavailable; it retries on the next request")
+		}
+	}()
 	return nil
 }
 

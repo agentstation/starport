@@ -134,6 +134,20 @@ suite holds the Postgres and MySQL peers. Evidence:
   `STARPORT_IDENTITY_`, and startup refuses a half-configured
   provider. Evidence: `TestOAuthSignInEndToEnd`, `TestWorkOSSSOEndToEnd`,
   and `TestAnUnconfiguredGatewayRefusesIdentitySignIn`.
+- A generic OpenID Connect issuer runs through `github.com/coreos/go-oidc/v3`
+  and `golang.org/x/oauth2`, not through goth. It uses the authorization code
+  flow with PKCE (S256), a state value in an HttpOnly cookie, and a nonce.
+  Starport verifies the ID token signature against the issuer JWKS, and the
+  issuer, audience, expiry, and nonce. A state or nonce compare is constant
+  time. Evidence: `TestOIDCEndToEnd`, `TestOIDCRefusesAnUntrustedIDToken`,
+  and `TestOIDCRefusesAStateMismatch` in `internal/identity`.
+- OpenID Connect discovery runs in the background with a bounded timeout. A
+  failed discovery makes the provider unavailable and does not stop the
+  gateway. The client secret can be a secret reference, read when the
+  provider becomes ready. Evidence: `TestOIDCDiscoveryTimeoutDoesNotBlockStartup`,
+  `TestOIDCClientSecretSource`, `TestOIDCConfigValidation`,
+  `TestIdentityAcquisitionBindsTheSecretReference`, and
+  `TestResolveReferenceReadsASecretManager`.
 - An identity session reaches only the accounts its grants name.
   Evidence: `TestReachableAccountsFoldGrants` in `internal/identity`.
 
@@ -152,8 +166,11 @@ suite holds the Postgres and MySQL peers. Evidence:
   session gets the new role on its next request. Evidence:
   `TestSessionRoleDemotionReachesTheLiveSession`.
 - The operator maps identity-provider groups and verified emails to
-  roles with the `STARPORT_IDENTITY_ROLES_*` settings. An unverified
-  email never matches. A role that the mapping set returns to `member`
+  roles with the `STARPORT_IDENTITY_ROLES_*` settings. The groups come
+  from WorkOS or from the configured OpenID Connect groups claim. An
+  unverified email never matches. Starport stores an OpenID Connect email
+  only when `email_verified` is the boolean `true`. Evidence for OpenID Connect:
+  `TestOIDCGroupsMapToRoles` and `TestOIDCUnverifiedEmailDoesNotMap`. A role that the mapping set returns to `member`
   at the next authentication that no longer matches, and the console
   cannot change it. Evidence: `TestRoleMappingResolve`,
   `TestUnverifiedEmailNeverMaps`, `TestMappingAppliesAtAuthentication`,
