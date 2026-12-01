@@ -86,7 +86,9 @@ jobs:
       - name: Qualify Windows Compose before the native suite
         if: matrix.runner == 'windows-2025'
         shell: bash
-        run: go test -json -race -count=1 -timeout 2m ./internal/config -run '^TestComposeStorageRecipes$' > native-catalog/compose.jsonl
+        # The test bounds the cold Compose probe at 90 s and each render at
+        # 30 s, so the package needs three minutes.
+        run: go test -json -race -count=1 -timeout 3m ./internal/config -run '^TestComposeStorageRecipes$' > native-catalog/compose.jsonl
 
       - name: Run native tests
         shell: bash
@@ -171,13 +173,33 @@ jobs:
         run: go test -json -count=1 ./internal/credentials -run '^TestDestinationTemplateAuthorizationHasNoAllocations$' | tee native-catalog/allocations.jsonl
 
       - name: Retain native test evidence
+        id: retain-native-evidence
         if: always()
+        # The artifact client does not retry a network error such as
+        # ETIMEDOUT. The next step retries once so a transient upload
+        # failure does not discard a multi-hour native run.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-catalog-${{ matrix.runner }}
           path: native-catalog/
           retention-days: 14
           if-no-files-found: error
+
+      - name: Wait before retrying native test evidence
+        if: always() && steps.retain-native-evidence.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry native test evidence
+        if: always() && steps.retain-native-evidence.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-catalog-${{ matrix.runner }}
+          path: native-catalog/
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
 
       - name: Upload coverage to Codecov
         if: matrix.runner == 'ubuntu-24.04'
