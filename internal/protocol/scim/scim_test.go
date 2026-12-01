@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -171,4 +172,13 @@ func TestDiscoveryDocuments(t *testing.T) {
 	schemas := Schemas("https://gw.example.com/scim/v2")
 	require.Equal(t, SchemaUser, schemas[0].ID)
 	require.Equal(t, SchemaGroup, schemas[1].ID)
+}
+
+func TestWriteProblem(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	require.NoError(t, WriteProblem(recorder, &Problem{Status: http.StatusUnauthorized, Detail: "no token"}))
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+	require.Equal(t, ContentType, recorder.Header().Get("Content-Type"))
+	require.Equal(t, `Bearer realm="scim"`, recorder.Header().Get("WWW-Authenticate"))
+	require.JSONEq(t, `{"schemas":["urn:ietf:params:scim:api:messages:2.0:Error"],"status":"401","detail":"no token"}`, recorder.Body.String())
 }

@@ -35,6 +35,7 @@ var auditorReadable = map[string]bool{
 	"/api/v1/admin/teams":                            true,
 	"/api/v1/admin/teams/{team_id}/members":          true,
 	"/api/v1/admin/teams/{team_id}/grants":           true,
+	"/api/v1/admin/scim":                             true,
 	"/api/v1/admin/metrics":                          true,
 	"/api/v1/admin/webhooks":                         true,
 	"/api/v1/admin/activity":                         true,

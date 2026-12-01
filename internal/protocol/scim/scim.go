@@ -234,3 +234,19 @@ func (p *Problem) Response() ErrorResponse {
 		Detail:   p.Detail,
 	}
 }
+
+// WriteJSON writes one SCIM message with the SCIM media type.
+func WriteJSON(w http.ResponseWriter, status int, body any) error {
+	w.Header().Set("Content-Type", ContentType)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	return json.NewEncoder(w).Encode(body)
+}
+
+// WriteProblem writes the SCIM error message of a problem.
+func WriteProblem(w http.ResponseWriter, problem *Problem) error {
+	if problem.Status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="scim"`)
+	}
+	return WriteJSON(w, problem.Status, problem.Response())
+}
