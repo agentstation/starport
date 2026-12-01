@@ -7,6 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/agentstation/starport/internal/authorization"
 	"github.com/agentstation/starport/internal/limits"
 	"github.com/agentstation/starport/internal/ratelimit"
 	"github.com/agentstation/starport/internal/server/requestctx"
@@ -51,6 +52,12 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 			window := time.Duration(rule.Limit.WindowSeconds) * time.Second
 			decision, err := s.rateLimits.Consume(r.Context(), subject, rule.Limit.Limit, window)
 			if err != nil {
+				// A recovery fence that refused the counter write also withdrew
+				// admission. Answer as the admission policy answers every later request.
+				if s.auth != nil && s.auth.recoveryAdmission != nil && s.auth.recoveryAdmission() != nil {
+					writeAuthorizationRefusal(w, r, authorization.ErrUnavailable)
+					return
+				}
 				log.Error().Err(err).
 					Str("api_key_id", keyID).
 					Str("rate_limit_scope", string(rule.Scope)).

@@ -28,13 +28,20 @@ The test asserts these bounds:
 
 | Scenario | Asserted bound |
 | --- | --- |
-| Rate limit across a promotion | Each node enforces the limit against its own counter. Rate-limit counters have no incarnation check. After the redirect, the promoted node therefore admits again the requests that only the old primary counted. In one window, the excess is at most the admissions that only the old primary acknowledged, and the total is at most two times the limit. |
+| Rate limit across a promotion | Each counter write goes through the budget recovery authority. The write checks the approved backend incarnation and the recovery epoch in the same server script. Before the redirect, the old primary enforces the limit exactly. After the redirect, the promoted node refuses each counter write, and each gateway admits nothing. The window admits exactly the limit. The promoted count does not change. Each refused request gets 503. The first command on each closed connection can get 500 from the transient store-error path, at most once for each gateway. |
 | Spend budget across a promotion | Before the redirect, the approved ledger holds one record for each dispatch, and `Consumed + Reserved` stays at or below the limit of each meter. After the redirect, each gateway refuses admission and dispatches nothing. |
 | Gateway loss during a stream | The other gateway continues to serve, and a restarted gateway serves. The lost attempt stays `dispatched` with no evidence and keeps its full reservation. Each attempt record decodes. For each meter, `Reserved` equals the bounds of the unsettled attempts, `Consumed` equals the settled usage, and their sum stays at or below the limit. |
 
 The promoted node does not hold the reservations that only the old primary acknowledged.
 If an operator adopts the promoted node, the fleet can spend that amount again in the same window.
 The test records this amount as the post-adoption exposure. The product does not bound it.
+
+Rate limits and budgets share one recovery authority in a fleet.
+Each rate-limit write reads the PostgreSQL recovery approval before and after the Valkey write, for each rule and each retry after a write conflict.
+If the authority cannot read PostgreSQL, the gateway refuses rate-limited requests, as it refuses budget writes.
+After a promotion, the first refused counter write withdraws admission for the gateway, so the gateway refuses all requests, also when no budget applies.
+An operator must reconcile and approve the promoted node before the fleet admits requests again.
+The latency that these reads add is not measured.
 
 The values below come from one local run of `make test-failover-qualification` on 2026-12-01, with Docker Desktop 29.9.3.
 All three scenarios passed. The complete target took 368 seconds with a warm Go build cache.

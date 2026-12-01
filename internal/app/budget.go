@@ -101,9 +101,9 @@ func (a *App) budgetRecoveryLoop(ctx context.Context) {
 }
 
 // recoveryObservationLoop observes independent recovery approval without a request.
-// A budget write already checks approval, but a request without a budget write
-// never does. This worker bounds the interval after closure in which an old
-// gateway still admits such requests. Closure is permanent for this process,
+// A budget or rate-limit write already checks approval, but a request without
+// either write never does. This worker bounds the interval after closure in
+// which an old gateway still admits such requests. Closure is permanent for this process,
 // so the worker returns after the first observed closure. External fencing of
 // an unreachable gateway remains mandatory.
 func (a *App) recoveryObservationLoop(ctx context.Context) {
