@@ -66,7 +66,6 @@ func TestFencedRateLimitRepositoryContract(t *testing.T) {
 		repository, err := OpenFenced(authority, clock)
 		require.NoError(t, err)
 		requireRateLimitContract(t, kv, repository, clock)
-
 	})
 }
 
