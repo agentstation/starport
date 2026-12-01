@@ -46,19 +46,9 @@ if ! jq -es '
 	exit 0
 fi
 
-# Refuse Starmap code changes. A release pins them only through a Starmap tag.
+# Keep both module trees for the review decision after go get.
 current_dir=$(module_dir "$current")
 promoted_dir=$(module_dir "$source_commit")
-status=0
-paths=$("$(dirname "${BASH_SOURCE[0]}")/starmap-catalog-delta.sh" "$current_dir" "$promoted_dir") || status=$?
-if [ "$status" -gt 1 ]; then
-	printf 'Starmap %s could not be compared with %s.\n' "$source_commit" "$current" >&2
-	exit 1
-elif [ "$status" -eq 1 ]; then
-	printf 'Starmap %s changes paths outside catalog data after %s. Tag Starmap and pin the tag.\n' "$source_commit" "$current" >&2
-	printf '%s\n' "$paths" | sed 's/^/  /' >&2
-	exit 1
-fi
 
 go get "$module@$source_commit"
 version=$(go list -m -f '{{.Version}}' "$module")
@@ -70,4 +60,17 @@ if git diff --quiet -- go.mod; then
 	exit 1
 fi
 
-printf 'generation=%s\nversion=%s\n' "$generation" "$version" >>"$GITHUB_OUTPUT"
+# Flag a Starmap code change for human review. The workflow then keeps auto-merge off.
+body_path="${RUNNER_TEMP:?}/starmap-catalog-pull-request.md"
+code_change=false
+status=0
+"$(dirname "${BASH_SOURCE[0]}")/starmap-sync-review.sh" "$current_dir" "$promoted_dir" "$version" "$generation" >"$body_path" || status=$?
+if [ "$status" -gt 1 ]; then
+	printf 'Starmap %s could not be compared with %s.\n' "$source_commit" "$current" >&2
+	exit 1
+elif [ "$status" -eq 1 ]; then
+	code_change=true
+	printf '::warning::Starmap %s changes paths outside catalog data after %s. The pull request needs human review.\n' "$source_commit" "$current"
+fi
+
+printf 'generation=%s\nversion=%s\ncode_change=%s\nbody_path=%s\n' "$generation" "$version" "$code_change" "$body_path" >>"$GITHUB_OUTPUT"

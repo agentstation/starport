@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Tests verify-starmap-pin.sh against fixture Starmap modules served from a file proxy.
+# It also tests the catalog sync review decision on the same fixture trees.
 
 set -euo pipefail
 
@@ -58,6 +59,8 @@ variant code 'printf "package starmap\n\nconst changed = true\n" >starmap.go'
 variant gomod 'printf "\nrequire example.com/dependency v1.0.0\n" >>go.mod'
 variant added 'printf "package starmap\n" >added.go'
 variant removed 'rm removed.go'
+# Enough paths to pass the review list cap and fill a pipe buffer.
+variant many 'mkdir many && for i in $(seq 1 5000); do : >"many/code-change-$i.go"; done'
 
 publish v0.1.0 "$test_root/tree/base"
 publish v0.2.0-rc.1 "$test_root/tree/base"
@@ -120,5 +123,35 @@ if [ "$delta_status" -ne 1 ] || [ "$delta" != starmap.go ]; then
 	exit 1
 fi
 passed=$((passed + 2))
+
+# The sync review decision flags a code change and lists its paths for a human.
+review() {
+	bash "$repository_root/scripts/starmap-sync-review.sh" "$test_root/tree/base" "$test_root/tree/$1" v0.1.1 generation-2
+}
+review_status=0
+body=$(review catalog) || review_status=$?
+if [ "$review_status" -ne 0 ] || grep -Fq 'starmap-code-change' <<<"$body" || ! grep -Fxq 'Pin Starmap v0.1.1 with verified catalog generation generation-2.' <<<"$body"; then
+	printf 'FAIL review: a catalog-only delta was flagged (%s)\n%s\n' "$review_status" "$body" >&2
+	exit 1
+fi
+review_status=0
+body=$(review code) || review_status=$?
+if [ "$review_status" -ne 1 ] || ! grep -Fxq '<!-- starmap-code-change -->' <<<"$body" || ! grep -Fxq starmap.go <<<"$body"; then
+	printf 'FAIL review: a code change was not flagged with starmap.go (%s)\n%s\n' "$review_status" "$body" >&2
+	exit 1
+fi
+review_status=0
+body=$(bash "$repository_root/scripts/starmap-sync-review.sh" "$test_root/tree/base" "$test_root/tree/missing" v0.1.1 generation-2 2>/dev/null) || review_status=$?
+if [ "$review_status" -ne 2 ] || [ -n "$body" ]; then
+	printf 'FAIL review: a failed comparison did not fail closed (%s)\n%s\n' "$review_status" "$body" >&2
+	exit 1
+fi
+review_status=0
+body=$(review many) || review_status=$?
+if [ "$review_status" -ne 1 ] || ! grep -Fq 'Changed paths outside catalog data: 5000.' <<<"$body" || ! grep -Fxq 'The list shows the first 200 paths.' <<<"$body" || [ "$(grep -c '^many/' <<<"$body")" -ne 200 ]; then
+	printf 'FAIL review: a long path list was not capped at 200 (%s)\n' "$review_status" >&2
+	exit 1
+fi
+passed=$((passed + 4))
 
 printf 'PASS Starmap pin verifier: %s cases\n' "$passed"
