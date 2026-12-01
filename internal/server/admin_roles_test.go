@@ -159,3 +159,20 @@ func TestDisabledAuthenticationKeepsTheAdminReadPlaneClosed(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 	require.JSONEq(t, `{"admin_access":"none"}`, response.Body.String())
 }
+
+// TestAuditorReachesNoCredentialPlane keeps admin:read off the shared
+// provider credentials, which stay behind admin outside the admin plane.
+func TestAuditorReachesNoCredentialPlane(t *testing.T) {
+	server := newTestServer(t, &Config{Port: 7827, Host: "127.0.0.1", MaxRequestSize: 1 << 20})
+	auditor := createServerAPIKey(t, server, "auditor", []string{"models:read", apikey.ScopeAdminRead})
+	admin := createServerAPIKey(t, server, "admin", []string{apikey.ScopeAdmin})
+	for _, path := range []string{
+		"/api/v1/providers/openai/credentials",
+		"/api/v1/providers/openai/credentials/p",
+	} {
+		response := serveAuthorized(server, http.MethodGet, path, auditor, t.Context())
+		require.Equal(t, http.StatusForbidden, response.Code, path)
+		response = serveAuthorized(server, http.MethodGet, path, admin, t.Context())
+		require.NotEqual(t, http.StatusForbidden, response.Code, path)
+	}
+}
