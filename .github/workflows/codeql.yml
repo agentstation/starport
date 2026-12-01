@@ -2,10 +2,12 @@ name: CodeQL
 
 # Advanced setup that replaces CodeQL default setup. The languages, the
 # default query suite, and the `/language:<lang>` categories match default
-# setup, so the existing alerts carry over. The Go analysis also runs the
-# alert-suppression query, and on main the dismiss step closes each alert
-# that a reviewed suppression comment marks. See docs/SECURITY-POSTURE.md
-# ("Code scanning suppressions") for the comment rule.
+# setup, so the existing alerts carry over. The Go and Python analyses also run
+# the alert-suppression query. The filter step removes each result that a
+# reviewed suppression comment marks before the upload, on every ref, and
+# lists the removed results in the step summary. Code scanning does not read
+# the SARIF `suppressions` property, so the filter is what closes the alert.
+# See docs/SECURITY-POSTURE.md ("Code scanning suppressions") for the rule.
 
 on:
   push:
@@ -48,7 +50,7 @@ jobs:
             packs: ''
           - language: python
             build-mode: none
-            packs: ''
+            packs: codeql/python-queries:AlertSuppression.ql
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,19 +70,55 @@ jobs:
           packs: ${{ matrix.packs }}
 
       - name: Perform CodeQL analysis
-        id: analyze
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
           output: sarif-results
+          upload: never
 
-      # Dismissal is repository-wide state, so only main changes it. A pull
-      # request shows its alerts until its suppression comment reaches main.
-      - name: Dismiss alerts that a suppression comment marks
-        if: github.ref == 'refs/heads/main' && matrix.language == 'go'
-        uses: advanced-security/dismiss-alerts@a18f986bdb40edba0dd7a74382c15d4a3d50a1c8 # v2.0.3
-        with:
-          sarif-id: ${{ steps.analyze.outputs.sarif-id }}
-          sarif-file: sarif-results
+      # A result with a non-empty `suppressions` array has a reviewed
+      # suppression comment directly above its line. Remove only those
+      # results and keep the rest of the SARIF intact.
+      - name: Remove results that a suppression comment marks
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(sarif-results/*.sarif)
+          if [ "${#files[@]}" -eq 0 ]; then
+            printf '::error::no SARIF file in sarif-results\n'
+            exit 1
+          fi
+          marked='def marked: (.suppressions // []) | length > 0;'
+          total=0
+          kept=0
+          list=''
+          for file in "${files[@]}"; do
+            count="$(jq "${marked}"' [.runs[].results[]? | select(marked)] | length' "$file")"
+            others="$(jq "${marked}"' [.runs[].results[]? | select(marked | not)] | length' "$file")"
+            entries="$(jq -r "${marked}"' .runs[].results[]? | select(marked)
+              | .locations[0].physicalLocation as $where
+              | "- \(.ruleId // .rule.id) \($where.artifactLocation.uri):\($where.region.startLine)"' "$file")"
+            jq "${marked}"' .runs |= map(if .results then .results |= map(select(marked | not)) else . end)' \
+              "$file" >"$file.filtered"
+            mv "$file.filtered" "$file"
+            total=$((total + count))
+            kept=$((kept + others))
+            if [ -n "$entries" ]; then
+              list+="${entries}"$'\n'
+            fi
+          done
+          {
+            printf '### CodeQL suppressed results (%s)\n\n' "$LANGUAGE"
+            printf 'Removed %s result(s) that a suppression comment marks. Kept %s result(s).\n\n' \
+              "$total" "$kept"
+            printf '%s' "$list"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CodeQL results
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: sarif-results
+          category: /language:${{ matrix.language }}
