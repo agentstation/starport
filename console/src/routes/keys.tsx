@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import type { RowData, TableFeatures } from "@tanstack/react-table";
+import { Empty } from "@/components/ui/Empty";
 import { DestructiveButton, Field, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -699,21 +700,18 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
     `  -d '{"name":"local-dev","scopes":["chat:write","models:read"]}'`,
   ].join("\n");
   return (
-    <div className="flex flex-col items-center gap-4 rounded-md border border-border-1 bg-bg-panel px-6 py-12">
-      <KeyRound aria-hidden="true" className="size-6 text-text-4" />
-      <p className="text-sm text-text-2">
-        No API keys yet. Create one to hand to your apps.
-      </p>
-      <PrimaryButton onClick={onCreate}>
-        <Plus className="size-3.5" />
-        New key
-      </PrimaryButton>
-      <div className="w-full max-w-xl overflow-x-auto rounded-sm border border-border-1 bg-bg-canvas p-3">
-        <pre className="font-mono text-xs leading-relaxed text-text-2">
-          {curl}
-        </pre>
-      </div>
-    </div>
+    <Empty
+      icon={KeyRound}
+      action={
+        <PrimaryButton onClick={onCreate}>
+          <Plus className="size-3.5" />
+          New key
+        </PrimaryButton>
+      }
+      snippet={curl}
+    >
+      No API keys yet. Create one to hand to your apps.
+    </Empty>
   );
 }
 

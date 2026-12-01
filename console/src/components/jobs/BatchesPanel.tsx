@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, X } from "lucide-react";
+import { Download, Layers, X } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Empty } from "@/components/ui/Empty";
 import { GhostButton } from "@/components/ui/Form";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { RelativeTime } from "@/components/ui/RelativeTime";
@@ -180,12 +181,12 @@ export function BatchesPanel() {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
     body = (
-      <p className="text-base text-text-3">
+      <Empty icon={Layers}>
         This account has run no batches. Upload a JSONL file with purpose{" "}
         <code className="font-mono text-xs">batch</code> and submit it to{" "}
         <code className="font-mono text-xs">POST /v1/batches</code>. The batch
         keeps running after this page closes, and its files wait here.
-      </p>
+      </Empty>
     );
   } else {
     body = (

@@ -243,6 +243,11 @@ key). Sequential content uses flat sections with hairline dividers.
   every page.
 - **Empty states:** icon + one sentence + one CTA + a mono snippet when the
   fix is a command (an empty Keys page shows the `curl` that creates one).
+  One component, `Empty`, draws every empty state. It is framed on the page
+  ground and inset inside a panel that already has a frame. When the page
+  already shows the control that fills the state (an upload form above a
+  list), the sentence names that control and the empty state adds no second
+  CTA.
 - **Charts** (Usage, Overview): Recharts via the shadcn chart wrapper.
   Neutral-step bars/lines; accent only for a selected series; area fills at
   low alpha; faint gridlines; tabular axis labels; endpoint emphasized.

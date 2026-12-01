@@ -28,6 +28,7 @@ import {
   useChartMotion,
 } from "@/components/ui/Chart";
 import { GhostButton } from "@/components/ui/Form";
+import { Empty } from "@/components/ui/Empty";
 import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableSkeleton } from "@/components/ui/skeleton";
@@ -859,22 +860,21 @@ function UsagePage() {
       ) : loading ? (
         <TableSkeleton columns={6} rows={8} />
       ) : records.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-md border border-border-1 bg-bg-panel px-6 py-14 text-center">
-          <BarChart3 className="size-6 text-text-4" aria-hidden="true" />
-          <p className="text-base text-text-3">
-            {hasFilters
-              ? "No requests match these filters."
-              : "No traffic in this window yet. Send a request through the gateway:"}
-          </p>
-          {!hasFilters && (
-            <pre className="mt-1 max-w-full overflow-x-auto rounded-sm border border-border-1 bg-bg-raised px-4 py-3 text-left font-mono text-xs leading-5 text-text-2">
-              {`curl ${window.location.origin}/v1/chat/completions \\
+        <Empty
+          icon={BarChart3}
+          snippet={
+            hasFilters
+              ? undefined
+              : `curl ${window.location.origin}/v1/chat/completions \\
   -H "Authorization: Bearer $STARPORT_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"model":"<model id from /models>","messages":[{"role":"user","content":"hello"}]}'`}
-            </pre>
-          )}
-        </div>
+  -d '{"model":"<model id from /models>","messages":[{"role":"user","content":"hello"}]}'`
+          }
+        >
+          {hasFilters
+            ? "No requests match these filters."
+            : "No traffic in this window yet. Send a request through the gateway:"}
+        </Empty>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-4">

@@ -7,6 +7,7 @@ import { ModelMultiPicker, ModelPicker } from "@/components/models/ModelPicker";
 import { TokenInput } from "@/components/ui/TokenInput";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import type { RowData, TableFeatures } from "@tanstack/react-table";
+import { Empty } from "@/components/ui/Empty";
 import { DestructiveButton, Field, GhostButton, INPUT_CLASS, PrimaryButton, RowAction, TEXTAREA_CLASS } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -769,22 +770,19 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
     `  -d '{"model":"@preset/fast-cheap","messages":[{"role":"user","content":"Hello"}]}'`,
   ].join("\n");
   return (
-    <div className="flex flex-col items-center gap-4 rounded-md border border-border-1 bg-bg-panel px-6 py-12">
-      <SlidersHorizontal aria-hidden="true" className="size-6 text-text-4" />
-      <p className="text-sm text-text-2">
-        No presets yet. Create one to reuse a model, prompt, and routing
-        policy across requests.
-      </p>
-      <PrimaryButton onClick={onCreate}>
-        <Plus className="size-3.5" />
-        New preset
-      </PrimaryButton>
-      <div className="w-full max-w-xl overflow-x-auto rounded-sm border border-border-1 bg-bg-canvas p-3">
-        <pre className="font-mono text-xs leading-relaxed text-text-2">
-          {curl}
-        </pre>
-      </div>
-    </div>
+    <Empty
+      icon={SlidersHorizontal}
+      action={
+        <PrimaryButton onClick={onCreate}>
+          <Plus className="size-3.5" />
+          New preset
+        </PrimaryButton>
+      }
+      snippet={curl}
+    >
+      No presets yet. Create one to reuse a model, prompt, and routing policy
+      across requests.
+    </Empty>
   );
 }
 
