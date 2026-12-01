@@ -230,6 +230,10 @@ func (s *RepositorySource) callerKey(ctx context.Context, caller Identity) (apik
 	if principal.Revision == 0 || principal.User.Subject != subject || principal.User.ID == "" {
 		return apikey.Record{}, nil, ErrEvidence
 	}
+	// A deactivated user keeps the record and loses every session at once.
+	if principal.User.Deactivated {
+		return apikey.Record{}, nil, ErrDenied
+	}
 	accountID, err := s.grants.ResolveAccount(ctx, principal.User.ID, caller.Tenant)
 	if errors.Is(err, identity.ErrAccountGrantNotFound) {
 		return apikey.Record{}, nil, ErrDenied

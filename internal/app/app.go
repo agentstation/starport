@@ -945,7 +945,7 @@ func (b *runtimeBuilder) openIdentity() error {
 		acquisition.CallbackBaseURL = fmt.Sprintf("http://%s:%d",
 			b.config.Server.Host, b.config.Server.Port)
 	}
-	authenticator, err := identity.NewAuthenticator(acquisition, repositories.Users)
+	authenticator, err := identity.NewAuthenticator(acquisition, repositories)
 	if err != nil {
 		return fmt.Errorf("open identity acquisition: %w", err)
 	}
