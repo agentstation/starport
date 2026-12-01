@@ -165,6 +165,38 @@ suite holds the Postgres and MySQL peers. Evidence:
 - The local admin token and the launch ticket do not use roles. Their
   sessions run as the local operator of the machine, with every scope.
 
+### Directory provisioning (SCIM)
+
+- The SCIM token is a gateway API key with the `scim` scope alone. It
+  reaches only `/scim/v2`. No other scope, console session, or disabled
+  authentication mode reaches `/scim/v2`. Evidence:
+  `TestSCIMScopeStandsAlone` and `TestOnlyIssueSCIMIssuesTheSCIMScope` in
+  `internal/apikey`, and `TestSCIMTokenIsolation`,
+  `TestSCIMTokenRequiredWhenAuthenticationIsDisabled`, and
+  `TestCachedAuthorizationRefusesSCIMToken` in `internal/server`.
+- Only an admin issues or rotates the token, through
+  `POST /api/v1/admin/scim/token`. The response shows the secret one
+  time, and Starport keeps only its hash. Rotation removes each earlier
+  token. An auditor reads only the token state.
+- A directory user links to a person only at that person's first arrival
+  with a verified email. The link is permanent. Starport adopts an
+  existing user only when that user's email is verified. Evidence:
+  `TestDirectoryUserLinksAtTheFirstVerifiedAuthentication` and
+  `TestDirectoryAdoptsOnlyAVerifiedExistingUser` in `internal/identity`.
+- `active: false` withdraws the cached authorization of the user, so a
+  live session fails on its next request. `DELETE` also removes each
+  membership and grant. Usage records and the audit log stay. Evidence:
+  `TestSCIMDeactivationRevokesLiveSession`.
+- The role mapping reads SCIM groups. A holder of the SCIM token can make
+  a user an `admin` or an `auditor` when the operator names a SCIM group in
+  `STARPORT_IDENTITY_ROLES_ADMIN_GROUPS` or
+  `STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS`. Treat the token as an admin
+  credential when either setting names a directory group. Evidence:
+  `TestSCIMGroupMembershipMapsTheRole`.
+- The console cannot rename or delete a directory team, or change its
+  members. Evidence: `TestManagedTeamRefusesConsoleChanges`.
+- SCIM has no rate limit of its own.
+
 ## Audit surface
 
 - Every admin mutation that reaches the store writes one
@@ -182,6 +214,12 @@ suite holds the Postgres and MySQL peers. Evidence:
   identity-provider mapping made is `user_role.map`. Evidence:
   `TestSettingAUserRoleThroughTheAdminSurface` and
   `TestAMappedRoleChangeIsAudited` in `internal/server/controllers`.
+- Each SCIM change writes one record with the SCIM token as the actor,
+  `key:<id>`. The actions are `scim_user.*`, `scim_group.*`, and
+  `user_role.map`. Token issue and removal are `scim_token.issue` and
+  `scim_token.revoke`, with the admin as the actor. Evidence:
+  `TestSCIMUserLifecycle`, `TestSCIMGroupLifecycle`, and
+  `TestSCIMRoleChangeIsAudited` in `internal/server`.
 
 ## Data flows
 
