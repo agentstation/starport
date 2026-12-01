@@ -309,7 +309,9 @@ suppression comment covers. Code scanning does not read that mark. Thus the
 workflow removes each marked result from the SARIF file before the upload, on
 every branch and pull request. It writes each removed result (query ID, file,
 and line) and the total count to the step summary of that run and to the job
-log.
+log. The workflow switches off diff-informed analysis
+(`CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"`), so a pull request run also
+analyzes the full tree and its list is complete.
 
 This changes the trust control:
 
