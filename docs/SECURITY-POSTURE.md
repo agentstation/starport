@@ -370,6 +370,52 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 - Keep GitHub Actions supply-chain pins intact. The
   `verify-action-pins.sh` gate refuses an unpinned action.
 
+## Code scanning suppressions
+
+CodeQL runs from `.github/workflows/codeql.yml`. The Go and Python analyses
+also run the alert-suppression query, which marks each result that a
+suppression comment covers. Code scanning does not read that mark. Thus the
+workflow removes each marked result from the SARIF file before the upload, on
+every branch and pull request. It writes each removed result (query ID, file,
+and line) and the total count to the step summary of that run and to the job
+log. The workflow switches off diff-informed analysis
+(`CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"`), so a pull request run also
+analyzes the full tree and its list is complete.
+
+This changes the trust control:
+
+- A suppression comment takes effect in the pull request that adds it. The
+  review of that comment is the only control on the suppression.
+- A suppressed result does not appear in the Security tab. No dismissed alert
+  records it.
+- An alert that was open at an annotated line closes as "fixed", not as
+  "dismissed".
+- The step-summary list in each CodeQL run is the audit record of what the
+  comments remove.
+
+If you remove the comment, the next run opens the alert again.
+
+The rule:
+
+- Use `codeql[<query-id>]` only for a proved false positive. Put the proof in
+  the pull request.
+- Put the reason in the same comment, after the bracket, for example
+  `// codeql[go/weak-sensitive-data-hashing] Integrity hash over audit
+  fields; no password reaches it.` In Python, start the comment with `#`.
+- Put the comment on its own line, directly above the flagged line, with the
+  same indentation. It covers that one line only.
+- Never use it on a real finding. Fix the code.
+- Do not use the legacy `lgtm` forms. The same query reads them as a
+  suppression.
+- In Python, do not write a bare `# noqa`. The Python query reads it as a
+  suppression of every result on its line. Write `# noqa: <code>` with a
+  colon.
+
+The `verify-codeql-suppressions.sh` gate refuses a comment without a reason, a
+malformed comment, any `lgtm` form, a bare Python `# noqa`, and any
+suppression in a file that holds a confirmed real finding
+(`internal/credentials/encryption.go`).
+
 ## Verification gates
 
 | Gate | Holds |
@@ -380,6 +426,7 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 | `verify-enterprise-readiness.sh` | the audit trail, signed webhooks, and this document's link from the README |
 | `verify-doc-links.sh` | every link in this document resolves |
 | `verify-action-pins.sh` | pinned GitHub Actions |
+| `verify-codeql-suppressions.sh` | each CodeQL suppression comment has a reason, is well formed, and avoids a real finding |
 | `verify-dependency-direction.sh` | package dependency direction around the credential seams |
 
 Run any gate with `bash scripts/<gate>.sh` from the repository root.
