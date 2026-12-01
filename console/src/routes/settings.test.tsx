@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { openConsole, resetGateway, stubGateway } from "@/test/console";
@@ -130,4 +130,30 @@ describe("settings", () => {
       expect(screen.getByText("Reading the webhook state needs an admin-scoped key.")).toBeTruthy(),
     );
   });
+
+  // The section index is a list of titles beside a long page. An entry that
+  // names a section the page no longer renders would jump nowhere, so each
+  // one is held to a rendered section with the same title.
+  it("links each section index entry to a rendered section and moves focus there", async () => {
+    stubGateway({
+      "/api/v1/admin/info": INFO,
+      "/api/v1/admin/webhooks": WEBHOOKS,
+    });
+    openConsole("/settings");
+    await screen.findByText("https://hooks.example.com/starport");
+
+    const index = screen.getByRole("navigation", { name: "Settings sections" });
+    const entries = within(index).getAllByRole("link");
+    expect(entries).toHaveLength(11);
+    for (const entry of entries) {
+      const id = entry.getAttribute("href")?.slice(1) ?? "";
+      const section = document.getElementById(id);
+      expect(section?.tagName).toBe("SECTION");
+      expect(section?.querySelector("h2")?.textContent).toBe(entry.textContent);
+    }
+
+    fireEvent.click(within(index).getByRole("link", { name: "Webhooks" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Webhooks" }));
+  });
 });
+

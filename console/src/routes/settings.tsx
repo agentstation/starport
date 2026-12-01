@@ -12,7 +12,7 @@ import {
   SystemSection,
   WebhooksSection,
 } from "@/components/settings/Deployment";
-import { Section } from "@/components/settings/Section";
+import { Section, SectionIndex } from "@/components/settings/Section";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ExternalLink } from "@/components/ui/ExternalLink";
 import { GitHubMark } from "@/components/ui/icons";
@@ -361,6 +361,22 @@ function SourceSection() {
   );
 }
 
+// SECTION_TITLES are the sections in page order, for the section index. A
+// test holds each one to a section the page renders.
+const SECTION_TITLES = [
+  "Connection",
+  "Authentication",
+  "Configuration",
+  "System",
+  "Observability",
+  "Guardrails",
+  "Webhooks",
+  "Retention",
+  "Appearance",
+  "Chat data",
+  "Source",
+] as const;
+
 function SettingsPage() {
   return (
     <div className="flex flex-col gap-8">
@@ -368,18 +384,21 @@ function SettingsPage() {
         title="Settings"
         description="Connection, the gateway as configured, appearance, and local chat data."
       />
-      <div className="max-w-2xl">
-        <ConnectionSection />
-        <AuthenticationSection />
-        <ConfigurationSection />
-        <SystemSection />
-        <ObservabilitySection />
-        <GuardrailsSection />
-        <WebhooksSection />
-        <RetentionSection />
-        <AppearanceSection />
-        <ChatDataSection />
-        <SourceSection />
+      <div className="@5xl:grid @5xl:grid-cols-[minmax(0,42rem)_11rem] @5xl:gap-16">
+        <div className="max-w-2xl">
+          <ConnectionSection />
+          <AuthenticationSection />
+          <ConfigurationSection />
+          <SystemSection />
+          <ObservabilitySection />
+          <GuardrailsSection />
+          <WebhooksSection />
+          <RetentionSection />
+          <AppearanceSection />
+          <ChatDataSection />
+          <SourceSection />
+        </div>
+        <SectionIndex titles={SECTION_TITLES} />
       </div>
     </div>
   );

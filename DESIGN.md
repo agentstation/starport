@@ -210,6 +210,14 @@ beneath (active tab: Text 1 + 2px accent underline). No breadcrumbs.
 - When the actions do not fit beside the title on a phone, they wrap below
   it. The title never narrows to a sliver.
 
+### Section index
+
+A long page of flat sections (Settings) shows a sticky index of its section
+titles in the spare column from `@5xl` up. Each entry is a Text 3 link that
+scrolls to its section and moves focus to the section title. The index uses
+no accent: it is navigation, not a selected state. Below `@5xl` the page has
+no index, because a narrow page has no spare column.
+
 ### Density
 
 Two documented modes, not per-page improvisation:
