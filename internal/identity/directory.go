@@ -71,6 +71,18 @@ type groupReader struct {
 }
 
 func (g groupReader) names(ctx context.Context, userID string) ([]string, error) {
+	teams, err := g.list(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(teams))
+	for _, team := range teams {
+		names = append(names, team.Name)
+	}
+	return names, nil
+}
+
+func (g groupReader) list(ctx context.Context, userID string) ([]Team, error) {
 	if g.teams == nil || g.memberships == nil {
 		return nil, nil
 	}
@@ -78,7 +90,7 @@ func (g groupReader) names(ctx context.Context, userID string) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var teams []Team
 	for _, membership := range memberships {
 		team, err := g.teams.GetByID(ctx, membership.TeamID)
 		if errors.Is(err, ErrTeamNotFound) {
@@ -88,10 +100,10 @@ func (g groupReader) names(ctx context.Context, userID string) ([]string, error)
 			return nil, err
 		}
 		if team.Team.Managed() {
-			names = append(names, team.Team.Name)
+			teams = append(teams, team.Team)
 		}
 	}
-	return names, nil
+	return teams, nil
 }
 
 // eachUser visits every stored user in id order until visit returns false.
@@ -295,6 +307,11 @@ func (d *Directory) DeleteUser(ctx context.Context, id string, expected uint64) 
 	return d.repositories.Users.Delete(ctx, id, current.Revision)
 }
 
+// UserGroups returns the directory teams one user belongs to.
+func (d *Directory) UserGroups(ctx context.Context, userID string) ([]Team, error) {
+	return d.groups().list(ctx, userID)
+}
+
 // DirectoryTeam is a directory team with its member user IDs.
 type DirectoryTeam struct {
 	Record  TeamRecord
@@ -368,7 +385,7 @@ func (d *Directory) CreateGroup(ctx context.Context, name, externalID string, me
 	if err != nil {
 		return DirectoryTeam{}, nil, err
 	}
-	changes, err := d.remap(ctx, stored)
+	changes, err := d.remap(ctx, d.affected([]string{name}, stored))
 	return DirectoryTeam{Record: created, Members: stored}, changes, err
 }
 
@@ -398,11 +415,7 @@ func (d *Directory) ReplaceGroup(ctx context.Context, id, name, externalID strin
 	if err != nil {
 		return DirectoryTeam{}, nil, err
 	}
-	affected := symmetricDifference(current.Members, stored)
-	if name != current.Record.Team.Name {
-		affected = union(current.Members, stored)
-	}
-	changes, err := d.remap(ctx, affected)
+	changes, err := d.remap(ctx, d.affected([]string{current.Record.Team.Name, name}, current.Members, stored))
 	return DirectoryTeam{Record: updated, Members: stored}, changes, err
 }
 
@@ -419,7 +432,17 @@ func (d *Directory) DeleteGroup(ctx context.Context, id string, expected uint64)
 	if err := d.repositories.Teams.Delete(ctx, id, current.Record.Revision); err != nil {
 		return nil, err
 	}
-	return d.remap(ctx, current.Members)
+	return d.remap(ctx, d.affected([]string{current.Record.Team.Name}, current.Members))
+}
+
+// affected returns the users whose role a change to the named groups can
+// move. Only a group the role mapping names moves a role. Every member is
+// mapped again, so a retry repairs a remap that failed earlier.
+func (d *Directory) affected(names []string, members ...[]string) []string {
+	if len(d.roles.named(names)) == 0 {
+		return nil
+	}
+	return union(members...)
 }
 
 // groupWritable checks a team name against every other team, and each
@@ -528,17 +551,6 @@ func union(lists ...[]string) []string {
 			if !slices.Contains(values, value) {
 				values = append(values, value)
 			}
-		}
-	}
-	return values
-}
-
-// symmetricDifference returns the values in exactly one of the two lists.
-func symmetricDifference(a, b []string) []string {
-	var values []string
-	for _, value := range union(a, b) {
-		if slices.Contains(a, value) != slices.Contains(b, value) {
-			values = append(values, value)
 		}
 	}
 	return values
