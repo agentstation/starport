@@ -232,12 +232,33 @@ func (a *Authenticator) Authenticate(claim string) (string, error) {
 	return a.claims.redeem(claim, a.clock())
 }
 
+// resolveAttempts bounds how often resolveUser re-reads a user that another
+// writer changed between its read and its write.
+const resolveAttempts = 3
+
 // resolveUser folds one authenticated profile into the user model: the first
 // arrival of a subject creates the user, and every later arrival refreshes
 // the profile fields and the mapped role. The subject is the identity; email
 // and display name are descriptions of it. It returns the role change it
 // stored, or nil.
+//
+// A write that loses a race reads the user again and applies the mapping
+// to what the other writer stored. Ignoring the conflict would keep a
+// mapped role the operator removed, so contention that outlasts every
+// attempt refuses the arrival instead.
 func (a *Authenticator) resolveUser(ctx context.Context, subject string, acquired acquiredIdentity) (*RoleChange, error) {
+	for range resolveAttempts {
+		change, err := a.resolveOnce(ctx, subject, acquired)
+		if !errors.Is(err, ErrUserConflict) {
+			return change, err
+		}
+	}
+	return nil, fmt.Errorf("resolve %s: %w after %d attempts", subject, ErrUserConflict, resolveAttempts)
+}
+
+// resolveOnce is one read and one write of resolveUser. Its error wraps
+// ErrUserConflict when another writer changed the user first.
+func (a *Authenticator) resolveOnce(ctx context.Context, subject string, acquired acquiredIdentity) (*RoleChange, error) {
 	now := a.clock().UTC()
 	claims := RoleClaims{Email: acquired.email, EmailVerified: acquired.emailVerified, Groups: acquired.groups}
 	record, err := a.users.GetBySubject(ctx, subject)
@@ -250,18 +271,12 @@ func (a *Authenticator) resolveUser(ctx context.Context, subject string, acquire
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}, claims)
-		_, err = a.users.Create(ctx, user)
-		if errors.Is(err, ErrUserConflict) {
-			// Two callbacks for the same new person raced; the other one won.
-			record, err = a.users.GetBySubject(ctx, subject)
-			if err != nil {
-				return nil, fmt.Errorf("resolve %s after a creation race: %w", subject, err)
-			}
-		} else if err != nil {
+		if _, err := a.users.Create(ctx, user); err != nil {
+			// ErrUserConflict here means two callbacks for the same new
+			// person raced and the other one won: the next attempt reads it.
 			return nil, fmt.Errorf("create user for %s: %w", subject, err)
-		} else {
-			return roleChange(user.ID, RoleMember, user.EffectiveRole()), nil
 		}
+		return roleChange(user.ID, RoleMember, user.EffectiveRole()), nil
 	} else if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w", subject, err)
 	}
@@ -273,14 +288,7 @@ func (a *Authenticator) resolveUser(ctx context.Context, subject string, acquire
 		return nil, nil
 	}
 	updated.UpdatedAt = now
-	_, err = a.users.Update(ctx, updated, record.Revision)
-	if errors.Is(err, ErrUserConflict) {
-		// A concurrent arrival refreshed the user first. That arrival read
-		// the same provider facts and stored the same mapping, so the person
-		// is resolved either way, which is all a callback needs.
-		return nil, nil
-	}
-	if err != nil {
+	if _, err := a.users.Update(ctx, updated, record.Revision); err != nil {
 		return nil, fmt.Errorf("refresh profile for %s: %w", subject, err)
 	}
 	return roleChange(updated.ID, record.User.EffectiveRole(), updated.EffectiveRole()), nil

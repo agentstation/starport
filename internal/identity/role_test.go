@@ -2,13 +2,17 @@ package identity
 
 import (
 	"context"
+	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"testing"
 
 	"github.com/markbates/goth"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentstation/starport/internal/sqlstore"
 )
 
 func TestParseRole(t *testing.T) {
@@ -65,31 +69,45 @@ func TestLegacyUserRecordReadsAsMember(t *testing.T) {
 }
 
 // TestRoleRoundTripsThroughTheRepository holds the durable half on the
-// embedded store: a stored role reads back by id and by subject.
+// embedded store, or on PostgreSQL when TEST_IDENTITY_POSTGRES_URL names
+// one: the role lives in the record document, so every dialect stores it
+// with no migration, and it reads back by id and by subject.
 func TestRoleRoundTripsThroughTheRepository(t *testing.T) {
-	users := newTestRepositories(t).Users
+	cfg := sqlstore.Config{Type: sqlstore.TypeSQLite}
+	if address := os.Getenv("TEST_IDENTITY_POSTGRES_URL"); address != "" {
+		cfg = sqlstore.Config{Type: sqlstore.TypePostgres, Postgres: sqlstore.PostgresConfig{URL: address}}
+	}
+	db, err := sqlstore.Open(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, db.Migrate(t.Context()))
+	repositories, err := Open(db)
+	require.NoError(t, err)
+	users := repositories.Users
 	ctx := context.Background()
-	created, err := users.Create(ctx, User{ID: "u-role", Subject: "google:role"})
+	suffix := rand.Text()
+	userID, subject := "u-role-"+suffix, "google:role-"+suffix
+	created, err := users.Create(ctx, User{ID: userID, Subject: subject})
 	require.NoError(t, err)
 	require.Equal(t, RoleMember, created.User.EffectiveRole())
 
-	updated, change, err := AssignRole(ctx, users, "u-role", RoleAuditor)
+	updated, change, err := AssignRole(ctx, users, userID, RoleAuditor)
 	require.NoError(t, err)
-	require.Equal(t, &RoleChange{UserID: "u-role", From: RoleMember, To: RoleAuditor}, change)
+	require.Equal(t, &RoleChange{UserID: userID, From: RoleMember, To: RoleAuditor}, change)
 	require.Equal(t, RoleSourceConsole, updated.User.RoleSource)
 
-	read, err := users.GetBySubject(ctx, "google:role")
+	read, err := users.GetBySubject(ctx, subject)
 	require.NoError(t, err)
 	require.Equal(t, RoleAuditor, read.User.EffectiveRole())
 	require.Equal(t, updated.Revision, read.Revision)
 
 	// An assignment that changes nothing writes nothing.
-	same, change, err := AssignRole(ctx, users, "u-role", RoleAuditor)
+	same, change, err := AssignRole(ctx, users, userID, RoleAuditor)
 	require.NoError(t, err)
 	require.Nil(t, change)
 	require.Equal(t, read.Revision, same.Revision)
 
-	_, _, err = AssignRole(ctx, users, "u-role", Role("owner"))
+	_, _, err = AssignRole(ctx, users, userID, Role("owner"))
 	require.ErrorIs(t, err, ErrInvalidRole)
 	_, _, err = AssignRole(ctx, users, "missing", RoleAdmin)
 	require.ErrorIs(t, err, ErrUserNotFound)
@@ -222,6 +240,50 @@ func TestMappingAppliesAtAuthentication(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, RoleMember, record.User.EffectiveRole())
 	require.Empty(t, record.User.RoleSource)
+}
+
+// racingUsers changes the user under the first Update, the way a second
+// arrival or a console write between resolveUser's read and its write does.
+type racingUsers struct {
+	UserRepository
+	raced bool
+}
+
+func (r *racingUsers) Update(ctx context.Context, value User, revision uint64) (UserRecord, error) {
+	if !r.raced {
+		r.raced = true
+		current, err := r.GetByID(ctx, value.ID)
+		if err != nil {
+			return UserRecord{}, err
+		}
+		current.User.DisplayName = "changed by another writer"
+		if _, err := r.UserRepository.Update(ctx, current.User, current.Revision); err != nil {
+			return UserRecord{}, err
+		}
+	}
+	return r.UserRepository.Update(ctx, value, revision)
+}
+
+// TestARacedArrivalStillDemotes holds the fail-closed half of the mapping:
+// an arrival whose write loses a race reads the user again, so a mapped
+// role the operator removed does not survive the race.
+func TestARacedArrivalStillDemotes(t *testing.T) {
+	provider := &fakeProvider{name: "google", profile: goth.User{
+		UserID: "g-race", Email: "root@example.com", RawData: map[string]any{"verified_email": true},
+	}}
+	path := newMappedGothic(t, provider, RoleMapping{AdminEmails: []string{"root@example.com"}}, "")
+	completeDance(t, path, "google")
+
+	racing := &racingUsers{UserRepository: path.users}
+	path.users = racing
+	path.roles = RoleMapping{}
+	completion := completeDance(t, path, "google")
+	require.True(t, racing.raced)
+	require.NotNil(t, completion.RoleChange)
+	require.Equal(t, RoleMember, completion.RoleChange.To)
+	record, err := path.users.GetBySubject(context.Background(), "google:g-race")
+	require.NoError(t, err)
+	require.Equal(t, RoleMember, record.User.EffectiveRole())
 }
 
 // TestMappingLeavesAConsoleRoleAlone holds the other half of ownership: a
