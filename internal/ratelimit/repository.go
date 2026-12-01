@@ -71,8 +71,15 @@ func (k kvRecords) swap(ctx context.Context, mutation storage.CompareAndSwapMuta
 	return k.store.CompareAndSwapBatch(ctx, []storage.CompareAndSwapMutation{mutation})
 }
 
+// CounterAuthority is the recovery fence of one counter store. Each write runs
+// the approved backend incarnation check in the same server script as the write.
+type CounterAuthority interface {
+	ReadWithLifetime(context.Context, string, int) ([]byte, time.Duration, error)
+	CompareAndSwapCounter(context.Context, storage.CompareAndSwapMutation) error
+}
+
 // fencedRecords sends each read and write through a recovery authority.
-type fencedRecords struct{ authority storage.TimeBoundStore }
+type fencedRecords struct{ authority CounterAuthority }
 
 func (f fencedRecords) read(ctx context.Context, key string) ([]byte, error) {
 	data, _, err := f.authority.ReadWithLifetime(ctx, key, maxRecordBytes)
@@ -83,7 +90,7 @@ func (f fencedRecords) read(ctx context.Context, key string) ([]byte, error) {
 }
 
 func (f fencedRecords) swap(ctx context.Context, mutation storage.CompareAndSwapMutation) error {
-	return f.authority.CompareAndSwapInWindow(ctx, []storage.CompareAndSwapMutation{mutation}, storage.TimeWindow{})
+	return f.authority.CompareAndSwapCounter(ctx, mutation)
 }
 
 type windowRecord struct {
@@ -115,7 +122,7 @@ func Open(store storage.KVStore, clock Clock) (Repository, error) {
 // promoted node refuses the write, and the gateway refuses the request. The
 // promoted node therefore cannot admit again the requests that only the old
 // primary counted.
-func OpenFenced(authority storage.TimeBoundStore, clock Clock) (Repository, error) {
+func OpenFenced(authority CounterAuthority, clock Clock) (Repository, error) {
 	if authority == nil {
 		return nil, ErrRepositoryRequired
 	}

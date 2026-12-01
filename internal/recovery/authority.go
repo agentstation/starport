@@ -24,8 +24,9 @@ func authorityBytes(approval Record, operation string) ([]byte, error) {
 }
 
 // Authority binds budget writes to independent approval and its native epoch.
-// Reads alone grant no admission. Every mutation checks SQL before and after
-// the native write, which also checks the epoch and backend incarnation.
+// Reads alone grant no admission. Every budget mutation checks SQL before and
+// after the native write, which also checks the epoch and backend incarnation.
+// A rate-limit counter write checks the native epoch and incarnation alone.
 type Authority struct {
 	store    storage.TimeBoundStore
 	witness  *Witness
@@ -139,6 +140,38 @@ func (a *Authority) CompareAndSwapInWindow(ctx context.Context, mutations []stor
 		return a.observeNativeFailure(err)
 	}
 	return a.Check(ctx)
+}
+
+// CompareAndSwapCounter writes one rate-limit counter under the native guard alone.
+// The server script checks the approved backend incarnation and the retained
+// epoch record with the write, so a promoted or replaced node refuses it. It
+// reads no SQL approval. A closed or changed approval on the same approved node
+// permits counter writes until the recovery observation reads it. Those writes
+// go to the one approved counter store, so they cannot admit a request twice.
+// A counter grants no spend. Budget writes keep CompareAndSwapInWindow.
+func (a *Authority) CompareAndSwapCounter(ctx context.Context, mutation storage.CompareAndSwapMutation) error {
+	if err := a.CheckAdmission(); err != nil {
+		return err
+	}
+	if mutation.Key == authorityKey {
+		return storage.ErrInvalidMutation
+	}
+	guarded := []storage.CompareAndSwapMutation{{Key: authorityKey, ExpectedValue: a.guard, NewValue: a.guard}, mutation}
+	err := a.store.CompareAndSwapInWindow(ctx, guarded, storage.TimeWindow{})
+	if !errors.Is(err, storage.ErrConflict) {
+		return a.observeNativeFailure(err)
+	}
+	// One script cannot report which key failed. A changed epoch record is a
+	// withdrawal, not a counter race, so the caller must not retry it.
+	guard, _, readErr := a.store.ReadWithLifetime(ctx, authorityKey, 8192)
+	if readErr != nil && !errors.Is(readErr, storage.ErrNotFound) {
+		return a.observeNativeFailure(readErr)
+	}
+	if !bytes.Equal(guard, a.guard) {
+		a.invalid.Store(true)
+		return ErrClosed
+	}
+	return err
 }
 
 // ApproveAuthority installs a reconciled native epoch before opening SQL approval.

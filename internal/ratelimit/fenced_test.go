@@ -2,12 +2,16 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/agentstation/starport/internal/recovery"
+	"github.com/agentstation/starport/internal/sqlstore"
 	"github.com/agentstation/starport/internal/storage"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -35,14 +39,56 @@ func openFencedBadger(t *testing.T) fencedStore {
 	return store
 }
 
+// storeAuthority adapts a store with no recovery fence to the counter
+// authority seam. It lets the seam tests run without a recovery approval.
+type storeAuthority struct{ storage.TimeBoundStore }
+
+func (s storeAuthority) CompareAndSwapCounter(ctx context.Context, mutation storage.CompareAndSwapMutation) error {
+	return s.CompareAndSwapInWindow(ctx, []storage.CompareAndSwapMutation{mutation}, storage.TimeWindow{})
+}
+
+// openValkeyAuthority opens a real recovery authority on Valkey with a SQLite
+// approval witness. The unique deployment isolates its keys on a shared server.
+func openValkeyAuthority(t *testing.T, url string) (*recovery.Authority, storage.KVStore) {
+	t.Helper()
+	db, err := sqlstore.Open(sqlstore.Config{Type: sqlstore.TypeSQLite, SQLite: sqlstore.SQLiteConfig{Path: filepath.Join(t.TempDir(), "witness.db")}})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	require.NoError(t, db.Migrate(t.Context()))
+	witness, err := recovery.New(db)
+	require.NoError(t, err)
+	deployment := "ratelimit-fence-" + rand.Text()
+	kv, err := storage.OpenValkey(storage.ValkeyConfig{DeploymentID: deployment, URL: url})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		keys, err := kv.ScanWithPrefix(context.Background(), "", 1000)
+		require.NoError(t, err)
+		if len(keys) > 0 {
+			require.NoError(t, kv.BatchDelete(context.Background(), keys))
+		}
+		require.NoError(t, kv.Close())
+	})
+	backend, ok := kv.(storage.IncarnationProvider)
+	require.True(t, ok)
+	identity, err := backend.ObserveIncarnation(t.Context())
+	require.NoError(t, err)
+	closed, err := witness.Initialize(t.Context(), deployment)
+	require.NoError(t, err)
+	_, err = witness.ApproveAuthority(t.Context(), backend, closed, identity, "ratelimit-fence-fixture", "first")
+	require.NoError(t, err)
+	authority, err := witness.OpenAuthority(t.Context(), backend, deployment)
+	require.NoError(t, err)
+	return authority, kv
+}
+
 // TestFencedRateLimitRepositoryContract runs the repository contract through
-// the authority seam. On Valkey the authority is the incarnation-bound store,
-// so each counter write runs the same identity check as a budget write.
+// the authority seam. On Valkey the authority is the real recovery authority,
+// so each counter write runs the incarnation and epoch checks of a budget write.
 func TestFencedRateLimitRepositoryContract(t *testing.T) {
 	t.Run("badger", func(t *testing.T) {
 		store := openFencedBadger(t)
 		clock := &fakeClock{now: time.Unix(100, 0).UTC()}
-		repository, err := OpenFenced(store, clock)
+		repository, err := OpenFenced(storeAuthority{store}, clock)
 		require.NoError(t, err)
 		requireRateLimitContract(t, store, repository, clock)
 	})
@@ -51,32 +97,22 @@ func TestFencedRateLimitRepositoryContract(t *testing.T) {
 		if url == "" {
 			t.Skip("UNVERIFIED: TEST_VALKEY_URL is not set")
 		}
-		kv, err := storage.OpenValkey(storage.ValkeyConfig{DeploymentID: "contract-tests", URL: url})
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = kv.Close() })
-		provider, ok := kv.(storage.IncarnationProvider)
-		require.True(t, ok)
-		identity, err := provider.ObserveIncarnation(t.Context())
-		require.NoError(t, err)
-		bound, err := provider.BindIncarnation(t.Context(), identity)
-		require.NoError(t, err)
-		authority, ok := bound.(storage.TimeBoundStore)
-		require.True(t, ok)
+		authority, kv := openValkeyAuthority(t, url)
 		clock := &fakeClock{now: time.Unix(100, 0).UTC()}
 		repository, err := OpenFenced(authority, clock)
 		require.NoError(t, err)
 		requireRateLimitContract(t, kv, repository, clock)
+		require.NoError(t, authority.CheckAdmission(), "counter conflicts do not withdraw admission")
 	})
 }
 
 // refusingAuthority stands for a recovery authority that refuses each write,
-// as the budget authority does after a primary promotion.
+// as the recovery authority does after a primary promotion.
 type refusingAuthority struct {
 	storage.TimeBoundStore
 	refusal error
 	reads   atomic.Int64
 	writes  atomic.Int64
-	windows []storage.TimeWindow
 }
 
 func (a *refusingAuthority) ReadWithLifetime(ctx context.Context, key string, maxBytes int) ([]byte, time.Duration, error) {
@@ -84,13 +120,12 @@ func (a *refusingAuthority) ReadWithLifetime(ctx context.Context, key string, ma
 	return a.TimeBoundStore.ReadWithLifetime(ctx, key, maxBytes)
 }
 
-func (a *refusingAuthority) CompareAndSwapInWindow(ctx context.Context, mutations []storage.CompareAndSwapMutation, window storage.TimeWindow) error {
+func (a *refusingAuthority) CompareAndSwapCounter(ctx context.Context, mutation storage.CompareAndSwapMutation) error {
 	a.writes.Add(1)
-	a.windows = append(a.windows, window)
 	if a.refusal != nil {
 		return a.refusal
 	}
-	return a.TimeBoundStore.CompareAndSwapInWindow(ctx, mutations, window)
+	return storeAuthority{a.TimeBoundStore}.CompareAndSwapCounter(ctx, mutation)
 }
 
 // TestFencedRateLimitRefusalWritesNothing proves the seam: a refused counter
@@ -114,7 +149,6 @@ func TestFencedRateLimitRefusalWritesNothing(t *testing.T) {
 			require.True(t, allowed.Allowed)
 			require.EqualValues(t, 1, authority.reads.Load(), "the repository reads through the authority")
 			require.EqualValues(t, 1, authority.writes.Load(), "the repository writes through the authority")
-			require.Equal(t, []storage.TimeWindow{{}}, authority.windows, "a counter write names no time window")
 			ttl, err := store.GetTTL(t.Context(), storageKey(subject))
 			require.NoError(t, err)
 			require.Positive(t, ttl, "a fenced counter keeps its window lifetime")
@@ -140,7 +174,7 @@ func TestFencedRateLimitRefusalWritesNothing(t *testing.T) {
 
 func TestFencedRateLimitRefusesOversizedRecord(t *testing.T) {
 	store := openFencedBadger(t)
-	repository, err := OpenFenced(store, nil)
+	repository, err := OpenFenced(storeAuthority{store}, nil)
 	require.NoError(t, err)
 	subject := "oversized:" + uuid.NewString()
 	require.NoError(t, store.Set(t.Context(), storageKey(subject), make([]byte, maxRecordBytes+1)))

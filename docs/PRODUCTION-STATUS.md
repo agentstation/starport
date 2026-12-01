@@ -28,7 +28,7 @@ The test asserts these bounds:
 
 | Scenario | Asserted bound |
 | --- | --- |
-| Rate limit across a promotion | Each counter write goes through the budget recovery authority. The write checks the approved backend incarnation and the recovery epoch in the same server script. Before the redirect, the old primary enforces the limit exactly. After the redirect, the promoted node refuses each counter write, and each gateway admits nothing. The window admits exactly the limit. The promoted count does not change. Each refused request gets 503. The first command on each closed connection can get 500 from the transient store-error path, at most once for each gateway. |
+| Rate limit across a promotion | Each counter write goes through the counter guard of the budget recovery authority. The write checks the approved backend incarnation and the retained recovery epoch record in the same server script. It reads no PostgreSQL approval. Before the redirect, the old primary enforces the limit exactly. After the redirect, the promoted node refuses each counter write, and each gateway admits nothing. The window admits exactly the limit. The promoted count does not change. Each refused request gets 503. The first command on each closed connection can get 500 from the transient store-error path, at most once for each gateway. |
 | Spend budget across a promotion | Before the redirect, the approved ledger holds one record for each dispatch, and `Consumed + Reserved` stays at or below the limit of each meter. After the redirect, each gateway refuses admission and dispatches nothing. |
 | Gateway loss during a stream | The other gateway continues to serve, and a restarted gateway serves. The lost attempt stays `dispatched` with no evidence and keeps its full reservation. Each attempt record decodes. For each meter, `Reserved` equals the bounds of the unsettled attempts, `Consumed` equals the settled usage, and their sum stays at or below the limit. |
 
@@ -43,20 +43,41 @@ After an adoption in the same window, the fleet can admit 8 more requests.
 This value comes from the promoted count and the limit. The test does not adopt the promoted node, so it does not measure this value.
 
 Rate limits and budgets share one recovery authority in a fleet.
-Each rate-limit write reads the PostgreSQL recovery approval before and after the Valkey write, for each rule and each retry after a write conflict.
-If the authority cannot read PostgreSQL, the gateway refuses rate-limited requests, as it refuses budget writes.
-After a promotion, the first refused counter write withdraws admission for the gateway, so the gateway refuses all requests, also when no budget applies.
+A budget write reads the PostgreSQL recovery approval before and after its Valkey write.
+A counter write checks only the native guard in Valkey, so it adds no PostgreSQL read and does not fail when PostgreSQL is unavailable.
+A closed or changed approval on the same approved node does not refuse a counter write.
+The recovery observation reads the approval each second, and the gateway then withdraws admission.
+Until then, the counter writes go to the one approved counter store, so they cannot admit a request twice.
+
+An approval of a new epoch replaces the native epoch record, and the guard then refuses the counter write.
+
+After a promotion, the first refused counter write withdraws admission for the gateway.
+The gateway then refuses all requests, also when no budget applies.
+In a fleet where budget rules cover the requests, the first budget reservation after a promotion already withdrew admission in the same way.
+In a fleet where no budget rule covers the requests, this withdrawal is new.
 An operator must reconcile and approve the promoted node before the fleet admits requests again.
-The latency that these reads add is not measured.
+
+`BenchmarkFencedConsumeLatency` in `internal/ratelimit` measures the rate-limit time of one request on real Valkey and PostgreSQL in Docker.
+Each request consumes one counter for each rule in sequence, as the server middleware does.
+The values are the medians of three runs of 3,000 requests on each path, in microseconds.
+The `sql-checked` path is the earlier design that read the PostgreSQL approval before and after each counter write.
+
+| Path | 1 rule p50 | 1 rule p99 | 3 rules p50 | 3 rules p99 |
+| --- | --- | --- | --- | --- |
+| Unfenced | 763 | 3,611 | 2,629 | 6,925 |
+| Native guard | 863 | 3,542 | 2,943 | 7,354 |
+| SQL-checked | 1,835 | 7,120 | 6,468 | 16,429 |
+
+The services ran in Docker Desktop on the same host, and the load average stayed between 8 and 12 during the runs.
+A network between the gateway and PostgreSQL adds its round-trip time to each SQL read, so these values understate the cost of the `sql-checked` path.
 
 The values below come from local runs of `make test-failover-qualification` on 2026-12-01, with Docker Desktop 29.9.3 and a warm Go build cache.
-The rate-limit scenario passed in a run of the full target. That run stopped at the spend-budget scenario after 494 seconds.
-The other two scenarios passed in runs with `FAILOVER_SCENARIOS` set to a subset.
+With the native counter guard, one run of the full target passed all three scenarios in about 11 minutes. During that run, the load average went from 11 to 26 on the host.
+The earlier design, which also read the PostgreSQL approval for each counter write, gave the same rate-limit values.
 A CI run has not yet given a value for a cold cache.
 
-Other work on the host kept the load average between 21 and 42 during these runs.
-In six runs at that load, a gateway process did not become ready in the 90-second bound, before the first request.
-The base commit passed the spend-budget scenario in one run at the same time, with the same values.
+Earlier runs at a load average between 21 and 42 failed six times before the first request.
+In those runs, a gateway process did not become ready in the 90-second bound.
 
 | Scenario | Measured values |
 | --- | --- |
