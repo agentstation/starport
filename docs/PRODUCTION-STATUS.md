@@ -35,6 +35,17 @@ The test asserts these bounds:
 The promoted node does not hold the reservations that only the old primary acknowledged.
 If an operator adopts the promoted node, the fleet can spend that amount again in the same window.
 The test records this amount as the post-adoption exposure. The product does not bound it.
+
+The values below come from one local run of `make test-failover-qualification` on 2026-12-01, with Docker Desktop 29.9.3.
+All three scenarios passed. The complete target took 368 seconds with a warm Go build cache.
+A CI run has not yet given a value for a cold cache.
+
+| Scenario | Measured values |
+| --- | --- |
+| Rate limit across a promotion | Limit 20 in a one-hour window. Before the promotion, the fleet admitted 12. Between the promotion and the redirect, the old primary admitted 8 and refused 12, so its count was 32. The promoted node kept a count of 12. After the redirect, the promoted node admitted 8 of 40 requests and refused 31 with 429. One request got 500 from the store-error path of the rate limiter. The run did not isolate its cause. The window admitted 28, which is 8 above the limit. |
+| Spend budget across a promotion | Limit 150,000,000 nano-USD. The fleet dispatched 8 requests: 3 before the promotion and 5 after it. The approved ledger held 120,036,000 nano-USD consumed and 0 reserved, so the overspend on that ledger was 0. The promoted node held 3 records and 45,013,500 nano-USD. After the redirect, all 4 requests got 503, and the upstream got no call. The post-adoption exposure was 75,022,500 nano-USD from 5 lost records. |
+| Gateway loss during a stream | The other gateway served 5 requests, and the restarted gateway served 1. The lost attempt stayed `dispatched` and kept a reservation of 144,384 tokens. The token meter held 66 consumed and 144,384 reserved against a limit of 1,000,000. |
+
 These bounds apply to one promotion with an endpoint redirect and to one process loss.
 They do not qualify Sentinel, cluster mode, more than one promotion in one window, or a network partition.
 
