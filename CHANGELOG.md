@@ -4,10 +4,24 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 ## Unreleased
 
+## v1.4.2
+
+### Catalog
+
+- Two catalog syncs update the bundled Starmap catalog. Starport pins Starmap `v0.17.4-0.20261127012934-6b676aa60984` (#527, #530).
+- The Sync Starmap catalog workflow checks the signed Starmap publication channel each hour. It opens one pull request that pins the promoted Starmap commit (#526).
+- Before a release tag, run the Sync Starmap catalog workflow on `main` (#526).
+
+### Build and CI
+
+- Video billing tests no longer depend on catalog prices (#528).
+- Native CLI tests have 30 minutes to finish under the race detector (#529).
+- Windows native test runs stop after 120 minutes. The CI artifact keeps every test event (#532).
+
 ## v1.4.1
 
-- On macOS, `dev` and `serve` move verified local configuration and catalog runtime state to the current defaults.
-- An interrupted move resumes at startup. The original configuration stays in a private backup.
+- On macOS, `dev` and `serve` move verified local configuration and catalog runtime state to the current defaults (#525).
+- An interrupted move resumes at startup. The original configuration stays in a private backup (#525).
 
 ## v1.4.0
 
@@ -17,6 +31,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - `starport auth bootstrap` replaces `starport init`. The first run of `serve` or `dev` initializes a clean local root (#444, #445, #446).
 - `starport auth bootstrap --name` creates the first gateway API key in configured shared storage. `starport auth bootstrap --recover` retries an interrupted local setup (#446).
 - `starport dev` keeps its keys and data across runs on the platform storage root. `starport dev --ephemeral` keeps nothing, as `dev` did before (#445).
+- `starport dev` uses the same default local paths as `serve` (#445). Files of a release before v1.3.0 at an earlier default path stop `dev` at startup. `starport config paths --legacy` lists those files.
 
 ### Developer experience
 
@@ -82,6 +97,7 @@ Starport v1.3.0 is the Starport half of the qualified catalog release pair. It p
 
 ### Configuration and storage
 
+- Starport uses separate platform roots for configuration, data, state, and cache. Earlier releases kept data below the configuration directory. Startup refuses to start while files remain at an earlier default path. `starport config paths --legacy` lists those files (#384).
 - One deployment configuration authority with shared SQL revisions.
 - Configuration operations, field saves, and receipts in the console and the API.
 - Paid-operation budgets reserve work and recover durable work safely.
