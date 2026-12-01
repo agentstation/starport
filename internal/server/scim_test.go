@@ -438,4 +438,6 @@ func TestManagedTeamRefusesConsoleChanges(t *testing.T) {
 	}
 	response := serveSCIM(router, http.MethodPut, team, fixture.admin, `{"name":"Engineering","budget":{"limit":1000000,"interval":"month"}}`)
 	require.Equal(t, http.StatusOK, response.Code, "a budget change on a managed team is allowed: %s", response.Body.String())
+	response = serveSCIM(router, http.MethodPost, "/api/v1/admin/account-grants", fixture.admin, `{"account_id":"account-one","team_id":"`+group.ID+`"}`)
+	require.Equal(t, http.StatusCreated, response.Code, "an account grant to a managed team is allowed: %s", response.Body.String())
 }
