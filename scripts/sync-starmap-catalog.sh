@@ -18,9 +18,13 @@ gh attestation verify "$scratch/channel.json" --repo "$publisher" \
 source_commit=$(jq -er '.publication.source_commit | select(test("^[a-f0-9]{40}$"))' "$scratch/channel.json")
 generation=$(jq -er '.generation_id | select(test("^[a-zA-Z0-9._:-]+$"))' "$scratch/channel.json")
 
+module_dir() {
+	go mod download -json "$module@$1" | jq -er '.Dir'
+}
+
 module_manifest() {
 	local directory
-	directory=$(go mod download -json "$module@$1" | jq -er '.Dir')
+	directory=$(module_dir "$1")
 	cat "$directory/$manifest_path"
 }
 
@@ -40,6 +44,20 @@ if ! jq -es '
 ' "$scratch/current.json" "$scratch/promoted.json" >/dev/null; then
 	printf 'The published Starmap generation %s is older than the current module baseline.\n' "$generation"
 	exit 0
+fi
+
+# Refuse Starmap code changes. A release pins them only through a Starmap tag.
+current_dir=$(module_dir "$current")
+promoted_dir=$(module_dir "$source_commit")
+status=0
+paths=$("$(dirname "${BASH_SOURCE[0]}")/starmap-catalog-delta.sh" "$current_dir" "$promoted_dir") || status=$?
+if [ "$status" -gt 1 ]; then
+	printf 'Starmap %s could not be compared with %s.\n' "$source_commit" "$current" >&2
+	exit 1
+elif [ "$status" -eq 1 ]; then
+	printf 'Starmap %s changes paths outside catalog data after %s. Tag Starmap and pin the tag.\n' "$source_commit" "$current" >&2
+	printf '%s\n' "$paths" | sed 's/^/  /' >&2
+	exit 1
 fi
 
 go get "$module@$source_commit"
