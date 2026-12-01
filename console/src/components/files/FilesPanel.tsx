@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2, Upload } from "lucide-react";
+import { FileText, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { Empty } from "@/components/ui/Empty";
 import { DestructiveButton, GhostButton, PrimaryButton } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -185,10 +186,10 @@ export function FilesPanel() {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
     body = (
-      <p className="text-base text-text-3">
+      <Empty icon={FileText}>
         This account stores no files. Upload one to reference it from a chat
         request by its identifier.
-      </p>
+      </Empty>
     );
   } else {
     body = (

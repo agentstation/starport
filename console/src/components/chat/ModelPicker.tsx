@@ -296,11 +296,16 @@ export function ModelPicker({
                           onToggleFavorite(item.id);
                         }}
                         aria-label={
-                          favorites.has(item.id) ? "Unpin model" : "Pin model"
+                          favorites.has(item.id)
+                            ? `Unpin ${item.id}`
+                            : `Pin ${item.id}`
                         }
                         className={cn(
                           "rounded-xs p-0.5 transition-colors duration-150 ease-standard",
-                          favorites.has(item.id) ? "text-accent" : "text-text-3 opacity-0 hover:text-text-2 group-hover:opacity-100",
+                          favorites.has(item.id)
+                            ? "text-accent"
+                            : "text-text-3 opacity-0 hover:text-text-2 focus-visible:opacity-100 group-hover:opacity-100",
+                          active && "opacity-100",
                         )}
                       >
                         <Star aria-hidden="true"

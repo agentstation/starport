@@ -3,6 +3,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { ArrowLeft, Check, Copy } from "lucide-react";
 import { useState } from "react";
 
+import { PageHeader } from "@/components/shell/PageHeader";
 import { EntityLogo } from "@/components/catalog/EntityLogo";
 import { DetailSkeleton } from "@/components/ui/skeleton";
 import {
@@ -105,38 +106,41 @@ function ModelDetailPage() {
         Models
       </Link>
 
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-3">
-          {author && (
+      <PageHeader
+        leading={
+          author && (
             <EntityLogo
               kind="authors"
               id={author.id}
               name={author.name ?? author.id}
               size={40}
             />
-          )}
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex flex-wrap items-baseline gap-2.5">
-              <h1 className="text-xl font-semibold">{name}</h1>
-              {model.open_weights && (
-                <span className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-3">
-                  open weights
-                </span>
-              )}
-            </div>
-            <CopyableId id={model.id} />
-            {model.description && (
-              <p className="mt-1 max-w-prose text-sm text-text-3">
-                {model.description}
-              </p>
-            )}
-          </div>
+          )
+        }
+        title={name}
+        meta={
+          model.open_weights && (
+            <span className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-3">
+              open weights
+            </span>
+          )
+        }
+        aside={
+          <ModelActions
+            modelId={model.id}
+            readiness={status.isLoading ? undefined : chatReadiness(model.id, [model], status.data?.providers)}
+          />
+        }
+      >
+        <div className="mt-1">
+          <CopyableId id={model.id} />
         </div>
-        <ModelActions
-          modelId={model.id}
-          readiness={status.isLoading ? undefined : chatReadiness(model.id, [model], status.data?.providers)}
-        />
-      </div>
+        {model.description && (
+          <p className="mt-2 max-w-prose text-sm text-text-3">
+            {model.description}
+          </p>
+        )}
+      </PageHeader>
 
       <div className="flex flex-wrap items-center gap-4 text-sm text-text-2">
         <span className="tabular-nums">

@@ -3,6 +3,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 
 import { authorLabel, AuthorLinks } from "@/components/authors/AuthorCard";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { EntityLogo } from "@/components/catalog/EntityLogo";
 import { offeringAvailability } from "@/components/models/ModelDetail";
 import { DetailSkeleton } from "@/components/ui/skeleton";
@@ -123,33 +124,34 @@ function AuthorDetailPage() {
     <div className="flex flex-col gap-5">
       <BackLink />
 
-      <div className="flex items-start gap-3">
-        <EntityLogo
-          kind="authors"
-          id={record.id}
-          name={authorLabel(record)}
-          size={40}
-        />
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-baseline gap-2.5">
-            <h1 className="text-xl font-semibold">
-              {authorLabel(record)}
-            </h1>
+      <PageHeader
+        leading={
+          <EntityLogo
+            kind="authors"
+            id={record.id}
+            name={authorLabel(record)}
+            size={40}
+          />
+        }
+        title={authorLabel(record)}
+        meta={
+          <>
             <span className="font-mono text-xs text-text-4">{record.id}</span>
             {record.headquarters && (
               <span className="text-xs text-text-4">{record.headquarters}</span>
             )}
-          </div>
-          {record.description && (
-            <p className="mt-1 max-w-prose text-sm text-text-3">
-              {record.description}
-            </p>
-          )}
-          <div className="mt-1.5 flex flex-wrap items-center gap-4">
-            <AuthorLinks author={record} />
-          </div>
+          </>
+        }
+      >
+        {record.description && (
+          <p className="mt-2 max-w-prose text-sm text-text-3">
+            {record.description}
+          </p>
+        )}
+        <div className="mt-2.5 flex flex-wrap items-center gap-4">
+          <AuthorLinks author={record} />
         </div>
-      </div>
+      </PageHeader>
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">

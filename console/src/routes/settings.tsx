@@ -12,7 +12,8 @@ import {
   SystemSection,
   WebhooksSection,
 } from "@/components/settings/Deployment";
-import { Section } from "@/components/settings/Section";
+import { Section, SectionIndex } from "@/components/settings/Section";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { ExternalLink } from "@/components/ui/ExternalLink";
 import { GitHubMark } from "@/components/ui/icons";
 import { DestructiveButton, GhostButton, INPUT_CLASS, PrimaryButton } from "@/components/ui/Form";
@@ -293,7 +294,7 @@ function ChatDataSection() {
       </p>
       <div className="mt-3 flex gap-2">
         <GhostButton onClick={exportJson} disabled={count === 0}>
-          <Download className="mr-1.5 size-4" />
+          <Download className="size-4" />
           Export JSON
         </GhostButton>
         <button
@@ -360,27 +361,44 @@ function SourceSection() {
   );
 }
 
+// SECTION_TITLES are the sections in page order, for the section index. A
+// test holds each one to a section the page renders.
+const SECTION_TITLES = [
+  "Connection",
+  "Authentication",
+  "Configuration",
+  "System",
+  "Observability",
+  "Guardrails",
+  "Webhooks",
+  "Retention",
+  "Appearance",
+  "Chat data",
+  "Source",
+] as const;
+
 function SettingsPage() {
   return (
-    <div>
-      <div className="mb-8">
-        <h1 className="text-xl font-semibold">Settings</h1>
-        <p className="mt-1 text-base text-text-3">
-          Connection, the gateway as configured, appearance, and local chat data.
-        </p>
-      </div>
-      <div className="max-w-2xl">
-        <ConnectionSection />
-        <AuthenticationSection />
-        <ConfigurationSection />
-        <SystemSection />
-        <ObservabilitySection />
-        <GuardrailsSection />
-        <WebhooksSection />
-        <RetentionSection />
-        <AppearanceSection />
-        <ChatDataSection />
-        <SourceSection />
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        title="Settings"
+        description="Connection, the gateway as configured, appearance, and local chat data."
+      />
+      <div className="@5xl:grid @5xl:grid-cols-[minmax(0,42rem)_11rem] @5xl:gap-16">
+        <div className="max-w-2xl">
+          <ConnectionSection />
+          <AuthenticationSection />
+          <ConfigurationSection />
+          <SystemSection />
+          <ObservabilitySection />
+          <GuardrailsSection />
+          <WebhooksSection />
+          <RetentionSection />
+          <AppearanceSection />
+          <ChatDataSection />
+          <SourceSection />
+        </div>
+        <SectionIndex titles={SECTION_TITLES} />
       </div>
     </div>
   );

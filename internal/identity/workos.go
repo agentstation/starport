@@ -168,6 +168,9 @@ func (p *workosPath) complete(
 		id:          token.Profile.ID,
 		email:       token.Profile.Email,
 		displayName: workosDisplayName(token.Profile),
+		// WorkOS does not state that the connection verified the email, so
+		// the role mapping matches a WorkOS person on groups alone.
+		groups: token.Profile.Groups,
 	}, nil
 }
 

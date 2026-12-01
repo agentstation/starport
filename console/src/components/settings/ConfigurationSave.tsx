@@ -19,6 +19,7 @@ import {
 } from "@/lib/configuration";
 import { queries } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { useAdminReadOnly } from "@/lib/useGatewayAccess";
 
 // A pending change is the set of drafted edits, keyed by field-save key. A
 // null draft removes the saved value, so the next layer supplies it.
@@ -124,6 +125,9 @@ export function PendingChange({
   onDiscard: () => void;
 }) {
   const queryClient = useQueryClient();
+  // An auditor reads the configuration and changes nothing. Check and Test
+  // connection are writes on the admin plane too, so no control is drawn.
+  const readOnly = useAdminReadOnly();
   // One operation ID names one save. A retry after a lost answer reuses it,
   // so the gateway returns the first receipt and writes nothing twice.
   // A changed draft is a new save, so the operation also names its draft.
@@ -244,6 +248,10 @@ export function PendingChange({
       {external ? (
         <p className="text-md text-text-2">
           This view is read only. Apply this diff in the external controller{report.controller ? ` (${report.controller})` : ""}.
+        </p>
+      ) : readOnly ? (
+        <p className="text-md text-text-2">
+          This view is read only. The auditor role reads the configuration and changes nothing.
         </p>
       ) : (
         <div className="flex flex-wrap gap-2">

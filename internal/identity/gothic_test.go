@@ -82,10 +82,10 @@ func beginAndCallback(t *testing.T, path *Authenticator, provider string) string
 		callback.AddCookie(cookie)
 	}
 	complete := httptest.NewRecorder()
-	claim, err := path.Complete(complete, callback, provider)
+	completion, err := path.Complete(complete, callback, provider)
 	require.NoError(t, err)
-	require.NotEmpty(t, claim)
-	return claim
+	require.NotEmpty(t, completion.Claim)
+	return completion.Claim
 }
 
 func newTestGothic(t *testing.T, provider *fakeProvider) *Authenticator {

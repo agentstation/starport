@@ -107,7 +107,9 @@ function LockedCard({ children }: { children: ReactNode }) {
 // sparklines and the day-over-day deltas come from a bounded sample of the
 // request log. When the sample fills its bound, the newest requests alone
 // would draw a trend that contradicts the headline above it, so the card
-// drops the trend and says why.
+// drops the trend and says why. A window with no requests has no percentile
+// to report and no trend to draw, so the card shows a dash and says the
+// window is empty rather than drawing 0ms and flat lines.
 export function StatsRow() {
   const metrics = useQuery({
     ...queries.systemMetrics(),
@@ -142,22 +144,28 @@ export function StatsRow() {
 
   const countTokens = (record: ActivityRecord) => record.tokens?.total ?? 0;
   const countErrors = (record: ActivityRecord) => (record.status === "error" ? 1 : 0);
-  const requestTrend = capped ? undefined : bucketize(records, () => 1);
-  const tokenTrend = capped ? undefined : bucketize(records, countTokens);
-  const errorTrend = capped ? undefined : bucketize(records, countErrors);
+  const total = requests.total ?? 0;
+  const errors = requests.errors ?? 0;
+  const idle = total === 0 && (metrics.data?.sample?.records ?? 0) === 0;
+  const trended = !capped && !idle;
+  const requestTrend = trended ? bucketize(records, () => 1) : undefined;
+  const tokenTrend = trended ? bucketize(records, countTokens) : undefined;
+  const errorTrend = trended ? bucketize(records, countErrors) : undefined;
   const requestPeak = requestTrend ? Math.max(...requestTrend) : undefined;
   const delta = (value: (record: ActivityRecord) => number) =>
     comparable ? describeDelta(sum(records, value), sum(priorRecords, value)) : null;
 
-  const total = requests.total ?? 0;
-  const errors = requests.errors ?? 0;
   return (
     <Card>
       <div className="grid grid-cols-2 gap-x-6 gap-y-5 @2xl:grid-cols-3 @4xl:grid-cols-6">
         <Stat
           label="Requests 24h"
           value={formatCount(total)}
-          detail={`${formatCount(requests.rate_1min ?? 0)}/min now`}
+          detail={
+            idle
+              ? "No requests in 24 hours"
+              : `${formatCount(requests.rate_1min ?? 0)}/min now`
+          }
           trend={requestTrend}
           delta={delta(() => 1)}
         />
@@ -190,15 +198,15 @@ export function StatsRow() {
         />
         <Stat
           label="Gateway latency p50"
-          value={formatMs(latency.p50)}
-          detail={`p95 ${formatMs(latency.p95)}`}
-          scope={timingLabel(latency, metrics.data?.sample)}
+          value={idle ? formatMs(undefined) : formatMs(latency.p50)}
+          detail={idle ? null : `p95 ${formatMs(latency.p95)}`}
+          scope={idle ? undefined : timingLabel(latency, metrics.data?.sample)}
         />
         <Stat
           label="Starport overhead p50"
-          value={formatMs(overhead.p50)}
-          detail={`p99 ${formatMs(overhead.p99)}`}
-          scope={timingLabel(overhead, metrics.data?.sample)}
+          value={idle ? formatMs(undefined) : formatMs(overhead.p50)}
+          detail={idle ? null : `p99 ${formatMs(overhead.p99)}`}
+          scope={idle ? undefined : timingLabel(overhead, metrics.data?.sample)}
         />
       </div>
       {capped && (

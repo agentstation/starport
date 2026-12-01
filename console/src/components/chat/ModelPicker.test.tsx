@@ -144,3 +144,38 @@ test("the search box announces the highlighted option", async () => {
     expect(input.getAttribute("aria-activedescendant")).toBe(second.id);
   });
 });
+
+// The pin is hidden until a row is hovered. A keyboard reader moves the cursor
+// with the arrow keys, so the highlighted row shows its pin, a focused pin
+// shows itself, and each pin names the model it pins.
+test("the pin names its model and shows on the highlighted row", async () => {
+  mount();
+  await waitFor(() => expect(screen.getByText("GPT-4o Search")).toBeTruthy());
+  const input = screen.getByRole("combobox", { name: "Search models and presets" });
+  const pinIn = (option: HTMLElement | undefined) => {
+    const pin = option?.querySelector("button");
+    if (!pin) throw new Error("expected a pin in the option");
+    return pin;
+  };
+  const [first, second] = screen.getAllByRole("option");
+
+  // Every pin names its model, so a reader hears which one it pins.
+  expect(
+    screen.getByRole("button", { name: "Pin openai/gpt-4o-search-preview" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Pin meta/llama-3.1-8b-instruct" }),
+  ).toBeTruthy();
+
+  // The highlighted row shows its pin; another row keeps it for hover or
+  // focus.
+  expect(pinIn(first).className).not.toMatch(/(^| )opacity-0( |$)/);
+  expect(pinIn(second).className).toMatch(/(^| )opacity-0( |$)/);
+  expect(pinIn(second).className).toContain("focus-visible:opacity-100");
+
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  await waitFor(() => {
+    expect(pinIn(second).className).not.toMatch(/(^| )opacity-0( |$)/);
+  });
+  expect(pinIn(first).className).toMatch(/(^| )opacity-0( |$)/);
+});

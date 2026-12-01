@@ -148,7 +148,7 @@ export function TokenInput({
         autoComplete="off"
         spellCheck={false}
         className={cn(
-          "h-6 min-w-24 flex-1 bg-transparent text-sm text-text-1 outline-none placeholder:text-text-4",
+          "h-6 min-w-24 flex-1 bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3",
           mono && "font-mono",
         )}
         {...control}

@@ -8,8 +8,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/agentstation/starport/internal/apikey"
 	"github.com/agentstation/starport/internal/authmode"
 	"github.com/agentstation/starport/internal/server/dto"
+	"github.com/agentstation/starport/internal/server/requestctx"
 )
 
 // AuthController reports how the gateway authenticates requests, and lets an
@@ -90,6 +92,24 @@ func (c *AuthController) Mode(w http.ResponseWriter, r *http.Request) {
 		CanChange: reason == "",
 		Reason:    reason,
 	})
+}
+
+// AuthAccessResponse is the body of GET /api/v1/auth/access.
+type AuthAccessResponse struct {
+	// AdminAccess is none, read, or write: how much of the admin plane the
+	// caller reaches. The console draws only the controls it can use.
+	AdminAccess apikey.AdminAccess `json:"admin_access"`
+}
+
+// Access handles GET /api/v1/auth/access. It reports what the caller's own
+// key reaches and nothing about any other caller, so any authenticated
+// caller may ask.
+func (c *AuthController) Access(w http.ResponseWriter, r *http.Request) {
+	access := apikey.AdminAccessNone
+	if key, ok := requestctx.GetAPIKeyModel(r.Context()); ok && key != nil {
+		access = key.AdminAccess()
+	}
+	_ = dto.WriteJSON(w, http.StatusOK, AuthAccessResponse{AdminAccess: access})
 }
 
 // SetMode handles PUT /api/v1/admin/auth/mode.

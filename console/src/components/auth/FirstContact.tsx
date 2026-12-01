@@ -94,7 +94,7 @@ export function FirstContact({ next }: { next?: string }) {
             placeholder="starport_local_…"
             autoComplete="off"
             autoFocus
-            className="h-9 w-full rounded-sm border border-border-2 bg-bg-canvas px-3 font-mono text-sm text-text-1 placeholder:text-text-4"
+            className="h-9 w-full rounded-sm border border-border-2 bg-bg-canvas px-3 font-mono text-sm text-text-1 placeholder:text-text-3"
           />
         </label>
         {problem ? (
@@ -152,7 +152,7 @@ export function FirstContact({ next }: { next?: string }) {
               placeholder="STARPORT_…"
               aria-label="Gateway API key"
               autoComplete="off"
-              className="h-9 min-w-0 flex-1 rounded-sm border border-border-2 bg-bg-canvas px-3 font-mono text-sm text-text-1 placeholder:text-text-4"
+              className="h-9 min-w-0 flex-1 rounded-sm border border-border-2 bg-bg-canvas px-3 font-mono text-sm text-text-1 placeholder:text-text-3"
             />
             <button
               type="submit"

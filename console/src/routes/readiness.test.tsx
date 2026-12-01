@@ -68,7 +68,44 @@ test("the model page says why chat on a model without a credential fails", async
 
   const note = await screen.findByTestId("chat-readiness");
   await waitFor(() => expect(note.getAttribute("data-state")).toBe("no_credential"));
-  expect(note.textContent).toMatch(/No provider that serves this model has a usable credential/);
+  expect(note.textContent).toBe(
+    "No provider that serves this model has a usable credential. A send fails until an operator adds one in Providers.",
+  );
+  // The page that holds the fix is a link, not a name the reader must find.
+  const link = within(note).getByRole("link", { name: "Providers" });
+  expect(link.getAttribute("href")).toBe("/providers");
+});
+
+// A first run holds a catalog and no usable credential. Opening chat on a
+// model that fails on the first send leads nowhere; the page says that no
+// provider can answer and leads to the one page that fixes it.
+test("chat with no provider that can answer leads to Providers", async () => {
+  gateway({
+    providers: [
+      { provider_id: "anthropic", operator_credential: { usable: false } },
+      // A usable credential for a provider that serves no catalog model
+      // answers nothing either.
+      { provider_id: "ollama", operator_credential: { usable: true } },
+    ],
+  });
+  openConsole("/chat");
+
+  const cta = await screen.findByRole("link", { name: "Open Providers" });
+  expect(cta.getAttribute("href")).toBe("/providers");
+  expect(screen.getByText(/No provider with a usable credential serves a chat model yet/)).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+  expect(screen.queryByText("Starter prompts")).toBeNull();
+});
+
+test("chat keeps its composer when a provider can answer", async () => {
+  gateway();
+  openConsole("/chat");
+
+  expect(await screen.findByRole("textbox", { name: "Message" })).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByTestId("chat-readiness").getAttribute("data-state")).toBe("ready"),
+  );
+  expect(screen.queryByRole("link", { name: "Open Providers" })).toBeNull();
 });
 
 test("the chat composer names the provider that can answer", async () => {

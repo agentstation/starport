@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { FilesPanel } from "@/components/files/FilesPanel";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { queries, settle } from "@/lib/queries";
 
 // Files are the documents this gateway holds for an account. A chat request
@@ -20,13 +21,10 @@ export const Route = createFileRoute("/files")({
 function FilesPage() {
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">Files</h1>
-        <p className="mt-1 text-sm text-text-3">
-          The documents this account stores. A chat request names one by its
-          identifier, and the gateway sends the bytes it already holds.
-        </p>
-      </div>
+      <PageHeader
+        title="Files"
+        description="The documents this account stores. A chat request names one by its identifier, and the gateway sends the bytes it already holds."
+      />
       <FilesPanel />
     </div>
   );

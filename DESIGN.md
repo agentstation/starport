@@ -201,6 +201,23 @@ Identical on every page: title (20px/600) + one-line Text 3 description on
 the left; the page's single primary action on the right. Optional tab row
 beneath (active tab: Text 1 + 2px accent underline). No breadcrumbs.
 
+- One component, `PageHeader`, draws it on every page. It is the first row
+  of the page, so the catalog chip clearance applies to it.
+- The 20px title sits on a 28px line, which is the line the catalog chip
+  centers on.
+- A detail page leads the title with the entity mark. Inline facts (the ID,
+  a chip) follow the title on its baseline.
+- When the actions do not fit beside the title on a phone, they wrap below
+  it. The title never narrows to a sliver.
+
+### Section index
+
+A long page of flat sections (Settings) shows a sticky index of its section
+titles in the spare column from `@5xl` up. Each entry is a Text 3 link that
+scrolls to its section and moves focus to the section title. The index uses
+no accent: it is navigation, not a selected state. Below `@5xl` the page has
+no index, because a narrow page has no spare column.
+
 ### Density
 
 Two documented modes, not per-page improvisation:
@@ -243,6 +260,11 @@ key). Sequential content uses flat sections with hairline dividers.
   every page.
 - **Empty states:** icon + one sentence + one CTA + a mono snippet when the
   fix is a command (an empty Keys page shows the `curl` that creates one).
+  One component, `Empty`, draws every empty state. It is framed on the page
+  ground and inset inside a panel that already has a frame. When the page
+  already shows the control that fills the state (an upload form above a
+  list), the sentence names that control and the empty state adds no second
+  CTA.
 - **Charts** (Usage, Overview): Recharts via the shadcn chart wrapper.
   Neutral-step bars/lines; accent only for a selected series; area fills at
   low alpha; faint gridlines; tabular axis labels; endpoint emphasized.
@@ -351,6 +373,11 @@ after the first send.
 - **Bottom-right:** the **model picker trigger** (`provider icon · short
   model name · ▾`), an effort selector when the model supports reasoning, a
   params popover (temperature, max tokens, routing), and the send button.
+- Focus: the textarea has no border, so the card carries its focus. While
+  the textarea holds focus the card shows the accent border and the
+  two-layer ring (`--shadow-focus`), and the textarea shows none. Mark the
+  card `data-focus-ring="card"` and the field `data-focus-ring="field"`;
+  `tokens.css` owns the rule.
 - Send: muted when empty → accent fill when text present → morphs to a Stop
   square during streaming (same position; Stop aborts upstream). Enter
   sends; Shift+Enter newline; Esc stops; drafts persist per thread.

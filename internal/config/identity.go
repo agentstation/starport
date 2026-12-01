@@ -7,6 +7,8 @@ package config
 // it does today.
 
 import (
+	"strings"
+
 	"github.com/agentstation/starport/internal/identity"
 )
 
@@ -18,6 +20,18 @@ type IdentityConfig struct {
 	CallbackBaseURL string               `env:"CALLBACK_BASE_URL" redact:"url"`
 	OAuth           OAuthIdentityConfig  `env:",prefix=OAUTH_"`
 	WorkOS          WorkOSIdentityConfig `env:",prefix=WORKOS_"`
+	Roles           RoleMappingConfig    `env:",prefix=ROLES_"`
+}
+
+// RoleMappingConfig maps identity-provider facts to the admin and auditor
+// roles. Each setting is a comma-separated list. A group matches exactly as
+// the provider spells it. An email matches without case, and only when the
+// provider verified it. A person who matches nothing is a member.
+type RoleMappingConfig struct {
+	AdminGroups   []string `env:"ADMIN_GROUPS"`
+	AdminEmails   []string `env:"ADMIN_EMAILS"`
+	AuditorGroups []string `env:"AUDITOR_GROUPS"`
+	AuditorEmails []string `env:"AUDITOR_EMAILS"`
 }
 
 // OAuthIdentityConfig names the OAuth applications an operator registered.
@@ -78,6 +92,12 @@ func (c IdentityConfig) RuntimeAcquisition() identity.AcquisitionConfig {
 			Organization: c.WorkOS.Organization,
 			Connection:   c.WorkOS.Connection,
 		},
+		Roles: identity.RoleMapping{
+			AdminGroups:   trimmedEntries(c.Roles.AdminGroups),
+			AdminEmails:   trimmedEntries(c.Roles.AdminEmails),
+			AuditorGroups: trimmedEntries(c.Roles.AuditorGroups),
+			AuditorEmails: trimmedEntries(c.Roles.AuditorEmails),
+		},
 	}
 	for name, application := range map[string]OAuthApplicationConfig{
 		"google": c.OAuth.Google,
@@ -92,4 +112,18 @@ func (c IdentityConfig) RuntimeAcquisition() identity.AcquisitionConfig {
 		}
 	}
 	return cfg
+}
+
+// trimmedEntries removes the spaces around each entry of a comma-separated
+// list. An entry left empty stays in the list, so the mapping refuses it at
+// startup instead of this projection dropping a mistyped rule.
+func trimmedEntries(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	trimmed := make([]string, len(values))
+	for i, value := range values {
+		trimmed[i] = strings.TrimSpace(value)
+	}
+	return trimmed
 }

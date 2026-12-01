@@ -261,6 +261,12 @@
   /* Above-the-page-plane shadow (DESIGN.md popovers and modals): the
    * drop shadow plus the inset 1px white ring that lifts a dark surface. */
   --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+
+  /* Two-layer accent focus ring (DESIGN.md accent job 3). One value, so the
+   * global rule and a card that carries the ring for its field agree. */
+  --shadow-focus:
+    0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 /* ---- Base ---- */
@@ -289,7 +295,16 @@ html {
  * with its accent border (DESIGN.md inputs). No control resets it. */
 :focus-visible {
   outline: none;
-  box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent),
-    0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: var(--shadow-focus);
+}
+
+/* A borderless field inside a card (the chat composer) hands its ring to
+ * the card, so the ring and the accent border trace the visible edge the
+ * reader types into, not an invisible box inside it (DESIGN.md composer). */
+[data-focus-ring="field"]:focus-visible {
+  box-shadow: none;
+}
+[data-focus-ring="card"]:has([data-focus-ring="field"]:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
 }

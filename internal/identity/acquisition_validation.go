@@ -21,6 +21,9 @@ func (c AcquisitionConfig) Validate() error {
 			return fmt.Errorf("%w: %s", ErrIncompleteOAuthProvider, provider.Name)
 		}
 	}
+	if err := c.Roles.Validate(); err != nil {
+		return err
+	}
 	if c.WorkOS.configured() {
 		if c.WorkOS.APIKey == "" || c.WorkOS.ClientID == "" {
 			return ErrIncompleteWorkOS

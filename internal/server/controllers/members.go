@@ -86,13 +86,72 @@ func (h *MembersController) ready(w http.ResponseWriter) bool {
 	return true
 }
 
+// userView is a user as the admin surface reports it. The stored record
+// writes member as an absent field; the view always names the effective
+// role, so a reader never has to know that rule. The outer Role field wins
+// over the embedded one in the JSON encoding because it is shallower.
+type userView struct {
+	identity.User
+	Role identity.Role `json:"role"`
+}
+
+func newUserView(record identity.UserRecord) userView {
+	return userView{User: record.User, Role: record.User.EffectiveRole()}
+}
+
 // ListUsers handles GET /api/v1/admin/users.
 func (h *MembersController) ListUsers(w http.ResponseWriter, r *http.Request) {
 	listPeople(h, w, r, "users",
 		func(ctx context.Context, limit, offset int) ([]identity.UserRecord, error) {
 			return h.identity.Users.List(ctx, limit, offset)
 		},
-		func(record identity.UserRecord) identity.User { return record.User })
+		newUserView)
+}
+
+// SetUserRole handles PUT /api/v1/admin/users/{user_id}/role. The body
+// names the role: member, auditor, or admin. A role the operator's
+// identity-provider mapping set answers 409, because the next
+// authentication would put it back. A change reaches the user's open
+// console sessions on their next request.
+func (h *MembersController) SetUserRole(w http.ResponseWriter, r *http.Request) {
+	if !h.ready(w) {
+		return
+	}
+	userID := chi.URLParam(r, fieldUserID)
+
+	var request struct {
+		Role string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		dto.WriteError(w, http.StatusBadRequest, dto.ErrorTypeInvalidRequest, "Invalid request body")
+		return
+	}
+	role, err := identity.ParseRole(request.Role)
+	if err != nil {
+		dto.WriteError(w, http.StatusBadRequest, dto.ErrorTypeInvalidRequest, err.Error())
+		return
+	}
+
+	record, change, err := identity.AssignRole(r.Context(), h.identity.Users, userID, role)
+	switch {
+	case err == nil:
+		if change != nil {
+			writeAudit(r.Context(), h.audit, "user_role.update", userID+"/"+string(change.To), nil)
+		}
+		writeMembersJSON(w, http.StatusOK, newUserView(record))
+	case errors.Is(err, identity.ErrUserNotFound):
+		dto.WriteError(w, http.StatusNotFound, dto.ErrorTypeNotFound, "User not found")
+	case errors.Is(err, identity.ErrRoleManagedByMapping):
+		dto.WriteError(w, http.StatusConflict, dto.ErrorTypeInvalidRequest,
+			"The identity-provider role mapping manages this user's role. Change the STARPORT_IDENTITY_ROLES_* settings instead.")
+	case errors.Is(err, identity.ErrUserConflict):
+		writeAudit(r.Context(), h.audit, "user_role.update", userID+"/"+string(role), err)
+		dto.WriteError(w, http.StatusConflict, dto.ErrorTypeInvalidRequest, "User changed during update")
+	default:
+		writeAudit(r.Context(), h.audit, "user_role.update", userID+"/"+string(role), err)
+		log.Error().Err(err).Str(fieldUserID, userID).Msg("Failed to set user role")
+		dto.WriteError(w, http.StatusInternalServerError, dto.ErrorTypeServerError, "Failed to set user role")
+	}
 }
 
 // ListTeams handles GET /api/v1/admin/teams.
