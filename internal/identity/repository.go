@@ -345,6 +345,8 @@ func (r *teamRepository) GetByID(ctx context.Context, id string) (TeamRecord, er
 		return TeamRecord{}, ErrMissingID
 	}
 	var data sql.NullString
+	// #nosec G701 -- The SQL is a compile-time constant; the request-derived
+	// ID only ever rides a placeholder.
 	err := r.db.QueryRowContext(ctx,
 		r.db.Bind(boundedIdentityQuery(r.db.Dialect(), `SELECT record FROM teams WHERE id = ?`)), policyrecord.MaxBytes, id,
 	).Scan(&data)
@@ -509,6 +511,8 @@ func (r *membershipRepository) ListByTeam(ctx context.Context, teamID string) ([
 }
 
 func (r *membershipRepository) list(ctx context.Context, clause, argument string) ([]Membership, error) {
+	// #nosec G701 -- Each caller passes a compile-time constant clause; the
+	// argument only ever rides the placeholder.
 	rows, err := r.db.QueryContext(ctx,
 		r.db.Bind(`SELECT user_id, team_id, created_at FROM team_memberships WHERE `+clause),
 		argument)
@@ -697,6 +701,8 @@ func listRecords[T any](
 	decode func(string) (T, error),
 ) ([]T, error) {
 	limit, offset = listWindow(limit, offset)
+	// #nosec G701 -- Each caller passes a compile-time constant query; only the
+	// window rides the placeholders.
 	rows, err := db.QueryContext(ctx, db.Bind(query), limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", noun, err)

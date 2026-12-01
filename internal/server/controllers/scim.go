@@ -24,6 +24,9 @@ import (
 // scimMaxResults bounds one SCIM list page.
 const scimMaxResults = 200
 
+// scimNotFound is the detail of each SCIM 404.
+const scimNotFound = "Resource not found"
+
 // SCIMController serves SCIM 2.0 directory provisioning and the admin routes
 // that report its state and issue its token. The directory maps SCIM users to
 // identity users and SCIM groups to teams.
@@ -88,7 +91,7 @@ func (c *SCIMController) fail(w http.ResponseWriter, err error, conditional bool
 	switch {
 	case errors.As(err, &problem):
 	case errors.Is(err, identity.ErrUserNotFound), errors.Is(err, identity.ErrTeamNotFound):
-		problem = &scim.Problem{Status: http.StatusNotFound, Detail: "Resource not found"}
+		problem = &scim.Problem{Status: http.StatusNotFound, Detail: scimNotFound}
 	case errors.Is(err, identity.ErrDirectoryUserTaken), errors.Is(err, identity.ErrDirectoryGroupTaken),
 		errors.Is(err, identity.ErrDirectoryAdoptionRefused):
 		problem = &scim.Problem{Status: http.StatusConflict, Type: scim.TypeUniqueness, Detail: err.Error()}
@@ -150,7 +153,7 @@ func (c *SCIMController) ResourceType(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusNotFound, Detail: "Resource not found"})
+	_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusNotFound, Detail: scimNotFound})
 }
 
 // Schemas handles GET /scim/v2/Schemas.
@@ -172,7 +175,7 @@ func (c *SCIMController) Schema(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusNotFound, Detail: "Resource not found"})
+	_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusNotFound, Detail: scimNotFound})
 }
 
 // userResource maps a stored directory user to its SCIM resource.
