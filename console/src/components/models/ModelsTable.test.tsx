@@ -156,3 +156,18 @@ test("two operations that end in the same word stay apart", () => {
     operationLabel("videos-generations"),
   );
 });
+
+// The copy chip is hidden until the row is hovered. A keyboard reader reaches
+// it by Tab, so focus inside the row shows it too, and its name says which id
+// it copies rather than a bare "Copy" repeated on every row.
+test("the id copy chip names its id and shows on keyboard focus", () => {
+  render(<ModelsTable models={catalog(2)} />);
+
+  const copy = screen.getByRole("button", { name: "Copy author-0/model-0" });
+  expect(screen.getByRole("button", { name: "Copy author-1/model-1" })).toBeTruthy();
+
+  const reveal = copy.parentElement?.className ?? "";
+  expect(reveal).toContain("opacity-0");
+  expect(reveal).toContain("group-focus-within:opacity-100");
+  expect(reveal).toContain("focus-within:opacity-100");
+});

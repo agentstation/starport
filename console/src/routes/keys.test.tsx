@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
 
@@ -71,11 +71,39 @@ describe("scope pills", () => {
     );
     expect(screen.getByTestId("admin").textContent).toBe("all scopes");
     expect(screen.getByTestId("wildcard").textContent).toBe("all scopes");
+    // Law 1: amber marks action, links, focus, and selection. A scope chip is
+    // none of them, so the all-scopes chip carries no accent.
+    const allScopes = screen.getByTestId("admin").firstElementChild?.className ?? "";
+    expect(allScopes).not.toMatch(/accent/);
     const many = screen.getByTestId("many");
     expect(many.textContent).toBe("chat:writeembeddings:writeimages:writeaudio:write+2");
     expect(
       within(many).getByRole("button", { name: "2 more scopes: rerank:write, models:read" }),
     ).toBeTruthy();
     expect(screen.getByTestId("few").textContent).toBe("chat:writemodels:read");
+  });
+});
+
+describe("keys table on a phone", () => {
+  // A phone holds about 358px of table. The name and the row actions always
+  // show; status joins them first as the table widens.
+  it("keeps the name and actions and drops the rest by priority", async () => {
+    stubGateway({
+      "/api/v1/admin/keys": {
+        keys: [{ id: "sk-starport-0123456789abcdef", name: "ci", scopes: ["admin"] }],
+      },
+    });
+    const phone = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 358, height: 0, top: 0, left: 0, right: 358, bottom: 0, x: 0, y: 0, toJSON: () => ({}),
+    });
+    openConsole("/keys");
+
+    await screen.findByRole("button", { name: "Delete ci" });
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(headers).toContain("Name");
+    for (const dropped of ["Key", "Account", "Scopes", "Limits", "Status", "Created"]) {
+      expect(headers).not.toContain(dropped);
+    }
+    phone.mockRestore();
   });
 });

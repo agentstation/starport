@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Play, RefreshCw, Send, X } from "lucide-react";
+import { Film, Play, RefreshCw, Send, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import {
@@ -7,6 +7,7 @@ import {
   GhostButton,
   PrimaryButton,
 } from "@/components/ui/Form";
+import { Empty } from "@/components/ui/Empty";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Select } from "@/components/ui/Select";
@@ -227,10 +228,10 @@ export function JobsPanel() {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
     body = (
-      <p className="text-base text-text-3">
+      <Empty icon={Film}>
         This account has run no video jobs. Submit one above; it keeps running
         after this page closes, and the result waits here.
-      </p>
+      </Empty>
     );
   } else {
     body = (

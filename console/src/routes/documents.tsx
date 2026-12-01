@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { DocumentsPanel } from "@/components/documents/DocumentsPanel";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { queries, settle } from "@/lib/queries";
 
 // A document read happens inside a chat request, before the model the caller
@@ -16,14 +17,10 @@ export const Route = createFileRoute("/documents")({
 function DocumentsPage() {
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">Documents</h1>
-        <p className="mt-1 text-sm text-text-3">
-          A chat request that names the file-parser plugin has its attachments
-          read before the model sees them. This page shows which engine read
-          them, how many pages it read, and what the pages cost.
-        </p>
-      </div>
+      <PageHeader
+        title="Documents"
+        description="A chat request that names the file-parser plugin has its attachments read before the model sees them. This page shows which engine read them, how many pages it read, and what the pages cost."
+      />
       <DocumentsPanel />
     </div>
   );

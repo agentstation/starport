@@ -5,7 +5,9 @@ import { Card, CardTitle } from "@/components/ui/Card";
 import { LoadFailed } from "@/components/ui/LoadFailed";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CardSkeleton } from "@/components/ui/skeleton";
-import { ApiError, type ProviderRuntimeStatus } from "@/lib/api";
+import { ApiError, type Model, type ProviderRuntimeStatus } from "@/lib/api";
+import { formatCount } from "@/lib/format";
+import { servingProviderCounts } from "@/lib/modelFilter";
 import { queries } from "@/lib/queries";
 
 // A count is a control: hover or click lists the providers it counts, and
@@ -77,17 +79,39 @@ function configured(provider: ProviderRuntimeStatus): boolean {
   );
 }
 
-// credentialBlocked keeps the providers that hold a credential the gateway
-// cannot use. "Credentialed 2, Usable 1" alone leaves the reader to open
-// every provider page to find the one that is blocked, so the card names
-// it and says why in the same breath.
+// catalogProviders lists the providers that serve at least one catalog
+// model. A usable credential for a provider that serves no model answers no
+// request, so it does not make the provider usable.
+export function catalogProviders(models: Model[]): Set<string> {
+  return new Set(servingProviderCounts(models).map(({ provider }) => provider));
+}
+
+// usable reports a provider that can answer a request: its credential is
+// usable and the catalog lists a model it serves. Without the catalog (a
+// read that failed) the credential alone decides.
+function usable(provider: ProviderRuntimeStatus, served: Set<string> | undefined): boolean {
+  return (
+    provider.operator_credential?.usable === true &&
+    (served === undefined || served.has(provider.provider_id))
+  );
+}
+
+// credentialBlocked keeps the providers that hold a credential but cannot
+// answer: a credential the gateway cannot use, or a usable one for a
+// provider that serves no catalog model. "Credentialed 2, Usable 1" alone
+// leaves the reader to open every provider page to find the one that is
+// blocked, so the card names it and says why in the same breath.
 export function credentialBlocked(
   providers: ProviderRuntimeStatus[],
+  served?: Set<string>,
 ): Array<{ providerId: string; reason: string }> {
   return providers
-    .filter((provider) => configured(provider) && !provider.operator_credential?.usable)
+    .filter((provider) => configured(provider) && !usable(provider, served))
     .map((provider) => {
       const credential = provider.operator_credential;
+      if (credential?.usable) {
+        return { providerId: provider.provider_id, reason: "serves no catalog models" };
+      }
       const code = credential?.reason || credential?.state || "unusable";
       return { providerId: provider.provider_id, reason: code.replaceAll("_", " ") };
     })
@@ -98,14 +122,16 @@ function ids(providers: ProviderRuntimeStatus[]): string[] {
   return providers.map((provider) => provider.provider_id).sort((a, b) => a.localeCompare(b));
 }
 
-// ProvidersCard summarizes provider credential posture. The providers
-// page (CM5) carries the detail.
+// ProvidersCard summarizes provider credential posture and what it buys:
+// the count of catalog models a usable provider serves. The providers page
+// (CM5) carries the detail.
 export function ProvidersCard() {
   const status = useQuery({
     ...queries.providerStatus(),
   });
+  const models = useQuery(queries.models());
 
-  if (status.isPending) return <CardSkeleton lines={2} />;
+  if (status.isPending || models.isPending) return <CardSkeleton lines={2} />;
   if (status.error) {
     if (status.error instanceof ApiError && status.error.needsKey) {
       return (
@@ -129,19 +155,40 @@ export function ProvidersCard() {
   const providers = status.data?.providers ?? [];
   const known = ids(providers);
   const credentialed = ids(providers.filter(configured));
-  const usable = ids(providers.filter((provider) => provider.operator_credential?.usable));
-  const blocked = credentialBlocked(providers);
+  const catalog = models.data;
+  const served = catalog ? catalogProviders(catalog) : undefined;
+  const answering = providers.filter((provider) => usable(provider, served));
+  const usableIds = ids(answering);
+  const blocked = credentialBlocked(providers, served);
+  const answeringIds = new Set(usableIds);
+  const routable = catalog?.filter((model) =>
+    (model.offerings ?? []).some((offering) => answeringIds.has(offering.provider)),
+  ).length;
   return (
     <Card>
       <CardTitle>Providers</CardTitle>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-4 @2xl:grid-cols-4">
         <Count label="Known" providers={known} empty="No providers are known." />
         <Count
           label="Credentialed"
           providers={credentialed}
           empty="No provider holds a credential."
         />
-        <Count label="Usable" providers={usable} empty="No provider credential is usable." />
+        <Count
+          label="Usable"
+          providers={usableIds}
+          empty="No provider holds a usable credential for a catalog model."
+        />
+        <Link
+          to="/models"
+          data-testid="count-routable"
+          className="-mx-2 -my-1 flex flex-col items-start gap-1 rounded-sm px-2 py-1 transition-colors duration-150 ease-standard hover:bg-bg-hover"
+        >
+          <span className="text-xs text-text-3">Routable models</span>
+          <span className="font-mono text-xl font-medium tabular-nums text-text-1">
+            {routable === undefined ? "—" : formatCount(routable)}
+          </span>
+        </Link>
       </div>
       {blocked.length > 0 && (
         <ul

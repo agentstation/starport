@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { LayoutTemplate, Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import type { RowData, TableFeatures } from "@tanstack/react-table";
 
 import { AccountPolicyPanel } from "@/components/accounts/AccountPolicyPanel";
 import { AccountTemplatesPanel } from "@/components/accounts/AccountTemplatesPanel";
@@ -10,12 +11,13 @@ import { DeleteAccountModal } from "@/components/accounts/DeleteAccountModal";
 import { ProviderSpendPanel } from "@/components/accounts/ProviderSpendPanel";
 import { ByokPanel } from "@/components/credentials/ByokPanel";
 import { BudgetLine } from "@/components/ui/BudgetLine";
+import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import { Field, GhostButton, PrimaryButton, RowAction } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -251,6 +253,121 @@ function AccountDetail({
 
 // --- Page ---
 
+// AccountsTableMeta is what a cell needs from the page: the row actions and
+// the key count of each account. It travels through table.options.meta so
+// the columns stay module-level and a control inside a cell keeps its focus.
+type AccountsTableMeta = {
+  select: (accountId: string) => void;
+  remove: (account: Account) => void;
+  keyCount: (accountId: string) => number;
+};
+
+declare module "@tanstack/react-table" {
+  interface TableMeta<in out TFeatures extends TableFeatures, in out TData extends RowData> {
+    accounts?: AccountsTableMeta;
+  }
+}
+
+function accountsMeta(table: { options: { meta?: { accounts?: AccountsTableMeta } } }): AccountsTableMeta {
+  const meta = table.options.meta?.accounts;
+  if (!meta) throw new Error("accounts table rendered without its meta");
+  return meta;
+}
+
+const accountColumns = dataColumns<Account>();
+// Default widths sum to 880px. A narrower table drops columns by priority
+// (DESIGN.md dense tables): the account and the row actions always show,
+// then the key count, the name, the limits, and the credential strategy.
+// Each threshold holds the widths of every column at or above its priority.
+const ACCOUNT_COLUMNS = accountColumns.columns([
+  accountColumns.accessor((account) => account.id, {
+    id: "account",
+    header: "Account",
+    sortFn: "alphanumeric",
+    size: 180,
+    minSize: 160,
+    meta: { flex: true },
+    cell: ({ row, table }) => (
+      <span className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={() => accountsMeta(table).select(row.original.id)}
+          className="min-w-0 truncate font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+        >
+          {row.original.id}
+        </button>
+        {row.original.id === DEFAULT_ACCOUNT_ID && (
+          <span className="inline-flex h-5 shrink-0 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-3">
+            canonical
+          </span>
+        )}
+      </span>
+    ),
+  }),
+  accountColumns.accessor((account) => account.name || "", {
+    id: "name",
+    header: "Name",
+    sortFn: "alphanumeric",
+    size: 160,
+    minSize: 120,
+    meta: { minTableWidth: 560, className: "truncate text-text-2" },
+    cell: ({ getValue }) => getValue() || "—",
+  }),
+  accountColumns.display({
+    id: "credentials",
+    header: "Credentials",
+    size: 160,
+    minSize: 140,
+    meta: { minTableWidth: 900, className: "text-xs text-text-3" },
+    cell: ({ row }) =>
+      CREDENTIAL_STRATEGY_LABELS[row.original.credential_strategy ?? "operator_first"],
+  }),
+  accountColumns.display({
+    id: "limits",
+    header: "Limits",
+    size: 200,
+    minSize: 160,
+    meta: { minTableWidth: 740 },
+    cell: ({ row }) => (
+      <div>
+        <LimitChips limits={row.original.limits} />
+        <BudgetMeters budgets={row.original.budgets} />
+      </div>
+    ),
+  }),
+  accountColumns.display({
+    id: "keys",
+    header: "Keys",
+    size: 70,
+    minSize: 60,
+    meta: { align: "end", minTableWidth: 380, className: "tabular-nums text-text-2" },
+    cell: ({ row, table }) => formatCount(accountsMeta(table).keyCount(row.original.id)),
+  }),
+  accountColumns.display({
+    id: "actions",
+    size: 110,
+    minSize: 110,
+    cell: ({ row, table }) => {
+      const account = row.original;
+      return (
+        <div className="flex items-center justify-end gap-1">
+          <RowAction onClick={() => accountsMeta(table).select(account.id)}>open</RowAction>
+          {account.id !== DEFAULT_ACCOUNT_ID && (
+            <button
+              type="button"
+              onClick={() => accountsMeta(table).remove(account)}
+              aria-label={`Delete the ${account.id} account`}
+              className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
+        </div>
+      );
+    },
+  }),
+]);
+
 function AccountsPage() {
   const access = useGatewayAccess();
   const queryClient = useQueryClient();
@@ -301,76 +418,20 @@ function AccountsPage() {
     body = <TableSkeleton columns={6} />;
   } else {
     body = (
-      <div className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th scope="col" className="px-4 py-2.5">Account</th>
-              <th scope="col" className="px-4 py-2.5">Name</th>
-              <th scope="col" className="px-4 py-2.5">Credentials</th>
-              <th scope="col" className="px-4 py-2.5">Limits</th>
-              <th scope="col" className="px-4 py-2.5 text-right">Keys</th>
-              <th scope="col" className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((account) => (
-              <tr
-                key={account.id}
-                data-testid="account-row"
-                className="border-b border-border-1 last:border-0"
-              >
-                <td className="px-4 py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelected(account.id)}
-                    className="font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
-                  >
-                    {account.id}
-                  </button>
-                  {account.id === DEFAULT_ACCOUNT_ID && (
-                    <span className="ml-2 inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-3">
-                      canonical
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-2.5 text-text-2">{account.name || "—"}</td>
-                <td className="px-4 py-2.5 text-xs text-text-3">
-                  {
-                    CREDENTIAL_STRATEGY_LABELS[
-                      account.credential_strategy ?? "operator_first"
-                    ]
-                  }
-                </td>
-                <td className="px-4 py-2.5">
-                  <LimitChips limits={account.limits} />
-                  <BudgetMeters budgets={account.budgets} />
-                </td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-text-2">
-                  {formatCount(keysFor(account.id).length)}
-                </td>
-                <td className="px-4 py-2.5">
-                  <div className="flex items-center justify-end gap-1">
-                    <RowAction onClick={() => setSelected(account.id)}>
-                      open
-                    </RowAction>
-                    {account.id !== DEFAULT_ACCOUNT_ID && (
-                      <button
-                        type="button"
-                        onClick={() => setDeleting(account)}
-                        aria-label={`Delete the ${account.id} account`}
-                        className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        aria-label="Accounts"
+        columns={ACCOUNT_COLUMNS}
+        data={rows}
+        getRowId={(account) => account.id}
+        rowTestId="account-row"
+        meta={{
+          accounts: {
+            select: setSelected,
+            remove: setDeleting,
+            keyCount: (accountId) => keysFor(accountId).length,
+          },
+        }}
+      />
     );
   }
 
@@ -378,9 +439,10 @@ function AccountsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <Header />
-        <TitleActions>
+      <PageHeader
+        title="Accounts"
+        description="The accounts this gateway governs. An account owns its keys, its spending ceiling, and the provider credentials it brings for itself."
+        actions={
           <div className="flex items-center gap-2">
             <GhostButton
               onClick={() => setSearch({ selected: undefined, panel: "templates" })}
@@ -393,8 +455,8 @@ function AccountsPage() {
               New account
             </PrimaryButton>
           </div>
-        </TitleActions>
-      </div>
+        }
+      />
       {body}
       {managingTemplates && (
         <AccountTemplatesPanel onClose={() => setManagingTemplates(false)} />
@@ -435,14 +497,3 @@ function AccountsPage() {
   );
 }
 
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">Accounts</h1>
-      <p className="mt-1 text-sm text-text-3">
-        The accounts this gateway governs. An account owns its keys, its
-        spending ceiling, and the provider credentials it brings for itself.
-      </p>
-    </div>
-  );
-}
