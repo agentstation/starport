@@ -26,6 +26,13 @@ concurrency:
 
 env:
   GOTOOLCHAIN: go1.27.4
+  # On a pull request, codeql-action runs diff-informed analysis by default.
+  # It reports only results on changed lines, so a suppression comment above
+  # an unchanged line removes nothing in that run, and the step summary is
+  # not a complete record. This switch makes each run analyze the full tree.
+  # codeql-action reads it in src/feature-flags.ts (Feature.DiffInformedQueries)
+  # at the pinned v4.39.5; check it again when the pin changes.
+  CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
 
 jobs:
   analyze:
