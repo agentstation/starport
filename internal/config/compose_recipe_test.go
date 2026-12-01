@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+// composeProbeTimeout bounds the first Compose command. Together with the two
+// 30 s render deadlines it stays inside the 3m CI package timeout.
+const composeProbeTimeout = 90 * time.Second
 
 // TestComposeStorageRecipes loads the actual Compose environments through the
 // production loader. It uses no operator dotenv file or service connection.
@@ -33,12 +38,19 @@ func TestComposeStorageRecipes(t *testing.T) {
 			environment = append(environment, key+"="+value)
 		}
 	}
-	probeContext, cancelProbe := context.WithTimeout(t.Context(), 30*time.Second)
+	// The first Compose command on a fresh Windows runner loads the CLI
+	// plugin cold. Sixty Windows runs measured a median of 7.6 s and a
+	// maximum pass of 21.9 s, and four runs reached a 30 s deadline.
+	probeDeadline := fmt.Errorf("docker compose version exceeded %s", composeProbeTimeout)
+	probeContext, cancelProbe := context.WithTimeoutCause(t.Context(), composeProbeTimeout, probeDeadline)
 	defer cancelProbe()
 	probe := exec.CommandContext(probeContext, docker, "compose", "version")
 	probe.Env = environment
 	if output, err := probe.CombinedOutput(); err != nil {
-		if required || probeContext.Err() != nil {
+		if cause := context.Cause(probeContext); cause != nil {
+			t.Fatalf("recipe qualification requires Docker Compose: %v: %v: %s", cause, err, output)
+		}
+		if required {
 			t.Fatalf("recipe qualification requires Docker Compose: %v: %s", err, output)
 		}
 		t.Skipf("UNVERIFIED: Docker Compose is unavailable: %v: %s", err, output)
