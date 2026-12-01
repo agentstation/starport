@@ -91,6 +91,9 @@ jobs:
         run: go test -json -race -count=1 -timeout 3m ./internal/config -run '^TestComposeStorageRecipes$' > native-catalog/compose.jsonl
 
       - name: Run native tests
+        # Stop this step before the job limit, so the evidence upload still
+        # runs and names the test that a stalled Windows run was in.
+        timeout-minutes: ${{ matrix.runner == 'windows-2025' && 105 || 340 }}
         shell: bash
         run: |
           run_native_tests() {
