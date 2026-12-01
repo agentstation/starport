@@ -133,7 +133,7 @@ func routeOperation[Response any](
 	}
 
 	planningRequest := operationPlanningRequest(policy, r.config.EnableCostOptimization)
-	plan, err := r.planOperation(ctx, planningRequest, operation, runtime, nil)
+	plan, plannedSnapshot, err := r.planOperation(ctx, planningRequest, operation, runtime, nil)
 	if err != nil {
 		if mapped := routePlanFailure(err); mapped != nil {
 			return nil, mapped
@@ -202,7 +202,7 @@ func routeOperation[Response any](
 		CredentialSource: credentialSourceUsed(result.Attempts),
 		Attempts:         len(result.Attempts),
 		Metadata:         responseMetadata(result.Attempts, selectionReason(result.Attempts)),
-		CatalogSnapshot:  runtime.Snapshot(),
+		CatalogSnapshot:  plannedSnapshot,
 	}, nil
 }
 

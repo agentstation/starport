@@ -2,22 +2,31 @@
 title: Identity providers and account selection
 area: operate-starport
 order: 2
-summary: Let people open the console through Google, GitHub, or WorkOS SSO, and select the account that an identity session uses.
+summary: Let people open the console through Google, GitHub, WorkOS SSO, or an OpenID Connect issuer, and select the account that an identity session uses.
 ---
 
 An identity provider lets a person open a console session with an external sign-in. This topic tells you how to configure the providers, register the redirect address, and select an account.
 
 ## Identity paths
 
-Starport has two identity paths. You can configure one path or both paths.
+Starport has three identity paths. You can configure one path or more.
 
 | Path | Provider name | Settings |
 | --- | --- | --- |
 | OAuth application | `google` | `STARPORT_IDENTITY_OAUTH_GOOGLE_CLIENT_ID`, `STARPORT_IDENTITY_OAUTH_GOOGLE_CLIENT_SECRET` |
 | OAuth application | `github` | `STARPORT_IDENTITY_OAUTH_GITHUB_CLIENT_ID`, `STARPORT_IDENTITY_OAUTH_GITHUB_CLIENT_SECRET` |
 | Enterprise SSO | `workos` | `STARPORT_IDENTITY_WORKOS_API_KEY`, `STARPORT_IDENTITY_WORKOS_CLIENT_ID`, and an organization or a connection |
+| OpenID Connect | `oidc` | `STARPORT_IDENTITY_OIDC_ISSUER_URL`, `STARPORT_IDENTITY_OIDC_CLIENT_ID`, and `STARPORT_IDENTITY_OIDC_CLIENT_SECRET` or `STARPORT_IDENTITY_OIDC_CLIENT_SECRET_REFERENCE` |
 
 For WorkOS, set `STARPORT_IDENTITY_WORKOS_ORGANIZATION`, `STARPORT_IDENTITY_WORKOS_CONNECTION`, or both. One of the two is necessary.
+
+For OpenID Connect, use any issuer that publishes a discovery document, for example an Okta, Entra ID, or Keycloak style issuer. Starport uses the authorization code flow with PKCE, state, and a nonce, and verifies the ID token signature against the issuer keys. These settings are optional:
+
+- `STARPORT_IDENTITY_OIDC_EXTRA_SCOPES` adds scopes after `openid`, `email`, and `profile`.
+- `STARPORT_IDENTITY_OIDC_GROUPS_CLAIM` names the ID token claim that holds the groups. The default is `groups`.
+- `STARPORT_IDENTITY_OIDC_DISPLAY_NAME` sets the name that the console shows. The default is `OpenID Connect`.
+
+The [operator guide](../../OPERATOR-GUIDE.md#openid-connect) gives example issuer URLs and the groups setup for each issuer type.
 
 Starport keeps the identity records in the SQL store. Each sign-in updates the subject, email, and display name of the person. A person who signs in again gets the same user record.
 
@@ -29,7 +38,7 @@ The redirect address is the callback that the provider sends the browser to. Its
 - If you do not set it, `<base>` is `http://<STARPORT_SERVER_HOST>:<STARPORT_SERVER_PORT>`.
 - Behind a proxy or a domain, set the address that the browser reaches.
 
-For WorkOS, add `<base>/console/identity/workos/callback` as a redirect address in the WorkOS dashboard.
+For WorkOS, add `<base>/console/identity/workos/callback` as a redirect address in the WorkOS dashboard. For OpenID Connect, register `<base>/console/identity/oidc/callback` as the redirect URI of the client at the issuer.
 
 ## Configure an identity provider
 
@@ -39,7 +48,7 @@ An operator who lets people open the console with an external sign-in.
 
 ### Before you start
 
-- Register an OAuth application with Google or GitHub, or get a WorkOS API key and client.
+- Register an OAuth application with Google or GitHub, get a WorkOS API key and client, or register a client at an OpenID Connect issuer.
 - Know the address that the browser uses to reach the gateway.
 - Keep the client secret and the API key in a secret store. Refer to [Secret references](../configure/secret-references.md).
 
@@ -49,7 +58,8 @@ An operator who lets people open the console with an external sign-in.
 2. Set `STARPORT_IDENTITY_CALLBACK_BASE_URL` to `<base>`.
 3. Set the client ID and the client secret of each OAuth application.
 4. For WorkOS, set the API key, the client ID, and the organization or connection.
-5. Restart the gateway.
+5. For OpenID Connect, set the issuer URL, the client ID, and the client secret or its reference.
+6. Restart the gateway.
 
 ```dotenv
 STARPORT_IDENTITY_CALLBACK_BASE_URL=https://<gateway-host>
@@ -73,6 +83,8 @@ The response lists each configured provider. With no provider, the list is empty
 
 - An incomplete path stops the gateway at start. The gateway refuses a client ID with no secret.
 - The gateway also refuses a WorkOS key with no client, or WorkOS with no organization or connection.
+- The gateway refuses an OpenID Connect issuer URL that is not `https`. Plain `http` is permitted only for a loopback host.
+- If OpenID Connect discovery fails, the gateway starts without that provider and logs a warning. Starport tries again on a request, at most once every 30 seconds.
 - If you configure no provider, the start and callback routes return `503` and name the settings.
 - If the provider refuses the callback, compare the registered address with `<base>/console/identity/<provider>/callback`.
 
@@ -118,8 +130,8 @@ STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS=security-review
 STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS=grace@example.com
 ```
 
-- A group matches exactly. Only WorkOS supplies groups.
-- An email matches without case, and only when the provider verified it.
+- A group matches exactly. WorkOS and OpenID Connect supply groups. For OpenID Connect, the groups come from the configured groups claim, as an array of strings or one string.
+- An email matches without case, and only when the provider verified it. Starport stores an OpenID Connect email only when `email_verified` is `true`.
 - A user who matches more than one rule gets the highest role. A user who matches no rule is a `member`.
 - The mapping applies at each authentication. When a mapped user no longer matches, the next authentication returns the user to `member`.
 

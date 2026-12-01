@@ -125,18 +125,36 @@ export async function openSession(token: string): Promise<void> {
 // because the reader holds no credential yet.
 const IDENTITY_PATH = "/console/identity";
 
+// IdentityProvider is one configured identity provider. The label is the
+// operator's display name for it, and only some providers carry one.
+export interface IdentityProvider {
+  name: string;
+  label?: string;
+}
+
 // identityProviders reports which identity providers this deployment
 // configured. An unconfigured deployment answers with an empty list. A
 // request that fails throws, so first contact can tell a gateway with no
 // providers from a gateway it could not reach.
-export async function identityProviders(init?: { signal?: AbortSignal }): Promise<string[]> {
+export async function identityProviders(init?: {
+  signal?: AbortSignal;
+}): Promise<IdentityProvider[]> {
   const response = await fetch(`${IDENTITY_PATH}/providers`, { signal: init?.signal });
   if (!response.ok) {
     throw new Error(`Identity providers request failed with status ${response.status}`);
   }
-  const parsed = (await response.json()) as { providers?: unknown };
+  const parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
   if (!Array.isArray(parsed.providers)) return [];
-  return parsed.providers.filter((name): name is string => typeof name === "string");
+  const labels =
+    parsed.labels !== null && typeof parsed.labels === "object"
+      ? (parsed.labels as Record<string, unknown>)
+      : {};
+  return parsed.providers
+    .filter((name): name is string => typeof name === "string")
+    .map((name) => {
+      const label = labels[name];
+      return typeof label === "string" && label !== "" ? { name, label } : { name };
+    });
 }
 
 // identityBeginPath is where a browser goes to authenticate through a named
@@ -2299,6 +2317,17 @@ export type AuditRecord = {
   // request_id names the gateway request that made the mutation, or is
   // empty for a write without a request context.
   request_id?: string;
+  // source_ip is the TCP peer the gateway saw; behind a proxy it is the
+  // proxy's address.
+  source_ip?: string;
+  user_agent?: string;
+  // seq, prev_hash, and hash place the record on the tamper-evident chain.
+  // A record written before the chain existed carries seq 0 until the
+  // gateway chains it at startup.
+  seq?: number;
+  prev_hash?: string;
+  hash?: string;
+  chain_version?: number;
 };
 
 export type AuditPage = {
@@ -2314,6 +2343,56 @@ export type AuditFilters = {
   limit?: number;
   cursor?: string;
 };
+
+// AuditAnchor is the checkpoint a chain walk starts after: the last record
+// a retention prune removed, or the adoption of records older than the chain.
+export type AuditAnchor = {
+  seq?: number;
+  hash?: string;
+  row_count?: number;
+  reason?: string;
+  recorded_at?: string;
+};
+
+// AuditVerification is one walk over the hash chain. ok is false at the
+// first record that does not link or recompute, which broken_seq names.
+export type AuditVerification = {
+  ok?: boolean;
+  checked?: number;
+  first_seq?: number;
+  last_seq?: number;
+  broken_seq?: number;
+  reason?: string;
+  anchor?: AuditAnchor;
+};
+
+export function verifyAuditChain({ signal }: ReadOptions = {}): Promise<AuditVerification> {
+  return request<AuditVerification>("/api/v1/admin/audit/verify", { signal });
+}
+
+// auditExportPath bounds the export by time alone. Actor and action filters
+// stay out, so the file is a contiguous run of the chain that re-verifies.
+export function auditExportPath(window: { since?: string; until?: string }): string {
+  const params = new URLSearchParams();
+  if (window.since) params.set("from", window.since);
+  if (window.until) params.set("to", window.until);
+  const query = params.toString();
+  return `/api/v1/admin/audit/export${query ? `?${query}` : ""}`;
+}
+
+// exportAuditLog downloads the chained records as NDJSON under the held
+// credential, the way exportActivity does.
+export async function exportAuditLog(
+  window: { since?: string; until?: string },
+  { signal }: ReadOptions = {},
+): Promise<Blob> {
+  const response = await fetch(auditExportPath(window), {
+    signal,
+    headers: authorization(credential()),
+  });
+  if (!response.ok) throw await parseError(response);
+  return response.blob();
+}
 
 export function listAuditLog(filters: AuditFilters, { signal }: ReadOptions = {}): Promise<AuditPage> {
   const params = new URLSearchParams();

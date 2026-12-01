@@ -41,6 +41,8 @@ var auditorReadable = map[string]bool{
 	"/api/v1/admin/activity":                         true,
 	"/api/v1/admin/activity/export":                  true,
 	"/api/v1/admin/audit":                            true,
+	"/api/v1/admin/audit/verify":                     true,
+	"/api/v1/admin/audit/export":                     true,
 	"/api/v1/admin/providers":                        true,
 	"/api/v1/admin/providers/{provider}/incidents":   true,
 	"/api/v1/admin/catalog/refreshes/{run_id}":       true,

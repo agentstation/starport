@@ -353,8 +353,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 					r.Get("/activity", s.controllers.Activity.AdminList)
 					r.Get("/activity/export", s.controllers.Activity.AdminExport)
 					// The audit trail: who changed what on this admin
-					// surface, newest first.
+					// surface, newest first. verify checks the hash chain,
+					// and export streams it with its hashes.
 					r.Get("/audit", s.controllers.Audit.List)
+					r.Get("/audit/verify", s.controllers.Audit.Verify)
+					r.Get("/audit/export", s.controllers.Audit.Export)
 					r.Get("/providers", s.controllers.ProviderOperations.Status)
 					r.Get("/providers/{provider}/incidents", s.controllers.ProviderOperations.Incidents)
 					r.Post("/providers/refresh", s.controllers.ProviderOperations.Refresh)
@@ -424,8 +427,9 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 // setupMiddleware returns the middleware chain for the server
 func (s *Server) setupMiddleware() []func(http.Handler) http.Handler {
 	return []func(http.Handler) http.Handler{
-		RequestID, // Generate request ID
-		ClientIP,  // Trust only the direct TCP peer address
+		RequestID,   // Generate request ID
+		ClientIP,    // Trust only the direct TCP peer address
+		AuditSource, // Carry that address and the User-Agent to the audit trail
 		TracingMiddleware(s.tracing),
 		LoggingMiddleware, // Log requests
 		Recoverer,         // Recover from panics
@@ -585,6 +589,9 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET    /api/v1/admin/webhooks          - Webhook summary
 //   GET    /api/v1/admin/activity          - List request activity across keys
 //   GET    /api/v1/admin/activity/export   - Stream that activity as NDJSON or CSV
+//   GET    /api/v1/admin/audit             - List the audit trail, newest first
+//   GET    /api/v1/admin/audit/verify      - Check the audit hash chain
+//   GET    /api/v1/admin/audit/export      - Stream the chained audit trail as NDJSON
 //   GET    /api/v1/admin/providers         - Provider runtime status
 //   GET    /api/v1/admin/providers/{provider}/incidents - Provider incident log and observed transitions
 //   POST   /api/v1/admin/providers/refresh - Reconcile provider credentials

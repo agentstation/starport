@@ -27,6 +27,8 @@ const (
 	actorColumn        = "actor"
 	sequenceColumn     = "sequence"
 	deploymentIDColumn = "deployment_id"
+	hashColumn         = "hash"
+	seqColumn          = "seq"
 )
 
 type relationalColumn struct {
@@ -49,7 +51,9 @@ var relationalTables = []relationalTable{
 	{"team_memberships", []relationalColumn{{"user_id", relationalText}, {teamIDColumn, relationalText}, {createdColumn, relationalText}}},
 	{"account_grants", []relationalColumn{{"account_id", relationalText}, {"user_id", relationalText}, {teamIDColumn, relationalText}, {createdColumn, relationalText}}},
 	{"incident_transitions", []relationalColumn{{"provider_id", relationalText}, {"indicator", relationalText}, {"description", relationalText}, {"observed_at", relationalText}}},
-	{"audit_log", []relationalColumn{{"id", relationalInteger}, {"occurred_at", relationalText}, {actorColumn, relationalText}, {"action", relationalText}, {"subject", relationalText}, {"outcome", relationalText}, {"request_id", relationalText}}},
+	{"audit_log", []relationalColumn{{"id", relationalInteger}, {"occurred_at", relationalText}, {actorColumn, relationalText}, {"action", relationalText}, {"subject", relationalText}, {"outcome", relationalText}, {"request_id", relationalText}, {seqColumn, relationalInteger}, {"prev_hash", relationalText}, {hashColumn, relationalText}, {"chain_version", relationalInteger}, {"source_ip", relationalText}, {"user_agent", relationalText}}},
+	{"audit_chain_head", []relationalColumn{{"id", relationalInteger}, {seqColumn, relationalInteger}, {hashColumn, relationalText}, {"adopted", relationalInteger}}},
+	{"audit_chain_anchors", []relationalColumn{{seqColumn, relationalInteger}, {hashColumn, relationalText}, {"row_count", relationalInteger}, {"reason", relationalText}, {"recorded_at", relationalText}}},
 	{"authorization_revision", []relationalColumn{{"id", relationalInteger}, {"epoch", relationalText}, {sequenceColumn, relationalInteger}}},
 	{"catalog_recovery", []relationalColumn{{deploymentIDColumn, relationalText}, {"epoch", relationalInteger}, {"gate_open", relationalInteger}, {"backend_id", relationalText}, {"evidence", relationalText}, {"bootstrap_allowed", relationalInteger}}},
 	{"team_budget_origins", []relationalColumn{{teamIDColumn, relationalText}, {"history_id", relationalText}, {"initialize_allowed", relationalInteger}}},

@@ -21,11 +21,6 @@ type OllamaConnector struct {
 	provider   string
 }
 
-// NewOllamaConnector creates a new Ollama connector
-func NewOllamaConnector(config ProviderConfig) (*OllamaConnector, error) {
-	return newOllamaConnector(string(catalogs.ProviderIDOllama), config)
-}
-
 func newOllamaConnector(provider string, config ProviderConfig) (*OllamaConnector, error) {
 	// Set default base URL if not provided
 	if err := config.Validate(); err != nil {

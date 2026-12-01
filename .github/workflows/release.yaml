@@ -96,6 +96,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STARMAP_OWNERSHIP_STARMAP_ROOT: ${{ steps.starmap.outputs.root }}
         run: |
+          bash scripts/verify-starmap-pin.sh
           bash scripts/verify-starmap-ownership.sh
           bash scripts/verify-v1-architecture.sh
           bash scripts/verify-v1-release.sh
