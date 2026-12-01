@@ -4,7 +4,9 @@
 # dismissal. This gate refuses:
 #   - a comment with no reason text after the bracket,
 #   - a malformed annotation that the suppression query does not read,
-#   - any comment in a file that holds a confirmed real finding.
+#   - any comment in a file that holds a confirmed real finding,
+#   - the legacy `lgtm` forms, which the same query also reads as a
+#     suppression.
 # The rule is in docs/SECURITY-POSTURE.md ("Code scanning suppressions").
 #
 # Usage: verify-codeql-suppressions.sh [root]
@@ -21,6 +23,7 @@ protected_files=(
 )
 
 annotation='codeql[[:space:]]*\[[^]]*\]'
+legacy='(^|[^[:alnum:]_])lgtm([^[:alnum:]_]|$)'
 failures=0
 
 while IFS= read -r match; do
@@ -38,6 +41,13 @@ while IFS= read -r match; do
 			continue 2
 		fi
 	done
+
+	if grep -Eq "$legacy" <<<"$text"; then
+		printf 'FAIL %s:%s: legacy lgtm suppression; write codeql[<query-id>] <reason>\n' \
+			"$relative" "$line_number" >&2
+		failures=$((failures + 1))
+		continue
+	fi
 
 	if ! grep -Eq "$annotation" <<<"$text"; then
 		printf 'FAIL %s:%s: malformed CodeQL suppression; write codeql[<query-id>] <reason>\n' \
@@ -58,7 +68,7 @@ done < <(find "$scan_root" \
 	-type f \( -name '*.go' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' \
 	-o -name '*.jsx' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \
 	-o -name '*.yml' -o -name '*.yaml' \) -print0 |
-	xargs -0 grep -HniE 'codeql[[:space:]]*\[' /dev/null || true)
+	xargs -0 grep -HniE "codeql[[:space:]]*\\[|${legacy}" /dev/null || true)
 
 if [ "$failures" -gt 0 ]; then
 	printf '%s CodeQL suppression comment(s) break the rule\n' "$failures" >&2

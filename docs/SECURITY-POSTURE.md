@@ -320,9 +320,11 @@ The rule:
 - Put the comment on its own line, directly above the flagged line. It
   covers that one line only.
 - Never use it on a real finding. Fix the code.
+- Do not use the legacy `lgtm` forms. The same query reads them as a
+  suppression.
 
-The `verify-codeql-suppressions.sh` gate refuses a comment without a reason
-and any comment in a file that holds a confirmed real finding
+The `verify-codeql-suppressions.sh` gate refuses a comment without a reason,
+any `lgtm` form, and any comment in a file that holds a confirmed real finding
 (`internal/credentials/encryption.go`).
 
 ## Verification gates

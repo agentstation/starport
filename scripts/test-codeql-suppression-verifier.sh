@@ -7,7 +7,7 @@ verifier="$root/scripts/verify-codeql-suppressions.sh"
 
 bash "$verifier" "$fixtures/valid" >/dev/null
 
-for case_name in missing-reason malformed protected-file; do
+for case_name in missing-reason malformed protected-file legacy-lgtm; do
 	if bash "$verifier" "$fixtures/$case_name" >/dev/null 2>&1; then
 		printf 'FAIL CodeQL suppression verifier accepted %s\n' "$case_name" >&2
 		exit 1
