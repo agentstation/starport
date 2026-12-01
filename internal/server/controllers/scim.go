@@ -255,24 +255,22 @@ func (c *SCIMController) ListUsers(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, err, false)
 		return
 	}
-	records, err := c.directory.Users(r.Context())
+	// The store applies the filter and the page, so a request reads one
+	// bounded page and not every user.
+	selection := identity.DirectoryUserQuery{Limit: page.Count, Offset: page.StartIndex - 1}
+	switch filter.Attribute {
+	case "userName":
+		selection.UserName = filter.Value
+	case "externalId":
+		selection.ExternalID = filter.Value
+	}
+	records, total, err := c.directory.Users(r.Context(), selection)
 	if err != nil {
 		c.fail(w, err, false)
 		return
 	}
-	records = slices.DeleteFunc(records, func(record identity.UserRecord) bool {
-		profile := record.User.Directory
-		switch filter.Attribute {
-		case "userName":
-			return !strings.EqualFold(profile.UserName, filter.Value)
-		case "externalId":
-			return profile.ExternalID != filter.Value
-		}
-		return false
-	})
-	from, to := page.Slice(len(records))
-	resources := make([]any, 0, to-from)
-	for _, record := range records[from:to] {
+	resources := make([]any, 0, len(records))
+	for _, record := range records {
 		resource, err := c.userResource(r.Context(), record)
 		if err != nil {
 			c.fail(w, err, false)
@@ -280,7 +278,7 @@ func (c *SCIMController) ListUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		resources = append(resources, resource)
 	}
-	writeSCIM(w, http.StatusOK, scim.NewListResponse(page, len(records), resources))
+	writeSCIM(w, http.StatusOK, scim.NewListResponse(page, total, resources))
 }
 
 // GetUser handles GET /scim/v2/Users/{id}.

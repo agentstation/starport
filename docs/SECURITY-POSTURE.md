@@ -199,7 +199,17 @@ suite holds the Postgres and MySQL peers. Evidence:
   outside the directory.
 - The console cannot rename or delete a directory team, or change its
   members. Evidence: `TestManagedTeamRefusesConsoleChanges`.
-- SCIM has no rate limit of its own.
+- A directory `userName` is unique without case. A unique index in the
+  identity store enforces it, so concurrent creates cannot make two users
+  with one `userName`. The loser gets 409 `uniqueness`. Evidence:
+  `TestDirectoryUserNameIsUniqueUnderConcurrentCreates` in
+  `internal/identity`, and `TestSCIMConcurrentCreateAnswersUniqueness` in
+  `internal/server`.
+- Each SCIM token has a request limit,
+  `STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE`, default 600 a minute. It
+  applies when the `/v1` rate limit is off. A request over the limit
+  returns a SCIM 429. Evidence: `TestSCIMRequestLimitAnswers429` in
+  `internal/server`.
 
 ## Audit surface
 

@@ -384,7 +384,7 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 	// SCIM 2.0 directory provisioning. It sits outside every other
 	// authentication group: only the SCIM token reaches it, in every
 	// authentication mode, and that token reaches nothing else.
-	mux.Route(SCIMBasePath, func(r chi.Router) { mountSCIM(r, s.auth, s.controllers.SCIM) })
+	mux.Route(SCIMBasePath, func(r chi.Router) { mountSCIM(r, s.auth, s.scimRateLimit, s.controllers.SCIM) })
 
 	// Console session grants. Both routes sit outside every authentication
 	// group on purpose: the request itself carries the credential — a ticket in

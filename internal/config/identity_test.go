@@ -71,3 +71,28 @@ func TestRuntimeAcquisitionProjectsRoles(t *testing.T) {
 	empty := IdentityConfig{Roles: RoleMappingConfig{AdminEmails: []string{"a@example.com", " "}}}
 	require.ErrorIs(t, empty.RuntimeAcquisition().Roles.Validate(), identity.ErrInvalidRoleMapping)
 }
+
+// TestSCIMRequestLimit pins the SCIM request limit: a safe default when the
+// operator sets nothing or zero, the operator's value when set, and a
+// refusal of a negative value. No configuration leaves SCIM unmetered.
+func TestSCIMRequestLimit(t *testing.T) {
+	load := func(values map[string]string) (*Config, error) {
+		return NewLoader().WithPaths(PathsForConfigDir(t.TempDir())).WithEnvFiles().WithEnvironment(values).Load(t.Context())
+	}
+	cfg, err := load(map[string]string{})
+	require.NoError(t, err)
+	require.Equal(t, DefaultSCIMRequestsPerMinute, cfg.Identity.SCIM.RequestsPerMinute)
+	require.EqualValues(t, DefaultSCIMRequestsPerMinute, cfg.Identity.SCIM.RequestLimit())
+
+	cfg, err = load(map[string]string{"STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE": "30"})
+	require.NoError(t, err)
+	require.EqualValues(t, 30, cfg.Identity.SCIM.RequestLimit())
+
+	cfg, err = load(map[string]string{"STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE": "0"})
+	require.NoError(t, err)
+	require.EqualValues(t, DefaultSCIMRequestsPerMinute, cfg.Identity.SCIM.RequestLimit())
+	require.EqualValues(t, DefaultSCIMRequestsPerMinute, SCIMConfig{}.RequestLimit(), "a hand-built configuration is metered")
+
+	_, err = load(map[string]string{"STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE": "-1"})
+	require.ErrorIs(t, err, ErrSCIMRequestLimit)
+}

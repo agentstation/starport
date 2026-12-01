@@ -71,6 +71,11 @@ type Config struct {
 	RateLimitRequestsPerWindow int64         `env:"RATE_LIMIT_REQUESTS_PER_WINDOW,default=0"`
 	RateLimitWindow            time.Duration `env:"RATE_LIMIT_WINDOW,default=1m"`
 
+	// SCIMRequestsPerMinute bounds the SCIM requests one token makes in a
+	// minute. Zero leaves SCIM unmetered. It carries no environment tag:
+	// application composition supplies it from STARPORT_IDENTITY_SCIM_*.
+	SCIMRequestsPerMinute int64
+
 	// AuthMode selects whether a request must carry a gateway API key. It is
 	// the mode the gateway starts under; the console can change the running
 	// mode afterwards, and the middleware reads the live policy rather than

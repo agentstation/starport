@@ -441,13 +441,13 @@ func TestRelationalPopulatedCensusIgnoresServerCollation(t *testing.T) {
 			live, _ := populatedLive(t, dialect, "fresh")
 			// Keys stay distinct under case-insensitive and accent-insensitive collations but sort differently in binary order.
 			values := []string{
-				`INSERT INTO users VALUES('alpha','provider:alpha',1,'{"name":"Ωmega 😀"}')`,
-				`INSERT INTO users VALUES('Bravo','provider:Bravo',2,'null')`,
-				`INSERT INTO users VALUES('Éclair','provider:Éclair',3,'NULL')`,
-				`INSERT INTO users VALUES('ecru','provider:ecru',4,'')`,
-				`INSERT INTO users VALUES('世界','provider:世界',5,'e` + "́" + ` trailing ')`,
-				"INSERT INTO users VALUES('zulu','provider:zulu',6,'\x01\x02\t\n\r\x1f\x7f')",
-				`INSERT INTO users VALUES('','provider:',7,'{}')`,
+				`INSERT INTO users(id,subject,revision,record) VALUES('alpha','provider:alpha',1,'{"name":"Ωmega 😀"}')`,
+				`INSERT INTO users(id,subject,revision,record) VALUES('Bravo','provider:Bravo',2,'null')`,
+				`INSERT INTO users(id,subject,revision,record) VALUES('Éclair','provider:Éclair',3,'NULL')`,
+				`INSERT INTO users(id,subject,revision,record) VALUES('ecru','provider:ecru',4,'')`,
+				`INSERT INTO users(id,subject,revision,record) VALUES('世界','provider:世界',5,'e` + "́" + ` trailing ')`,
+				"INSERT INTO users(id,subject,revision,record) VALUES('zulu','provider:zulu',6,'\x01\x02\t\n\r\x1f\x7f')",
+				`INSERT INTO users(id,subject,revision,record) VALUES('','provider:',7,'{}')`,
 				`INSERT INTO teams VALUES('Team-B',1,'')`,
 				`INSERT INTO teams VALUES('team-c',1,'ß')`,
 				`INSERT INTO sqlstore_meta(name,value) VALUES('Mixed-Case-Key','')`,

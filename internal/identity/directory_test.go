@@ -192,9 +192,10 @@ func TestDirectoryReplaceAndDeleteUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{first.User.ID}, current.Members)
 
-	users, err := fixture.directory.Users(ctx)
+	users, total, err := fixture.directory.Users(ctx, DirectoryUserQuery{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, users, 1)
+	require.Equal(t, 1, total)
 }
 
 func TestDirectoryGroupMembershipMapsTheRole(t *testing.T) {

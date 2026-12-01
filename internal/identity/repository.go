@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/agentstation/starport/internal/policyrecord"
+	"slices"
 	"time"
 
 	"github.com/agentstation/starport/internal/authorization/revision"
+	"github.com/agentstation/starport/internal/policyrecord"
 	"github.com/agentstation/starport/internal/sqlstore"
 )
 
@@ -43,8 +44,29 @@ type UserRepository interface {
 	// path hands back to the one user it names.
 	GetBySubject(context.Context, string) (UserRecord, error)
 	List(context.Context, int, int) ([]UserRecord, error)
+	// GetByDirectoryUserName returns the directory user that holds a user
+	// name, compared without case.
+	GetByDirectoryUserName(context.Context, string) (UserRecord, error)
+	// ListDirectory returns one page of directory users in id order and the
+	// number of directory users the query matches.
+	ListDirectory(context.Context, DirectoryUserQuery) ([]UserRecord, int, error)
+	// Create and Update refuse a directory user name that another user
+	// holds with ErrDirectoryUserTaken. The store enforces it, so two
+	// concurrent writes cannot both keep the same name.
 	Update(context.Context, User, uint64) (UserRecord, error)
 	Delete(context.Context, string, uint64) error
+}
+
+// DirectoryUserQuery selects directory users. An empty UserName or
+// ExternalID matches every directory user. UserName compares without case,
+// and ExternalID compares exactly.
+type DirectoryUserQuery struct {
+	UserName   string
+	ExternalID string
+	// Limit bounds the page. A value above the list bound is the bound, and
+	// zero or less returns only the count.
+	Limit  int
+	Offset int
 }
 
 // TeamRepository is the durable team contract.
@@ -139,16 +161,20 @@ func (r *userRepository) Create(ctx context.Context, value User) (UserRecord, er
 	if err != nil {
 		return UserRecord{}, fmt.Errorf("encode user record: %w", err)
 	}
+	userKey, externalKey := directoryColumns(stored.User)
 	// #nosec G701 -- The SQL is a compile-time constant; the OAuth-derived
 	// values only ever ride placeholders.
 	err = r.authority.Apply(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, r.db.Bind(`INSERT INTO users (id, subject, revision, record) VALUES (?, ?, ?, ?)`), stored.User.ID, stored.User.Subject, stored.Revision, string(data))
+		_, err := tx.ExecContext(ctx, r.db.Bind(`INSERT INTO users (id, subject, revision, record, directory_user_key, directory_external_key) VALUES (?, ?, ?, ?, ?, ?)`), stored.User.ID, stored.User.Subject, stored.Revision, string(data), userKey, externalKey)
 		return err
 	})
 	if err != nil {
-		// The insert has two unique constraints — the id and the subject —
-		// and violating either is the duplicate-create conflict, whatever
-		// the dialect's word for it.
+		// The insert has three unique constraints: the id, the subject, and
+		// the directory user name key. The dialects name a violation
+		// differently, so the store is read again to name the one that held.
+		if taken, takenErr := r.userNameTaken(ctx, stored.User.ID, userKey); takenErr == nil && taken {
+			return UserRecord{}, ErrDirectoryUserTaken
+		}
 		if taken, takenErr := r.taken(ctx, stored.User.ID, stored.User.Subject); takenErr == nil && taken {
 			return UserRecord{}, ErrUserConflict
 		}
@@ -207,6 +233,75 @@ func (r *userRepository) List(ctx context.Context, limit, offset int) ([]UserRec
 		})
 }
 
+// GetByDirectoryUserName reads the one row whose user name key matches.
+func (r *userRepository) GetByDirectoryUserName(ctx context.Context, name string) (UserRecord, error) {
+	if name == "" {
+		return UserRecord{}, ErrUserNotFound
+	}
+	return r.getWhere(ctx, `SELECT record FROM users WHERE directory_user_key = ?`, userNameKey(name))
+}
+
+// Each directory listing filter is one of these constant clauses, so the
+// assembled SQL never holds a request value.
+const (
+	directoryUsers            = ` FROM users WHERE directory_user_key IS NOT NULL`
+	directoryUserNameClause   = ` AND directory_user_key = ?`
+	directoryExternalIDClause = ` AND directory_external_key = ?`
+)
+
+// ListDirectory counts the matching directory users and reads one page of
+// them through the key indexes.
+func (r *userRepository) ListDirectory(ctx context.Context, query DirectoryUserQuery) ([]UserRecord, int, error) {
+	where := directoryUsers
+	var arguments []any
+	if query.UserName != "" {
+		where += directoryUserNameClause
+		arguments = append(arguments, userNameKey(query.UserName))
+	}
+	if query.ExternalID != "" {
+		where += directoryExternalIDClause
+		arguments = append(arguments, directoryKey(query.ExternalID))
+	}
+	var total int
+	// #nosec G701 -- The SQL joins compile-time constant clauses; the
+	// request-derived keys only ever ride placeholders.
+	if err := r.db.QueryRowContext(ctx, r.db.Bind(`SELECT COUNT(*)`+where), arguments...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count directory users: %w", err)
+	}
+	limit, offset := min(query.Limit, defaultListLimit), max(query.Offset, 0)
+	if limit <= 0 || offset >= total {
+		return []UserRecord{}, total, nil
+	}
+	// #nosec G701 -- The SQL joins compile-time constant clauses; the
+	// request-derived keys and the window only ever ride placeholders.
+	rows, err := r.db.QueryContext(ctx,
+		r.db.Bind(boundedIdentityQuery(r.db.Dialect(), `SELECT record`+where+` ORDER BY id LIMIT ? OFFSET ?`)),
+		slices.Concat([]any{policyrecord.MaxBytes}, arguments, []any{limit, offset})...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list directory users: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	records := make([]UserRecord, 0, min(limit, total-offset))
+	for rows.Next() {
+		var data sql.NullString
+		if err := rows.Scan(&data); err != nil {
+			return nil, 0, fmt.Errorf("read listed directory user: %w", err)
+		}
+		if !data.Valid {
+			return nil, 0, policyrecord.ErrTooLarge
+		}
+		stored, err := decodeUser(data.String)
+		if err != nil {
+			return nil, 0, err
+		}
+		records = append(records, UserRecord{Revision: stored.Revision, User: stored.User})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("list directory users: %w", err)
+	}
+	return records, total, nil
+}
+
 func (r *userRepository) Update(ctx context.Context, value User, expectedRevision uint64) (UserRecord, error) {
 	current, err := r.GetByID(ctx, value.ID)
 	if err != nil {
@@ -235,16 +330,24 @@ func (r *userRepository) Update(ctx context.Context, value User, expectedRevisio
 	if err != nil {
 		return UserRecord{}, fmt.Errorf("encode user update: %w", err)
 	}
+	userKey, externalKey := directoryColumns(updated.User)
 	// The revision guard in the WHERE clause is the compare-and-swap.
 	// #nosec G701 -- The SQL is a compile-time constant; the OAuth-derived
 	// values only ever ride placeholders.
 	err = r.authority.Apply(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, r.db.Bind(`UPDATE users SET subject = ?, revision = ?, record = ? WHERE id = ? AND revision = ?`), updated.User.Subject, updated.Revision, string(data), updated.User.ID, expectedRevision)
+		result, err := tx.ExecContext(ctx, r.db.Bind(`UPDATE users SET subject = ?, revision = ?, record = ?, directory_user_key = ?, directory_external_key = ? WHERE id = ? AND revision = ?`), updated.User.Subject, updated.Revision, string(data), userKey, externalKey, updated.User.ID, expectedRevision)
 		if err != nil {
 			return err
 		}
 		return oneRowMoved(result, ErrUserConflict)
 	})
+	if err != nil && !errors.Is(err, ErrUserConflict) {
+		// Another user holds this directory user name: the unique index
+		// refused the write.
+		if taken, takenErr := r.userNameTaken(ctx, updated.User.ID, userKey); takenErr == nil && taken {
+			return UserRecord{}, ErrDirectoryUserTaken
+		}
+	}
 	if err != nil && updated.User.Subject != current.User.Subject {
 		// A link to a subject another user holds violates the unique index.
 		if _, takenErr := r.GetBySubject(ctx, updated.User.Subject); takenErr == nil {
@@ -274,6 +377,24 @@ func (r *userRepository) taken(ctx context.Context, id, subject string) (bool, e
 	// values only ever ride placeholders.
 	err := r.db.QueryRowContext(ctx,
 		r.db.Bind(`SELECT COUNT(*) FROM users WHERE id = ? OR subject = ?`), id, subject,
+	).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// userNameTaken reports whether a user other than id holds the directory
+// user name key. A nil key is no directory user name, so nothing holds it.
+func (r *userRepository) userNameTaken(ctx context.Context, id string, key any) (bool, error) {
+	if key == nil {
+		return false, nil
+	}
+	var count int
+	// #nosec G701 -- The SQL is a compile-time constant; the key and the id
+	// only ever ride placeholders.
+	err := r.db.QueryRowContext(ctx,
+		r.db.Bind(`SELECT COUNT(*) FROM users WHERE directory_user_key = ? AND id <> ?`), key, id,
 	).Scan(&count)
 	if err != nil {
 		return false, err

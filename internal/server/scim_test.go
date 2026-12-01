@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -172,6 +173,10 @@ func TestSCIMUserLifecycle(t *testing.T) {
 	list = decodeSCIMBody[scim.ListResponse](t, fixture.do(http.MethodGet, "/scim/v2/Users?startIndex=3&count=2", ""), http.StatusOK)
 	require.Equal(t, 3, list.StartIndex)
 	require.Equal(t, 1, list.ItemsPerPage)
+	list = decodeSCIMBody[scim.ListResponse](t, fixture.do(http.MethodGet, "/scim/v2/Users?count=0", ""), http.StatusOK)
+	require.Equal(t, 3, list.TotalResults, "count=0 answers the total alone")
+	require.Empty(t, list.Resources)
+	require.Empty(t, created.Header().Get("X-RateLimit-Limit"), "no SCIM request limit is set")
 
 	path := "/scim/v2/Users/" + user.ID
 	fetched := decodeSCIMBody[scim.User](t, fixture.do(http.MethodGet, path, ""), http.StatusOK)
@@ -194,6 +199,69 @@ func TestSCIMUserLifecycle(t *testing.T) {
 	requireSCIMError(t, fixture.do(http.MethodGet, path, ""), http.StatusNotFound, "")
 
 	fixture.requireAudit(t, "scim_user.create", "scim_user.update", "scim_user.delete")
+}
+
+// TestSCIMConcurrentCreateAnswersUniqueness is the race that a read before
+// the write could not close. Of concurrent creates of one userName in
+// different case, one creates and every other answers 409 uniqueness.
+func TestSCIMConcurrentCreateAnswersUniqueness(t *testing.T) {
+	fixture := newSCIMFixture(t, scimTestConfig())
+	const writers = 6
+	responses := make([]*httptest.ResponseRecorder, writers)
+	var start, done sync.WaitGroup
+	start.Add(1)
+	for i := range writers {
+		done.Go(func() {
+			start.Wait()
+			name := "ada@example.com"
+			if i%2 == 1 {
+				name = "ADA@Example.com"
+			}
+			responses[i] = fixture.do(http.MethodPost, "/scim/v2/Users", `{"userName":"`+name+`"}`)
+		})
+	}
+	start.Done()
+	done.Wait()
+	created := 0
+	for _, response := range responses {
+		if response.Code == http.StatusCreated {
+			created++
+			continue
+		}
+		requireSCIMError(t, response, http.StatusConflict, scim.TypeUniqueness)
+	}
+	require.Equal(t, 1, created)
+	list := decodeSCIMBody[scim.ListResponse](t, fixture.do(http.MethodGet, "/scim/v2/Users", ""), http.StatusOK)
+	require.Equal(t, 1, list.TotalResults)
+}
+
+// TestSCIMRequestLimitAnswers429 proves the SCIM request limit: it meters
+// each token apart, it applies with the /v1 rate limit off, and its refusal
+// is a SCIM message with the rate-limit headers.
+func TestSCIMRequestLimitAnswers429(t *testing.T) {
+	config := scimTestConfig()
+	config.SCIMRequestsPerMinute = 2
+	require.False(t, config.EnableRateLimiting)
+	fixture := newSCIMFixture(t, config)
+
+	for range 2 {
+		response := fixture.do(http.MethodGet, "/scim/v2/Users", "")
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		require.Equal(t, "2", response.Header().Get("X-RateLimit-Limit"))
+	}
+	refused := fixture.do(http.MethodGet, "/scim/v2/Users", "")
+	requireSCIMError(t, refused, http.StatusTooManyRequests, "")
+	require.Equal(t, "0", refused.Header().Get("X-RateLimit-Remaining"))
+	require.NotEmpty(t, refused.Header().Get("X-RateLimit-Reset"))
+	require.NotEmpty(t, refused.Header().Get(headerRateLimitScope))
+	retry, err := strconv.Atoi(refused.Header().Get("Retry-After"))
+	require.NoError(t, err)
+	require.Positive(t, retry)
+
+	// A rotated token is a new caller with its own meter.
+	next, _ := fixture.rotate(t)
+	response := serveSCIM(fixture.server.Router(), http.MethodGet, "/scim/v2/Users", next, "")
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 }
 
 func TestSCIMGroupLifecycle(t *testing.T) {
@@ -350,7 +418,7 @@ func newDirectorySessionFixture(t *testing.T) directorySessionFixture {
 	require.NoError(t, err)
 	handler := controllers.NewControllers(controllers.Config{Directory: directory, SCIMBaseURL: testSCIMBaseURL, APIKeys: keys}).SCIM
 	router := chi.NewRouter()
-	router.Route(SCIMBasePath, func(r chi.Router) { mountSCIM(r, middleware, handler) })
+	router.Route(SCIMBasePath, func(r chi.Router) { mountSCIM(r, middleware, unmetered, handler) })
 	fixture.scim = router
 	issuer, err := apikey.NewIssuer(keys)
 	require.NoError(t, err)
@@ -365,6 +433,9 @@ func newDirectorySessionFixture(t *testing.T) directorySessionFixture {
 	middleware.AcceptSessions(gate)
 	return fixture
 }
+
+// unmetered is a SCIM request limit that admits every request.
+func unmetered(next http.Handler) http.Handler { return next }
 
 func (f directorySessionFixture) do(t *testing.T, method, path, body string, status int) *httptest.ResponseRecorder {
 	t.Helper()
