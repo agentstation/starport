@@ -340,6 +340,10 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 						r.Post("/", s.controllers.Members.CreateGrant)
 						r.Delete("/", s.controllers.Members.DeleteGrant)
 					})
+					// SCIM provisioning: its state, and the one token a
+					// directory presents. A rotation shows the secret once.
+					r.Get("/scim", s.controllers.SCIM.Status)
+					r.Post("/scim/token", s.controllers.SCIM.RotateToken)
 
 					// System information
 					r.Get("/metrics", s.controllers.Admin.Metrics)
@@ -379,6 +383,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			})
 		})
 	})
+
+	// SCIM 2.0 directory provisioning. It sits outside every other
+	// authentication group: only the SCIM token reaches it, in every
+	// authentication mode, and that token reaches nothing else.
+	mux.Route(SCIMBasePath, func(r chi.Router) { mountSCIM(r, s.auth, s.controllers.SCIM) })
 
 	// Console session grants. Both routes sit outside every authentication
 	// group on purpose: the request itself carries the credential — a ticket in
@@ -454,6 +463,13 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET /console/identity/providers            - List configured OAuth providers
 //   GET /console/identity/{provider}           - Start the provider's consent flow
 //   GET /console/identity/{provider}/callback  - Finish it and mint a session
+//
+// SCIM 2.0 Provisioning (the SCIM token alone):
+//   GET /scim/v2/ServiceProviderConfig, /ResourceTypes, /Schemas - Discovery
+//   GET, POST /scim/v2/Users            - List with a filter, or provision a user
+//   GET, PUT, PATCH, DELETE /scim/v2/Users/{id}   - Read, replace, change, or remove a user
+//   GET, POST /scim/v2/Groups           - List with a filter, or create a managed team
+//   GET, PUT, PATCH, DELETE /scim/v2/Groups/{id}  - Read, replace, change, or remove a team
 //
 // OpenAI-Compatible API (v1):
 //   POST /v1/chat/completions   - Create chat completion
@@ -566,6 +582,8 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET    /api/v1/admin/teams/{team_id}/grants           - List a team's account grants
 //   POST   /api/v1/admin/account-grants                   - Grant an account to one user or one team
 //   DELETE /api/v1/admin/account-grants                   - Remove a grant named in the query string
+//   GET    /api/v1/admin/scim                             - SCIM provisioning state and token metadata
+//   POST   /api/v1/admin/scim/token                       - Issue the SCIM token, revoke earlier ones, show the secret once
 //   GET    /api/v1/admin/info              - System information
 //   GET    /api/v1/admin/metrics           - System metrics
 //   GET    /api/v1/admin/webhooks          - Webhook summary

@@ -473,6 +473,110 @@ A delayed writer cannot replace a retired identity. Full batch recovery qualific
 The console account picker remains incomplete in this candidate.
 API clients must supply the selection header when the grants name multiple accounts.
 
+### Directory provisioning (SCIM)
+
+An identity directory such as Okta or Microsoft Entra ID can add, change,
+and deactivate people and teams through SCIM 2.0. SCIM needs a configured
+[identity provider](#identity-providers). Without one, every SCIM route
+returns 503 after the token check.
+
+The SCIM base URL is the identity callback base URL with `/scim/v2` added:
+
+```text
+https://gateway.example.com/scim/v2
+```
+
+The directory sends one SCIM token. To issue it, open Settings, go to
+Directory provisioning, and select Create token. An admin can also send
+`POST /api/v1/admin/scim/token`. The response shows the secret one time.
+Starport keeps only a hash. To rotate the token, select Rotate token or send
+the same request again. Rotation issues a new token and removes the old
+tokens at once, so put the new token in the directory immediately.
+`GET /api/v1/admin/scim` shows the base URL and when the current token was
+issued. It never shows a secret.
+
+The SCIM token reaches only `/scim/v2`. It does not reach `/v1`, `/api/v1`,
+or the admin plane. No other key or console session reaches `/scim/v2`, and
+`STARPORT_SECURITY_AUTH_MODE=disabled` does not open it. A key with the
+`scim` scope comes only from the routes above. The key routes refuse the
+`scim` scope.
+
+Okta values, in the SCIM app integration:
+
+| Okta setting | Value |
+| --- | --- |
+| SCIM connector base URL | The SCIM base URL |
+| Unique identifier field for users | `userName` |
+| Supported provisioning actions | Push New Users, Push Profile Updates, Push Groups, Import New Users and Profile Updates |
+| Authentication Mode | HTTP Header |
+| Authorization | The SCIM token |
+
+Starport accepts the token with or without the `Bearer ` prefix. If the
+integration wizard offers Header and Bearer, select Bearer.
+
+Microsoft Entra ID values, in the enterprise application. On the
+Provisioning tab, select New configuration. An older page asks for
+Provisioning Mode, and the value is Automatic. Then, under Admin
+Credentials:
+
+| Entra setting | Value |
+| --- | --- |
+| Tenant URL | The SCIM base URL |
+| Secret Token | The SCIM token |
+
+Select Test Connection before you save.
+
+Keep the default Entra attribute mappings. `userName` takes the user
+principal name. Starport reads `emails[type eq "work"].value` and the
+`active` switch that Entra sends.
+
+The SCIM surface supports:
+
+- `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` on `/Users` and `/Groups`.
+- The filters `userName eq "…"` and `externalId eq "…"` on users, and
+  `displayName eq "…"` and `externalId eq "…"` on groups. Any other filter
+  returns 400 with `scimType` `invalidFilter`.
+- `startIndex` and `count` paging, at most 200 resources a page.
+- `excludedAttributes=members` on groups.
+- A weak `ETag` on each resource. A stale `If-Match` returns 412.
+- `/ServiceProviderConfig`, `/ResourceTypes`, and `/Schemas`.
+
+Each response is `application/scim+json`. Each error uses the SCIM error
+schema.
+
+A provisioned user has no session until the person authenticates through
+the identity provider. The first arrival with a verified email equal to the
+SCIM `userName` or primary email links that person to the user. The link is
+permanent. A later arrival with the same email and a different provider
+subject is refused. When SCIM creates a user whose email an existing
+identity user verified, Starport adopts that user. Starport refuses to
+adopt a user whose email is not verified.
+
+A SCIM group is a team. The console shows the team, but it cannot rename
+it, delete it, or change its members. The directory owns them. The console
+can still set the team budget and its account grants.
+
+The [identity role](#identity-roles) mapping also reads SCIM groups.
+`STARPORT_IDENTITY_ROLES_ADMIN_GROUPS` and
+`STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS` match the group `displayName`
+exactly, with case. A group change maps the role of each member at once,
+and the audit log records each change as `user_role.map`.
+
+Deprovisioning takes effect on the next request:
+
+- `active: false` stops each session of the user at once. The user keeps
+  its grants and teams, but no session can use them. `active: true` gives
+  them back.
+- `DELETE` removes the user with each team membership and account grant.
+  Usage records and the audit log stay. If the person authenticates again,
+  Starport makes a new user with no grants.
+
+The audit log records each SCIM change. The actor is `key:<id>` of the SCIM
+token. The actions are `scim_user.create`, `scim_user.update`,
+`scim_user.delete`, `scim_group.create`, `scim_group.update`,
+`scim_group.delete`, and `user_role.map`. Token issue and removal are
+`scim_token.issue` and `scim_token.revoke`, with the admin as the actor.
+
 ### Rotation
 
 ```bash

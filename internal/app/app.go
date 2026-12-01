@@ -238,6 +238,10 @@ type runtimeBuilder struct {
 	// when this deployment configured no identity. The HTTP server receives
 	// it either way and degrades the members surface to 503 when zero.
 	identityRepos identity.Repositories
+	// directory applies SCIM provisioning to identityRepos, or is nil when
+	// identity is not configured. scimBaseURL is the base it serves.
+	directory   *identity.Directory
+	scimBaseURL string
 }
 
 // authRuntime is the resolved authentication mode and the store that keeps a
@@ -957,7 +961,7 @@ func (b *runtimeBuilder) openIdentity() error {
 		acquisition.CallbackBaseURL = fmt.Sprintf("http://%s:%d",
 			b.config.Server.Host, b.config.Server.Port)
 	}
-	authenticator, err := identity.NewAuthenticator(acquisition, repositories.Users)
+	authenticator, err := identity.NewAuthenticator(acquisition, repositories)
 	if err != nil {
 		return fmt.Errorf("open identity acquisition: %w", err)
 	}
@@ -967,8 +971,14 @@ func (b *runtimeBuilder) openIdentity() error {
 		return fmt.Errorf("open identity account resolver: %w", err)
 	}
 	b.gate.UseAccountResolver(resolver)
+	directory, err := identity.NewDirectory(repositories, acquisition.Roles)
+	if err != nil {
+		return fmt.Errorf("open identity directory: %w", err)
+	}
 	b.identityAuth = authenticator
 	b.identityRepos = repositories
+	b.directory = directory
+	b.scimBaseURL = strings.TrimRight(strings.TrimSpace(acquisition.CallbackBaseURL), "/") + server.SCIMBasePath
 	log.Info().
 		Strs("providers", authenticator.Providers()).
 		Msg("Identity acquisition ready")
@@ -1070,6 +1080,8 @@ func (b *runtimeBuilder) openHTTPServer() error {
 		LocalGate:         b.gate,
 		IdentityAuth:      b.identityAuthenticator(),
 		Identity:          b.identityRepos,
+		Directory:         b.directory,
+		SCIMBaseURL:       b.scimBaseURL,
 		Telemetry:         b.metrics,
 		Tracing:           b.tracing,
 		Audit:             b.audit,

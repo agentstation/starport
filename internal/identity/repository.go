@@ -221,8 +221,11 @@ func (r *userRepository) Update(ctx context.Context, value User, expectedRevisio
 		User:          value,
 	}
 	// The subject and creation time belong to the record, not the caller's
-	// payload: a user's external identity never changes.
-	updated.User.Subject = current.User.Subject
+	// payload: a user's external identity never changes once set. The one
+	// exception links a provisioned user's placeholder to a real subject.
+	if !current.User.Unlinked() || value.Subject == "" || value.Unlinked() {
+		updated.User.Subject = current.User.Subject
+	}
 	updated.User.CreatedAt = current.User.CreatedAt
 	updated.User.UpdatedAt = r.now().UTC()
 	if err := updated.User.Validate(); err != nil {
@@ -236,12 +239,18 @@ func (r *userRepository) Update(ctx context.Context, value User, expectedRevisio
 	// #nosec G701 -- The SQL is a compile-time constant; the OAuth-derived
 	// values only ever ride placeholders.
 	err = r.authority.Apply(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, r.db.Bind(`UPDATE users SET revision = ?, record = ? WHERE id = ? AND revision = ?`), updated.Revision, string(data), updated.User.ID, expectedRevision)
+		result, err := tx.ExecContext(ctx, r.db.Bind(`UPDATE users SET subject = ?, revision = ?, record = ? WHERE id = ? AND revision = ?`), updated.User.Subject, updated.Revision, string(data), updated.User.ID, expectedRevision)
 		if err != nil {
 			return err
 		}
 		return oneRowMoved(result, ErrUserConflict)
 	})
+	if err != nil && updated.User.Subject != current.User.Subject {
+		// A link to a subject another user holds violates the unique index.
+		if _, takenErr := r.GetBySubject(ctx, updated.User.Subject); takenErr == nil {
+			return UserRecord{}, ErrUserConflict
+		}
+	}
 	if err != nil {
 		return UserRecord{}, fmt.Errorf("update user: %w", err)
 	}
@@ -336,6 +345,8 @@ func (r *teamRepository) GetByID(ctx context.Context, id string) (TeamRecord, er
 		return TeamRecord{}, ErrMissingID
 	}
 	var data sql.NullString
+	// #nosec G701 -- The SQL is a compile-time constant; the request-derived
+	// ID only ever rides a placeholder.
 	err := r.db.QueryRowContext(ctx,
 		r.db.Bind(boundedIdentityQuery(r.db.Dialect(), `SELECT record FROM teams WHERE id = ?`)), policyrecord.MaxBytes, id,
 	).Scan(&data)
@@ -500,6 +511,8 @@ func (r *membershipRepository) ListByTeam(ctx context.Context, teamID string) ([
 }
 
 func (r *membershipRepository) list(ctx context.Context, clause, argument string) ([]Membership, error) {
+	// #nosec G701 -- Each caller passes a compile-time constant clause; the
+	// argument only ever rides the placeholder.
 	rows, err := r.db.QueryContext(ctx,
 		r.db.Bind(`SELECT user_id, team_id, created_at FROM team_memberships WHERE `+clause),
 		argument)
@@ -688,6 +701,8 @@ func listRecords[T any](
 	decode func(string) (T, error),
 ) ([]T, error) {
 	limit, offset = listWindow(limit, offset)
+	// #nosec G701 -- Each caller passes a compile-time constant query; only the
+	// window rides the placeholders.
 	rows, err := db.QueryContext(ctx, db.Bind(query), limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", noun, err)

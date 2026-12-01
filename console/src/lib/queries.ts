@@ -85,6 +85,8 @@ export const queries = {
     queryOptions({ queryKey: ["system-metrics"], queryFn: ({ signal }) => api.systemMetrics({ signal }) }),
   webhooks: () =>
     queryOptions({ queryKey: ["webhooks"], queryFn: ({ signal }) => api.webhookSummary({ signal }) }),
+  scim: () =>
+    queryOptions({ queryKey: ["scim"], queryFn: ({ signal }) => api.scimStatus({ signal }) }),
   authMode: () =>
     queryOptions({ queryKey: ["auth-mode"], queryFn: ({ signal }) => api.readAuthMode({ signal }) }),
   // The admin-plane answer belongs to one credential, so the session

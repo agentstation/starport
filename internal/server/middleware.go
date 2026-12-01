@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -283,9 +281,7 @@ func (m *AuthMiddleware) RequireAPIKey(next http.Handler) http.Handler {
 			return
 		}
 
-		// Hash the provided API key
-		hash := sha256.Sum256([]byte(apiKey))
-		hashStr := hex.EncodeToString(hash[:])
+		hashStr := apikey.LookupHash(apiKey)
 
 		if m.authorization != nil {
 			ctx, err := m.cachedBearer(r.Context(), apiKey, hashStr)
@@ -309,6 +305,12 @@ func (m *AuthMiddleware) RequireAPIKey(next http.Handler) http.Handler {
 		}
 
 		apiKeyModel := record.APIKey
+
+		// A SCIM token reaches only the SCIM routes.
+		if apiKeyModel.IsSCIM() {
+			writeProtocolError(w, r, http.StatusForbidden, "permission_error", "Account or key access denied")
+			return
+		}
 
 		// Check if key is active
 		if !apiKeyModel.Active {
