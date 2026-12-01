@@ -83,7 +83,7 @@ The response lists each configured provider. With no provider, the list is empty
 
 ## Identity account selection
 
-An identity session can use only the accounts that grants give to its user or its teams. An identity session gets account scopes. It does not get deployment administration.
+An identity session can use only the accounts that grants give to its user or its teams. An identity session gets account scopes. The role of the user decides any admin access. Refer to [Identity roles](#identity-roles).
 
 | Grants | Request | Result |
 | --- | --- | --- |
@@ -98,6 +98,36 @@ No grant gives access to the default account of the deployment by implication. I
 ### Cross-origin clients
 
 For a client on a different origin, set `STARPORT_SECURITY_ENABLE_CORS=true`. Name the console origin in `STARPORT_SECURITY_ALLOWED_ORIGINS`. The default allowed headers include `X-Starport-Account-ID`.
+
+## Identity roles
+
+Each identity user has one role. The role adds scopes to the account scopes of the session.
+
+| Role | Added scope | Result |
+| --- | --- | --- |
+| `member` (default) | None | No admin access. |
+| `auditor` | `admin:read` | Reads the admin pages and routes. Changes nothing. Does not read the shared provider credentials. |
+| `admin` | `admin` | Reads and changes the admin plane. |
+
+To give a role from the identity provider, set one or more of these comma-separated lists:
+
+```bash
+STARPORT_IDENTITY_ROLES_ADMIN_GROUPS=gateway-admins
+STARPORT_IDENTITY_ROLES_ADMIN_EMAILS=ada@example.com
+STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS=security-review
+STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS=grace@example.com
+```
+
+- A group matches exactly. Only WorkOS supplies groups.
+- An email matches without case, and only when the provider verified it.
+- A user who matches more than one rule gets the highest role. A user who matches no rule is a `member`.
+- The mapping applies at each authentication. When a mapped user no longer matches, the next authentication returns the user to `member`.
+
+An admin sets the role of an unmapped user on the console Members page, or with `PUT /api/v1/admin/users/{user_id}/role`. The console cannot change a mapped role. An open session gets a new role on its next request. The audit log records each change as `user_role.update` or `user_role.map`.
+
+### Check the roles
+
+Open the console Members page. The Role column shows the role of each user, and marks a role that the mapping set as `mapped`. The console reads `GET /api/v1/auth/access` for its own session. The answer is `none`, `read`, or `write` in `admin_access`.
 
 ## Related topics
 

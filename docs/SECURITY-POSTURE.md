@@ -102,11 +102,19 @@ suite holds the Postgres and MySQL peers. Evidence:
   `STARPORT_SECURITY_ALLOW_REMOTE_NO_AUTH=true`. Evidence:
   `TestAuthenticationExposureTripwire` in `internal/config`.
 - Disabled authentication meters an anonymous key whose scopes never
-  include `admin`. Evidence: `TestAnonymousScopesExcludeAdmin` and
-  `TestDisabledAuthenticationKeepsTheAdminPlaneClosed`.
-- Admin is a scope on a gateway key, not a separate credential.
-  The `RequireAdmin` middleware guards the admin plane, and account
-  access needs the caller's own account or `admin`.
+  include `admin` or `admin:read`. Evidence:
+  `TestAnonymousScopesExcludeAdmin`, `TestAnonymousHoldsNoAdminScope`,
+  `TestDisabledAuthenticationKeepsTheAdminPlaneClosed`, and
+  `TestDisabledAuthenticationKeepsTheAdminReadPlaneClosed`.
+- Admin access is a scope on a gateway key, not a separate credential.
+  The `admin` scope reads and changes the admin plane. The `admin:read`
+  scope reads the admin plane and changes nothing. The
+  `RequireAdminRead` middleware admits `admin:read` to a named list of
+  read routes, for `GET` and `HEAD` only. The `RequireAdmin` middleware
+  admits only `admin` to every other admin route. Account access needs
+  the caller's own account or `admin`. Evidence:
+  `TestAuditorReadsTheAdminPlaneAndChangesNothing` walks every admin
+  route, and `TestAuditorReachesNoCredentialPlane`.
 - Console sessions are HMAC-SHA256 signed cookies with a 12 hour TTL,
   `HttpOnly`, and `SameSite=Lax`. Rotating the local token invalidates
   every outstanding session and launch ticket at once. Evidence:
@@ -126,6 +134,34 @@ suite holds the Postgres and MySQL peers. Evidence:
 - An identity session reaches only the accounts its grants name.
   Evidence: `TestReachableAccountsFoldGrants` in `internal/identity`.
 
+### Roles
+
+- Each identity user has one role: `member` (the default), `auditor`,
+  or `admin`. `authorization.RoleScopes` is the one rule from role to
+  scopes. A member holds the account scopes. An auditor adds
+  `admin:read`. An admin adds `admin`, the superset. A value that is not
+  a role gets the member scopes. Evidence: `TestRoleScopes` in
+  `internal/authorization`.
+- A console session takes its scopes from the role of its user, and
+  from nothing else. Evidence: `TestSessionScopesFollowTheRole` and
+  `TestIdentitySessionAdminPlaneFollowsTheRole`.
+- A role change withdraws the cached authorization of the user. An open
+  session gets the new role on its next request. Evidence:
+  `TestSessionRoleDemotionReachesTheLiveSession`.
+- The operator maps identity-provider groups and verified emails to
+  roles with the `STARPORT_IDENTITY_ROLES_*` settings. An unverified
+  email never matches. A role that the mapping set returns to `member`
+  at the next authentication that no longer matches, and the console
+  cannot change it. Evidence: `TestRoleMappingResolve`,
+  `TestUnverifiedEmailNeverMaps`, `TestMappingAppliesAtAuthentication`,
+  `TestARacedArrivalStillDemotes`, and
+  `TestAssignRoleRefusesAMappedRole` in `internal/identity`.
+- Only `admin` changes a role, through the console or
+  `PUT /api/v1/admin/users/{user_id}/role`. Evidence:
+  `TestSettingAUserRoleThroughTheAdminSurface`.
+- The local admin token and the launch ticket do not use roles. Their
+  sessions run as the local operator of the machine, with every scope.
+
 ## Audit surface
 
 - Every admin mutation that reaches the store writes one
@@ -136,8 +172,13 @@ suite holds the Postgres and MySQL peers. Evidence:
 - The trail rests in the relational `audit_log` table and prunes past
   `STARPORT_AUDIT_RETENTION`, default 400 days. Evidence:
   `TestRepositoryPrunesPastTheRetentionWindow` in `internal/audit`.
-- `GET /api/v1/admin/audit` serves the trail under the `admin` scope,
-  and the console renders it at `/audit`.
+- `GET /api/v1/admin/audit` serves the trail under the `admin` or
+  `admin:read` scope, and the console renders it at `/audit`.
+- Each role change writes one record. A change through the console or
+  the admin route is `user_role.update`. A change that the
+  identity-provider mapping made is `user_role.map`. Evidence:
+  `TestSettingAUserRoleThroughTheAdminSurface` and
+  `TestAMappedRoleChangeIsAudited` in `internal/server/controllers`.
 
 ## Data flows
 

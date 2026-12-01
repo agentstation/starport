@@ -51,7 +51,7 @@ One chat request makes the spans `starport.request`, `starport.route_plan`, `sta
 
 Each batch gets three post attempts in total. After the third failure, the batch drops. The durable store keeps each record.
 
-`GET /api/v1/activity/export` streams the records of the caller key with the `activity:read` scope. `GET /api/v1/admin/activity/export` streams the records of each key with the `admin` scope. Add `format=csv` for CSV.
+`GET /api/v1/activity/export` streams the records of the caller key with the `activity:read` scope. `GET /api/v1/admin/activity/export` streams the records of each key with the `admin` or `admin:read` scope. Add `format=csv` for CSV.
 
 ## Audit log
 
