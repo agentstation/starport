@@ -56,6 +56,7 @@ require_text 'verify-developer-experience\.sh' 'the developer-experience release
 require_text 'verify-doc-links\.sh' 'the documentation link release gate'
 require_text 'test-doc-link-verifier\.sh' 'the documentation verifier regression gate'
 require_text 'smoke-first-run\.sh' 'the first-run release gate'
+require_text 'bash scripts/verify-starmap-pin\.sh' 'the Starmap pin release gate'
 require_text 'verify-release-binaries\.sh' 'the portable binary gate'
 require_text 'verify-release-archives\.sh' 'the archive and SBOM gate'
 require_text 'attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8' 'the pinned provenance action'
@@ -162,5 +163,6 @@ fi
 "$repository_root/scripts/test-homebrew-audit.sh" >/dev/null
 "$repository_root/scripts/test-homebrew-cask.sh" >/dev/null
 "$repository_root/scripts/test-release-container-verifier.sh" >/dev/null
+"$repository_root/scripts/test-starmap-pin-verifier.sh" >/dev/null
 
 printf 'PASS release workflow contract\n'

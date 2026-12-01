@@ -211,8 +211,8 @@ func writeCatalogJSON(writer io.Writer, value any) error {
 }
 
 // loadRoutableModels projects the catalog generation embedded in this binary
-// through the compiled provider adapters, exactly as the gateway does at
-// startup, so the verbs and the gateway answer from one projection.
+// through the compiled provider adapters. The verbs use the same projection
+// code as the gateway, over the embedded generation.
 func loadRoutableModels(ctx context.Context) ([]view.ModelInfo, error) {
 	client, err := starmap.NewContext(ctx)
 	if err != nil {

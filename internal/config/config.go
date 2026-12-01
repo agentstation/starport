@@ -458,6 +458,9 @@ func (c *Config) Validate() error {
 	if err := c.BudgetAdmission.Validate(); err != nil {
 		return err
 	}
+	if err := c.Identity.SCIM.Validate(); err != nil {
+		return err
+	}
 
 	// Validate security config
 	if err := c.Security.Validate(); err != nil {

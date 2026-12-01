@@ -2,8 +2,6 @@ package connectors
 
 import (
 	"context"
-
-	"github.com/agentstation/starmap/pkg/catalogs"
 )
 
 // Connector defines the interface for LLM provider integrations
@@ -38,17 +36,4 @@ type ChatStream interface {
 // A transport EOF alone does not establish complete provider usage.
 type StreamCompletion interface {
 	CompletionObserved() bool
-}
-
-// NewConnector composes catalog-selected endpoint protocols for one provider.
-func NewConnector(
-	provider string,
-	endpointTypes []catalogs.EndpointType,
-	config ProviderConfig,
-) (Connector, error) {
-	registry, err := ProductionTransportRegistry()
-	if err != nil {
-		return nil, err
-	}
-	return registry.NewProviderConnector(catalogs.ProviderID(provider), endpointTypes, config)
 }

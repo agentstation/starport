@@ -23,6 +23,7 @@ func TestApprovedInternalPackageLayout(t *testing.T) {
 		{path: "internal/credentials/cloudchain", name: "cloudchain"},
 		{path: "internal/protocol/openai", name: "openai"},
 		{path: "internal/protocol/openrouter", name: "openrouter"},
+		{path: "internal/protocol/scim", name: "scim"},
 		{path: "internal/providers/auth", name: "auth"},
 		{path: "internal/providers/state", name: "state"},
 		{path: "internal/repotest", name: "repotest"},

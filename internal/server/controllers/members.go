@@ -275,6 +275,11 @@ func (h *MembersController) UpdateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if record.Team.Managed() && request.Name != record.Team.Name {
+		writeManagedRefusal(w)
+		return
+	}
+
 	candidate := record.Team
 	candidate.Name = request.Name
 	candidate.Budget = request.Budget
@@ -314,6 +319,11 @@ func (h *MembersController) DeleteTeam(w http.ResponseWriter, r *http.Request) {
 
 	record, ok := h.readTeam(w, r)
 	if !ok {
+		return
+	}
+
+	if record.Team.Managed() {
+		writeManagedRefusal(w)
 		return
 	}
 
@@ -370,6 +380,10 @@ func (h *MembersController) AddTeamMember(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if !h.teamUnmanaged(w, r) {
+		return
+	}
+
 	membership := identity.Membership{
 		UserID: chi.URLParam(r, fieldUserID),
 		TeamID: chi.URLParam(r, fieldTeamID),
@@ -400,6 +414,10 @@ func (h *MembersController) AddTeamMember(w http.ResponseWriter, r *http.Request
 // RemoveTeamMember handles DELETE /api/v1/admin/teams/{team_id}/members/{user_id}.
 func (h *MembersController) RemoveTeamMember(w http.ResponseWriter, r *http.Request) {
 	if !h.ready(w) {
+		return
+	}
+
+	if !h.teamUnmanaged(w, r) {
 		return
 	}
 
@@ -584,6 +602,27 @@ func (h *MembersController) readTeam(w http.ResponseWriter, r *http.Request) (id
 		func(ctx context.Context, id string) (identity.TeamRecord, error) {
 			return h.identity.Teams.GetByID(ctx, id)
 		})
+}
+
+// teamUnmanaged reads the addressed team and refuses one a SCIM directory
+// manages, writing the refusal itself.
+func (h *MembersController) teamUnmanaged(w http.ResponseWriter, r *http.Request) bool {
+	record, ok := h.readTeam(w, r)
+	if !ok {
+		return false
+	}
+	if record.Team.Managed() {
+		writeManagedRefusal(w)
+		return false
+	}
+	return true
+}
+
+// writeManagedRefusal refuses a change the SCIM directory owns. The
+// directory would undo it at its next push.
+func writeManagedRefusal(w http.ResponseWriter) {
+	dto.WriteError(w, http.StatusConflict, dto.ErrorTypeInvalidRequest,
+		identity.ErrDirectoryManaged.Error()+". Change it in the directory.")
 }
 
 // readSubject loads one addressed row of the people plane, writing the

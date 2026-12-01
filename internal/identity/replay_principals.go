@@ -89,10 +89,11 @@ func applyRecoveryUser(ctx context.Context, db *sqlstore.DB, conn *sql.Conn, cha
 	if err != nil {
 		return ErrReplayConflict
 	}
+	userKey, externalKey := directoryColumns(change.After.User)
 	if current == nil {
-		return execRecoveryWrite(ctx, conn, db.Bind(`INSERT INTO users(id,subject,revision,record) VALUES(?,?,?,?)`), change.After.User.ID, change.After.User.Subject, change.After.Revision, string(data))
+		return execRecoveryWrite(ctx, conn, db.Bind(`INSERT INTO users(id,subject,revision,record,directory_user_key,directory_external_key) VALUES(?,?,?,?,?,?)`), change.After.User.ID, change.After.User.Subject, change.After.Revision, string(data), userKey, externalKey)
 	}
-	return execRecoveryWrite(ctx, conn, db.Bind(`UPDATE users SET revision=?,record=? WHERE id=? AND revision=?`), change.After.Revision, string(data), current.User.ID, current.Revision)
+	return execRecoveryWrite(ctx, conn, db.Bind(`UPDATE users SET revision=?,record=?,directory_user_key=?,directory_external_key=? WHERE id=? AND revision=?`), change.After.Revision, string(data), userKey, externalKey, current.User.ID, current.Revision)
 }
 func applyRecoveryTeam(ctx context.Context, db *sqlstore.DB, conn *sql.Conn, change RecoveryTeamChange) error {
 	selected := change.Before
