@@ -10,6 +10,7 @@ import { RelativeTime } from "@/components/ui/RelativeTime";
 import {
   createAccountGrant,
   deleteAccountGrant,
+  sessionIdentity,
   setMemberRole,
   type Member,
   type MemberRole,
@@ -60,7 +61,7 @@ export function MemberDetailPanel({
     onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queries.members().queryKey }),
-        queryClient.invalidateQueries({ queryKey: queries.adminAccess().queryKey }),
+        queryClient.invalidateQueries({ queryKey: queries.adminAccess(sessionIdentity()).queryKey }),
       ]);
     },
   });

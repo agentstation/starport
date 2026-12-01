@@ -9,7 +9,7 @@ import {
 
 import { AUTH_PATH } from "@/components/auth/destination";
 import { Shell } from "@/components/shell/Shell";
-import { hasCredential } from "@/lib/api";
+import { hasCredential, sessionIdentity } from "@/lib/api";
 import { queries, settle } from "@/lib/queries";
 import { useGatewayAccessRejected } from "@/lib/useGatewayAccess";
 
@@ -31,7 +31,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   // arrives before the page does and an auditor never sees a control flash.
   loader: ({ context, location }) => {
     if (location.pathname === AUTH_PATH) return;
-    return settle(context.queryClient.ensureQueryData(queries.adminAccess()));
+    return settle(context.queryClient.ensureQueryData(queries.adminAccess(sessionIdentity())));
   },
   component: RootLayout,
 });

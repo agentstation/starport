@@ -12,6 +12,7 @@ import {
   type AuthMode,
 } from "@/lib/api";
 import { queries } from "@/lib/queries";
+import { useAdminReadOnly } from "@/lib/useGatewayAccess";
 import { cn } from "@/lib/utils";
 
 const CHOICES: {
@@ -42,6 +43,7 @@ export function AuthModeControl() {
   const storedKey = useSyncExternalStore(onCredentialChange, getApiKey);
   const [pending, setPending] = useState<AuthMode["mode"] | null>(null);
   const [failure, setFailure] = useState("");
+  const readOnly = useAdminReadOnly();
 
   const { data, isPending } = useQuery({
     ...queries.authMode(),
@@ -78,7 +80,9 @@ export function AuthModeControl() {
     );
   }
 
-  const locked = !data.can_change;
+  // The gateway's answer covers where the caller is. The auditor role adds
+  // its own refusal: it reads the switch and changes nothing.
+  const locked = !data.can_change || readOnly;
 
   return (
     <>
@@ -112,6 +116,8 @@ export function AuthModeControl() {
       <p className="mt-3 text-md text-text-3" aria-live="polite">
         {failure ? (
           <span className="text-error">{failure}</span>
+        ) : readOnly ? (
+          "This view is read only. The auditor role reads the switch and changes nothing."
         ) : locked ? (
           // The read and the write share one refusal in the gateway, so this
           // is the same sentence the switch would have answered with.

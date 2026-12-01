@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import { hasCredential, isCredentialRejected, onCredentialChange } from "./api";
+import { hasCredential, isCredentialRejected, onCredentialChange, sessionIdentity } from "./api";
 import { queries } from "./queries";
 
 // useGatewayAccessRejected reports that the gateway refused whatever this
@@ -31,6 +31,7 @@ export function useGatewayAccess(): boolean {
 // credential does not hold whatever the console draws.
 export function useAdminReadOnly(): boolean {
   const access = useGatewayAccess();
-  const { data } = useQuery({ ...queries.adminAccess(), enabled: access });
+  const session = useSyncExternalStore(onCredentialChange, sessionIdentity);
+  const { data } = useQuery({ ...queries.adminAccess(session), enabled: access });
   return data?.admin_access === "read";
 }
