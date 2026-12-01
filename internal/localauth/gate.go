@@ -35,6 +35,11 @@ type Gate struct {
 	// alongside the identity provider it serves: a deployment with no
 	// identity has no account-scoped sessions to resolve.
 	accounts AccountResolver
+
+	// publicHTTPSHost is the host of the configured public origin when that
+	// origin is https. It is empty until the composition root fills it
+	// through UsePublicOrigin, and SecureCookies reads it.
+	publicHTTPSHost string
 }
 
 // AccountResolver is the contract the composition root fills so an identity
