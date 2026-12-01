@@ -12,6 +12,7 @@ import {
   SystemSection,
   WebhooksSection,
 } from "@/components/settings/Deployment";
+import { ProvisioningSection } from "@/components/settings/Provisioning";
 import { Section, SectionIndex } from "@/components/settings/Section";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ExternalLink } from "@/components/ui/ExternalLink";
@@ -366,6 +367,7 @@ function SourceSection() {
 const SECTION_TITLES = [
   "Connection",
   "Authentication",
+  "Directory provisioning",
   "Configuration",
   "System",
   "Observability",
@@ -388,6 +390,7 @@ function SettingsPage() {
         <div className="max-w-2xl">
           <ConnectionSection />
           <AuthenticationSection />
+          <ProvisioningSection />
           <ConfigurationSection />
           <SystemSection />
           <ObservabilitySection />

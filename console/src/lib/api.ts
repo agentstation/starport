@@ -985,6 +985,41 @@ export function webhookSummary({ signal }: ReadOptions = {}): Promise<WebhookSum
   return request<WebhookSummary>("/api/v1/admin/webhooks", { signal });
 }
 
+// SCIMToken is the metadata of one SCIM token. The gateway keeps only a
+// hash, so no read returns the secret.
+export type SCIMToken = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+  expires_at?: string | null;
+};
+
+// SCIMStatus is what GET /api/v1/admin/scim states. configured is false
+// until an identity provider is set up, because SCIM provisions its users.
+export type SCIMStatus = {
+  configured?: boolean;
+  base_url?: string;
+  tokens?: SCIMToken[];
+};
+
+// IssuedSCIMToken carries the new secret. It exists in plaintext only in
+// this answer.
+export type IssuedSCIMToken = {
+  token: SCIMToken;
+  secret: string;
+  base_url: string;
+};
+
+export function scimStatus({ signal }: ReadOptions = {}): Promise<SCIMStatus> {
+  return request<SCIMStatus>("/api/v1/admin/scim", { signal });
+}
+
+// rotateSCIMToken issues a SCIM token and revokes every earlier one.
+export function rotateSCIMToken(): Promise<IssuedSCIMToken> {
+  return request<IssuedSCIMToken>("/api/v1/admin/scim/token", { method: "POST" });
+}
+
 export async function listAuthors({ signal }: ReadOptions = {}): Promise<CatalogAuthor[]> {
   const body = await request<{ authors?: CatalogAuthor[] }>("/api/v1/authors", { signal });
   return body?.authors ?? [];
