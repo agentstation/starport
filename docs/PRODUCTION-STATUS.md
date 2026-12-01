@@ -50,7 +50,7 @@ An operator must reconcile and approve the promoted node before the fleet admits
 The latency that these reads add is not measured.
 
 The values below come from local runs of `make test-failover-qualification` on 2026-12-01, with Docker Desktop 29.9.3 and a warm Go build cache.
-The rate-limit scenario passed in a complete run of the target, which took 494 seconds.
+The rate-limit scenario passed in a run of the full target. That run stopped at the spend-budget scenario after 494 seconds.
 The other two scenarios passed in runs with `FAILOVER_SCENARIOS` set to a subset.
 A CI run has not yet given a value for a cold cache.
 
