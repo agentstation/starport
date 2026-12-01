@@ -227,9 +227,10 @@ the token above is the operator of the machine.
 ### Identity providers
 
 An enterprise deployment lets people authenticate through an identity
-provider the operator registers with that provider. There are two
-acquisition paths — per-provider OAuth applications, and enterprise SSO
-through WorkOS — and either or both may be configured:
+provider the operator registers with that provider. There are three
+acquisition paths — per-provider OAuth applications, enterprise SSO
+through WorkOS, and a generic OpenID Connect issuer (see
+[OpenID Connect](#openid-connect)) — and any of them may be configured:
 
 ```bash
 # Where a provider sends the browser back, shared by every path. Defaults
@@ -277,6 +278,91 @@ when there is none — and the other identity routes answer 503 naming these
 settings, so a reader learns the deployment has no identity provider rather
 than guessing at an absent feature.
 
+### OpenID Connect
+
+Starport can use any OpenID Connect issuer as an identity provider. Okta,
+Microsoft Entra ID, and Keycloak are examples. Starport uses the
+authorization code flow with PKCE, a state value, and a nonce. It verifies
+the signature of each ID token against the issuer's published keys (JWKS).
+It also verifies the issuer, the audience, the expiry, and the nonce.
+
+Register Starport as a web application client at the issuer. Use this
+redirect URI:
+
+```text
+<base>/console/identity/oidc/callback
+```
+
+Then set these settings:
+
+```bash
+# The issuer URL. It must be the same as the "issuer" value in the
+# issuer's discovery document. Use https. Plain http is permitted only
+# for a loopback host, for local tests.
+STARPORT_IDENTITY_OIDC_ISSUER_URL=https://idp.example.com/oauth2/default
+
+STARPORT_IDENTITY_OIDC_CLIENT_ID=…
+
+# Set the client secret directly, or as a secret reference. Do not set
+# both.
+STARPORT_IDENTITY_OIDC_CLIENT_SECRET=…
+#STARPORT_IDENTITY_OIDC_CLIENT_SECRET_REFERENCE=env:OIDC_CLIENT_SECRET
+
+# Optional. Starport always requests openid, email, and profile. Add the
+# scopes that your issuer needs to put groups in the ID token.
+#STARPORT_IDENTITY_OIDC_EXTRA_SCOPES=groups
+
+# Optional. The ID token claim that holds the groups. The default is
+# "groups".
+#STARPORT_IDENTITY_OIDC_GROUPS_CLAIM=groups
+
+# Optional. The name the console shows for this provider. The default is
+# "OpenID Connect".
+#STARPORT_IDENTITY_OIDC_DISPLAY_NAME=Company SSO
+```
+
+The issuer URL has a different shape for each issuer type. These are
+examples. For the correct value, copy the `issuer` value from the discovery
+document at `<issuer>/.well-known/openid-configuration`.
+
+| Issuer type | Example issuer URL |
+| --- | --- |
+| Okta style | `https://idp.example.com/oauth2/default` |
+| Entra ID style | `https://<issuer-host>/<tenant-id>/v2.0` |
+| Keycloak style | `https://idp.example.com/realms/<realm>` |
+
+The client secret reference uses the same grammar as a provider credential
+reference, for example `env:NAME`, `file:/path`, or a secret manager
+reference. Refer to
+[secret references](site/configure/secret-references.md). Starport reads
+the reference one time, when the provider first becomes ready. Starport
+keeps the value in memory. After you rotate the secret, restart the
+gateway.
+
+Starport discovers the issuer at startup in the background, with a 10 second
+limit. If discovery fails, the gateway starts without the provider. The log
+shows a warning, and a request to the provider fails until discovery
+succeeds. Starport tries discovery again on a request, at most once every
+30 seconds.
+
+Starport records the subject as `oidc:<sub>`. It records the `email` claim
+only when the `email_verified` claim is the boolean `true`. Otherwise the
+user has no email. It reads the
+groups from the configured claim. The claim can be an array of strings or
+one string. The groups go to the role mapping in
+[Identity roles](#identity-roles).
+
+Each issuer type puts groups in the ID token in a different way:
+
+- Okta style: add a groups claim to the authorization server, and request
+  the scope that the claim needs.
+- Entra ID style: set the groups claim in the token configuration of the
+  application registration. The claim holds group object IDs, not names.
+  Use the IDs in the role settings.
+- Keycloak style: add a group membership mapper to the client, with the
+  token claim name `groups`. Turn off the full group path if the role
+  settings use plain names.
+
 ### Identity roles
 
 Each identity user has one role. The role sets the scopes of the user's
@@ -301,10 +387,12 @@ STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS=security-review
 STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS=grace@example.com,alan@example.com
 ```
 
-- A group matches exactly as the provider spells it. Only WorkOS supplies
-  groups.
+- A group matches exactly as the provider spells it. WorkOS and OpenID
+  Connect supply groups. For OpenID Connect, the groups come from the
+  configured groups claim.
 - An email matches without case, and only when the provider verified the
-  address. Google and GitHub supply a verified email. Starport ignores an
+  address. Google and GitHub supply a verified email. An OpenID Connect
+  email counts only when `email_verified` is `true`. Starport ignores an
   unverified email.
 - A user who matches more than one rule gets the highest role.
 - A user who matches no rule is a `member`.
@@ -384,6 +472,123 @@ A delayed writer cannot replace a retired identity. Full batch recovery qualific
 
 The console account picker remains incomplete in this candidate.
 API clients must supply the selection header when the grants name multiple accounts.
+
+### Directory provisioning (SCIM)
+
+An identity directory such as Okta or Microsoft Entra ID can add, change,
+and deactivate people and teams through SCIM 2.0. SCIM needs a configured
+[identity provider](#identity-providers). Without one, every SCIM route
+returns 503 after the token check.
+
+The SCIM base URL is the identity callback base URL with `/scim/v2` added:
+
+```text
+https://gateway.example.com/scim/v2
+```
+
+The directory sends one SCIM token. To issue it, open Settings, go to
+Directory provisioning, and select Create token. An admin can also send
+`POST /api/v1/admin/scim/token`. The response shows the secret one time.
+Starport keeps only a hash. To rotate the token, select Rotate token or send
+the same request again. Rotation issues a new token and removes the old
+tokens at once, so put the new token in the directory immediately.
+`GET /api/v1/admin/scim` shows the base URL and when the current token was
+issued. It never shows a secret.
+
+The SCIM token reaches only `/scim/v2`. It does not reach `/v1`, `/api/v1`,
+or the admin plane. No other key or console session reaches `/scim/v2`, and
+`STARPORT_SECURITY_AUTH_MODE=disabled` does not open it. A key with the
+`scim` scope comes only from the routes above. The key routes refuse the
+`scim` scope.
+
+Okta values, in the SCIM app integration:
+
+| Okta setting | Value |
+| --- | --- |
+| SCIM connector base URL | The SCIM base URL |
+| Unique identifier field for users | `userName` |
+| Supported provisioning actions | Push New Users, Push Profile Updates, Push Groups, Import New Users and Profile Updates |
+| Authentication Mode | HTTP Header |
+| Authorization | The SCIM token |
+
+Starport accepts the token with or without the `Bearer ` prefix. If the
+integration wizard offers Header and Bearer, select Bearer.
+
+Microsoft Entra ID values, in the enterprise application. On the
+Provisioning tab, select New configuration. An older page asks for
+Provisioning Mode, and the value is Automatic. Then, under Admin
+Credentials:
+
+| Entra setting | Value |
+| --- | --- |
+| Tenant URL | The SCIM base URL |
+| Secret Token | The SCIM token |
+
+Select Test Connection before you save.
+
+Keep the default Entra attribute mappings. `userName` takes the user
+principal name. Starport reads `emails[type eq "work"].value` and the
+`active` switch that Entra sends.
+
+The SCIM surface supports:
+
+- `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` on `/Users` and `/Groups`.
+- The filters `userName eq "…"` and `externalId eq "…"` on users, and
+  `displayName eq "…"` and `externalId eq "…"` on groups. Any other filter
+  returns 400 with `scimType` `invalidFilter`.
+- `startIndex` and `count` paging, at most 200 resources a page.
+- `excludedAttributes=members` on groups.
+- A weak `ETag` on each resource. A stale `If-Match` returns 412.
+- `/ServiceProviderConfig`, `/ResourceTypes`, and `/Schemas`.
+
+Each response is `application/scim+json`. Each error uses the SCIM error
+schema.
+
+A user `userName` is unique without case. The store enforces this rule, so
+two concurrent creates of one `userName` give one 201 and one 409 with
+`scimType` `uniqueness`. A rename to a held `userName` also returns 409. An
+`externalId` compares exactly and is not unique.
+
+The SCIM token has a request limit of its own.
+`STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` sets the requests that one
+SCIM token can send in a minute. The default is 600. Zero also selects
+600, and a negative value is refused. The limit applies when
+`ENABLE_RATE_LIMITING` is off. A request limit that is set on the token
+itself replaces this value. A request over the limit returns 429 with a
+`Retry-After` header and the `X-RateLimit-*` headers.
+
+A provisioned user has no session until the person authenticates through
+the identity provider. The first arrival with a verified email equal to the
+SCIM `userName` or primary email links that person to the user. The link is
+permanent. A later arrival with the same email and a different provider
+subject is refused. When SCIM creates a user whose email an existing
+identity user verified, Starport adopts that user. Starport refuses to
+adopt a user whose email is not verified.
+
+A SCIM group is a team. The console shows the team, but it cannot rename
+it, delete it, or change its members. The directory owns them. The console
+can still set the team budget and its account grants.
+
+The [identity role](#identity-roles) mapping also reads SCIM groups.
+`STARPORT_IDENTITY_ROLES_ADMIN_GROUPS` and
+`STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS` match the group `displayName`
+exactly, with case. A group change maps the role of each member at once,
+and the audit log records each change as `user_role.map`.
+
+Deprovisioning takes effect on the next request:
+
+- `active: false` stops each session of the user at once. The user keeps
+  its grants and teams, but no session can use them. `active: true` gives
+  them back.
+- `DELETE` removes the user with each team membership and account grant.
+  Usage records and the audit log stay. If the person authenticates again,
+  Starport makes a new user with no grants.
+
+The audit log records each SCIM change. The actor is `key:<id>` of the SCIM
+token. The actions are `scim_user.create`, `scim_user.update`,
+`scim_user.delete`, `scim_group.create`, `scim_group.update`,
+`scim_group.delete`, and `user_role.map`. Token issue and removal are
+`scim_token.issue` and `scim_token.revoke`, with the admin as the actor.
 
 ### Rotation
 

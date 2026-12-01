@@ -134,6 +134,20 @@ suite holds the Postgres and MySQL peers. Evidence:
   `STARPORT_IDENTITY_`, and startup refuses a half-configured
   provider. Evidence: `TestOAuthSignInEndToEnd`, `TestWorkOSSSOEndToEnd`,
   and `TestAnUnconfiguredGatewayRefusesIdentitySignIn`.
+- A generic OpenID Connect issuer runs through `github.com/coreos/go-oidc/v3`
+  and `golang.org/x/oauth2`, not through goth. It uses the authorization code
+  flow with PKCE (S256), a state value in an HttpOnly cookie, and a nonce.
+  Starport verifies the ID token signature against the issuer JWKS, and the
+  issuer, audience, expiry, and nonce. A state or nonce compare is constant
+  time. Evidence: `TestOIDCEndToEnd`, `TestOIDCRefusesAnUntrustedIDToken`,
+  and `TestOIDCRefusesAStateMismatch` in `internal/identity`.
+- OpenID Connect discovery runs in the background with a bounded timeout. A
+  failed discovery makes the provider unavailable and does not stop the
+  gateway. The client secret can be a secret reference, read when the
+  provider becomes ready. Evidence: `TestOIDCDiscoveryTimeoutDoesNotBlockStartup`,
+  `TestOIDCClientSecretSource`, `TestOIDCConfigValidation`,
+  `TestIdentityAcquisitionBindsTheSecretReference`, and
+  `TestResolveReferenceReadsASecretManager`.
 - An identity session reaches only the accounts its grants name.
   Evidence: `TestReachableAccountsFoldGrants` in `internal/identity`.
 
@@ -152,8 +166,11 @@ suite holds the Postgres and MySQL peers. Evidence:
   session gets the new role on its next request. Evidence:
   `TestSessionRoleDemotionReachesTheLiveSession`.
 - The operator maps identity-provider groups and verified emails to
-  roles with the `STARPORT_IDENTITY_ROLES_*` settings. An unverified
-  email never matches. A role that the mapping set returns to `member`
+  roles with the `STARPORT_IDENTITY_ROLES_*` settings. The groups come
+  from WorkOS or from the configured OpenID Connect groups claim. An
+  unverified email never matches. Starport stores an OpenID Connect email
+  only when `email_verified` is the boolean `true`. Evidence for OpenID Connect:
+  `TestOIDCGroupsMapToRoles` and `TestOIDCUnverifiedEmailDoesNotMap`. A role that the mapping set returns to `member`
   at the next authentication that no longer matches, and the console
   cannot change it. Evidence: `TestRoleMappingResolve`,
   `TestUnverifiedEmailNeverMaps`, `TestMappingAppliesAtAuthentication`,
@@ -164,6 +181,52 @@ suite holds the Postgres and MySQL peers. Evidence:
   `TestSettingAUserRoleThroughTheAdminSurface`.
 - The local admin token and the launch ticket do not use roles. Their
   sessions run as the local operator of the machine, with every scope.
+
+### Directory provisioning (SCIM)
+
+- The SCIM token is a gateway API key with the `scim` scope alone. It
+  reaches only `/scim/v2`. No other scope, console session, or disabled
+  authentication mode reaches `/scim/v2`. Evidence:
+  `TestSCIMScopeStandsAlone` and `TestOnlyIssueSCIMIssuesTheSCIMScope` in
+  `internal/apikey`, and `TestSCIMTokenIsolation`,
+  `TestSCIMTokenRequiredWhenAuthenticationIsDisabled`, and
+  `TestCachedAuthorizationRefusesSCIMToken` in `internal/server`.
+- Only an admin issues or rotates the token, through
+  `POST /api/v1/admin/scim/token`. The response shows the secret one
+  time, and Starport keeps only its hash. Rotation removes each earlier
+  token. An auditor reads only the token state.
+- A directory user links to a person only at that person's first arrival
+  with a verified email. The link is permanent. Starport adopts an
+  existing user only when that user's email is verified. Evidence:
+  `TestDirectoryUserLinksAtTheFirstVerifiedAuthentication` and
+  `TestDirectoryAdoptsOnlyAVerifiedExistingUser` in `internal/identity`.
+- `active: false` withdraws the cached authorization of the user, so a
+  live session fails on its next request. `DELETE` also removes each
+  membership and grant. Usage records and the audit log stay. Evidence:
+  `TestSCIMDeactivationRevokesLiveSession`.
+- The role mapping reads SCIM groups. A holder of the SCIM token can make
+  a user an `admin` or an `auditor` when the operator names a SCIM group in
+  `STARPORT_IDENTITY_ROLES_ADMIN_GROUPS` or
+  `STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS`. Evidence:
+  `TestSCIMGroupMembershipMapsTheRole`.
+- A holder of the SCIM token can deactivate or delete any user with a
+  verified email, including an admin whose role an admin set in the
+  console. This is true with or without a group mapping. Treat the token
+  as an admin credential in all cases, and keep one break-glass admin
+  outside the directory.
+- The console cannot rename or delete a directory team, or change its
+  members. Evidence: `TestManagedTeamRefusesConsoleChanges`.
+- A directory `userName` is unique without case. A unique index in the
+  identity store enforces it, so concurrent creates cannot make two users
+  with one `userName`. The loser gets 409 `uniqueness`. Evidence:
+  `TestDirectoryUserNameIsUniqueUnderConcurrentCreates` in
+  `internal/identity`, and `TestSCIMConcurrentCreateAnswersUniqueness` in
+  `internal/server`.
+- Each SCIM token has a request limit,
+  `STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE`, default 600 a minute. It
+  applies when the `/v1` rate limit is off. A request over the limit
+  returns a SCIM 429. Evidence: `TestSCIMRequestLimitAnswers429` in
+  `internal/server`.
 
 ## Audit surface
 
@@ -206,6 +269,12 @@ suite holds the Postgres and MySQL peers. Evidence:
   identity-provider mapping made is `user_role.map`. Evidence:
   `TestSettingAUserRoleThroughTheAdminSurface` and
   `TestAMappedRoleChangeIsAudited` in `internal/server/controllers`.
+- Each SCIM change writes one record with the SCIM token as the actor,
+  `key:<id>`. The actions are `scim_user.*`, `scim_group.*`, and
+  `user_role.map`. Token issue and removal are `scim_token.issue` and
+  `scim_token.revoke`, with the admin as the actor. Evidence:
+  `TestSCIMUserLifecycle`, `TestSCIMGroupLifecycle`, and
+  `TestSCIMRoleChangeIsAudited` in `internal/server`.
 
 ## Data flows
 

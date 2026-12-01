@@ -238,6 +238,10 @@ type runtimeBuilder struct {
 	// when this deployment configured no identity. The HTTP server receives
 	// it either way and degrades the members surface to 503 when zero.
 	identityRepos identity.Repositories
+	// directory applies SCIM provisioning to identityRepos, or is nil when
+	// identity is not configured. scimBaseURL is the base it serves.
+	directory   *identity.Directory
+	scimBaseURL string
 }
 
 // authRuntime is the resolved authentication mode and the store that keeps a
@@ -947,14 +951,17 @@ func (b *runtimeBuilder) openIdentity() error {
 	if err != nil {
 		return fmt.Errorf("open identity repositories: %w", err)
 	}
-	acquisition := b.config.Identity.RuntimeAcquisition()
+	acquisition, err := b.config.IdentityAcquisition()
+	if err != nil {
+		return fmt.Errorf("open identity acquisition: %w", err)
+	}
 	if acquisition.CallbackBaseURL == "" {
 		// The bind address is the one URL this gateway certainly serves. An
 		// operator fronting it with a proxy sets the base explicitly.
 		acquisition.CallbackBaseURL = fmt.Sprintf("http://%s:%d",
 			b.config.Server.Host, b.config.Server.Port)
 	}
-	authenticator, err := identity.NewAuthenticator(acquisition, repositories.Users)
+	authenticator, err := identity.NewAuthenticator(acquisition, repositories)
 	if err != nil {
 		return fmt.Errorf("open identity acquisition: %w", err)
 	}
@@ -964,11 +971,25 @@ func (b *runtimeBuilder) openIdentity() error {
 		return fmt.Errorf("open identity account resolver: %w", err)
 	}
 	b.gate.UseAccountResolver(resolver)
+	directory, err := identity.NewDirectory(repositories, acquisition.Roles)
+	if err != nil {
+		return fmt.Errorf("open identity directory: %w", err)
+	}
 	b.identityAuth = authenticator
 	b.identityRepos = repositories
+	b.directory = directory
+	b.scimBaseURL = strings.TrimRight(strings.TrimSpace(acquisition.CallbackBaseURL), "/") + server.SCIMBasePath
 	log.Info().
 		Strs("providers", authenticator.Providers()).
 		Msg("Identity acquisition ready")
+	// Discovery runs in the background and bounds itself. A provider that
+	// fails refuses requests and retries later; startup continues.
+	go func() {
+		for provider, failure := range authenticator.Prepare(context.Background()) {
+			log.Warn().Err(failure).Str("provider", provider).
+				Msg("Identity provider is unavailable; it retries on the next request")
+		}
+	}()
 	return nil
 }
 
@@ -1059,6 +1080,8 @@ func (b *runtimeBuilder) openHTTPServer() error {
 		LocalGate:         b.gate,
 		IdentityAuth:      b.identityAuthenticator(),
 		Identity:          b.identityRepos,
+		Directory:         b.directory,
+		SCIMBaseURL:       b.scimBaseURL,
 		Telemetry:         b.metrics,
 		Tracing:           b.tracing,
 		Audit:             b.audit,
@@ -1834,6 +1857,7 @@ func serverConfig(cfg *config.Config, auth authRuntime) *server.Config {
 		EnableRateLimiting:         cfg.Security.EnableRateLimiting,
 		RateLimitRequestsPerWindow: int64(cfg.RateLimiting.DefaultRequestsPerMinute),
 		RateLimitWindow:            cfg.RateLimiting.WindowSize,
+		SCIMRequestsPerMinute:      cfg.Identity.SCIM.RequestLimit(),
 		CORS: server.CORSConfig{
 			AllowedOrigins:   allowedOrigins,
 			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},

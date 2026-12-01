@@ -695,6 +695,20 @@ func validateResolvedField(field catalogs.ProviderCredentialField, value string)
 	return nil
 }
 
+// ResolveReference reads one explicit reference outside a provider profile.
+// It does not cache the value or schedule a refresh; the caller owns both.
+func (r *Resolver) ResolveReference(ctx context.Context, reference Reference) (string, error) {
+	source, found := r.sources[reference.backend]
+	if !found {
+		return "", NewSourceError(SourceErrorInvalid, reference.backend)
+	}
+	material, err := source.Resolve(ctx, reference)
+	if err != nil {
+		return "", err
+	}
+	return referenceValue(material, reference)
+}
+
 func referenceValue(material SourceMaterial, reference Reference) (string, error) {
 	if reference.field != "" {
 		value, exists := material.Value(reference.field)

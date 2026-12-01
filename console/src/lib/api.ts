@@ -125,18 +125,36 @@ export async function openSession(token: string): Promise<void> {
 // because the reader holds no credential yet.
 const IDENTITY_PATH = "/console/identity";
 
+// IdentityProvider is one configured identity provider. The label is the
+// operator's display name for it, and only some providers carry one.
+export interface IdentityProvider {
+  name: string;
+  label?: string;
+}
+
 // identityProviders reports which identity providers this deployment
 // configured. An unconfigured deployment answers with an empty list. A
 // request that fails throws, so first contact can tell a gateway with no
 // providers from a gateway it could not reach.
-export async function identityProviders(init?: { signal?: AbortSignal }): Promise<string[]> {
+export async function identityProviders(init?: {
+  signal?: AbortSignal;
+}): Promise<IdentityProvider[]> {
   const response = await fetch(`${IDENTITY_PATH}/providers`, { signal: init?.signal });
   if (!response.ok) {
     throw new Error(`Identity providers request failed with status ${response.status}`);
   }
-  const parsed = (await response.json()) as { providers?: unknown };
+  const parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
   if (!Array.isArray(parsed.providers)) return [];
-  return parsed.providers.filter((name): name is string => typeof name === "string");
+  const labels =
+    parsed.labels !== null && typeof parsed.labels === "object"
+      ? (parsed.labels as Record<string, unknown>)
+      : {};
+  return parsed.providers
+    .filter((name): name is string => typeof name === "string")
+    .map((name) => {
+      const label = labels[name];
+      return typeof label === "string" && label !== "" ? { name, label } : { name };
+    });
 }
 
 // identityBeginPath is where a browser goes to authenticate through a named
@@ -983,6 +1001,41 @@ export function systemMetrics({ signal }: ReadOptions = {}): Promise<SystemMetri
 
 export function webhookSummary({ signal }: ReadOptions = {}): Promise<WebhookSummary> {
   return request<WebhookSummary>("/api/v1/admin/webhooks", { signal });
+}
+
+// SCIMToken is the metadata of one SCIM token. The gateway keeps only a
+// hash, so no read returns the secret.
+export type SCIMToken = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+  expires_at?: string | null;
+};
+
+// SCIMStatus is what GET /api/v1/admin/scim states. configured is false
+// until an identity provider is set up, because SCIM provisions its users.
+export type SCIMStatus = {
+  configured?: boolean;
+  base_url?: string;
+  tokens?: SCIMToken[];
+};
+
+// IssuedSCIMToken carries the new secret. It exists in plaintext only in
+// this answer.
+export type IssuedSCIMToken = {
+  token: SCIMToken;
+  secret: string;
+  base_url: string;
+};
+
+export function scimStatus({ signal }: ReadOptions = {}): Promise<SCIMStatus> {
+  return request<SCIMStatus>("/api/v1/admin/scim", { signal });
+}
+
+// rotateSCIMToken issues a SCIM token and revokes every earlier one.
+export function rotateSCIMToken(): Promise<IssuedSCIMToken> {
+  return request<IssuedSCIMToken>("/api/v1/admin/scim/token", { method: "POST" });
 }
 
 export async function listAuthors({ signal }: ReadOptions = {}): Promise<CatalogAuthor[]> {

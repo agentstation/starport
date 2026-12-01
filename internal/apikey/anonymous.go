@@ -1,5 +1,7 @@
 package apikey
 
+import "slices"
+
 // AnonymousKeyID names the API key of a request that carried no gateway API
 // key. It is not a key: nothing issues it, nothing stores it, and no hash
 // matches it. It exists because every path behind authentication still needs
@@ -45,16 +47,18 @@ func DefaultAnonymousScopes() []string {
 //
 // An empty scope list yields DefaultAnonymousScopes. A caller that wants an
 // unauthenticated request to hold nothing has to say so with a scope that
-// grants nothing, not with silence.
+// grants nothing, not with silence. The scim scope is dropped: only an
+// issued SCIM token holds it.
 func Anonymous(scopes []string) APIKey {
 	granted := scopes
 	if len(granted) == 0 {
 		granted = DefaultAnonymousScopes()
 	}
+	granted = slices.DeleteFunc(slices.Clone(granted), func(scope string) bool { return scope == ScopeSCIM })
 	return APIKey{
 		ID:     AnonymousKeyID,
 		Name:   AnonymousKeyID,
-		Scopes: append([]string(nil), granted...),
+		Scopes: granted,
 		Active: true,
 	}
 }

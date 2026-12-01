@@ -10,12 +10,14 @@ import (
 
 	"github.com/agentstation/starport/internal/account"
 	"github.com/agentstation/starport/internal/apikey"
+	"github.com/agentstation/starport/internal/audit"
 	"github.com/agentstation/starport/internal/authmode"
 	"github.com/agentstation/starport/internal/blob"
 	runtimecatalog "github.com/agentstation/starport/internal/catalog"
 	"github.com/agentstation/starport/internal/console"
 	"github.com/agentstation/starport/internal/credentials"
 	"github.com/agentstation/starport/internal/files"
+	"github.com/agentstation/starport/internal/identity"
 	"github.com/agentstation/starport/internal/jobs"
 	"github.com/agentstation/starport/internal/limits/jobslots"
 	"github.com/agentstation/starport/internal/limits/storedbytes"
@@ -55,6 +57,24 @@ type testServerConfig struct {
 	configurationOperations controllers.ConfigurationOperations
 	// console serves the console pages and the documentation site.
 	console console.PageServer
+	// directory turns on identity and SCIM provisioning.
+	directory *testDirectory
+}
+
+// testDirectory turns on the people plane and SCIM provisioning in the test
+// server.
+type testDirectory struct {
+	roles identity.RoleMapping
+	// opened receives the identity repositories and the audit trail the
+	// server uses.
+	opened func(identity.Repositories, *audit.Repository)
+}
+
+// testSCIMBaseURL is the SCIM base the test server reports.
+const testSCIMBaseURL = "https://gateway.example.com/scim/v2"
+
+func withTestDirectory(directory testDirectory) testServerOption {
+	return func(config *testServerConfig) { config.directory = &directory }
 }
 
 type testRegistryAdapter struct{ registry *registry.Registry }
@@ -325,7 +345,28 @@ func newTestServer(tb testing.TB, config *Config, options ...testServerOption) *
 		tb.Fatal(err)
 	}
 
+	var people identity.Repositories
+	var directory *identity.Directory
+	var trail controllers.AuditTrail
+	if spec := testConfig.directory; spec != nil {
+		if people, err = identity.Open(sqlDB); err != nil {
+			tb.Fatal(err)
+		}
+		if directory, err = identity.NewDirectory(people, spec.roles); err != nil {
+			tb.Fatal(err)
+		}
+		repository, err := audit.Open(sqlDB, 0)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		trail = repository
+		if spec.opened != nil {
+			spec.opened(people, repository)
+		}
+	}
+
 	result, err := New(config, Dependencies{
+		Identity: people, Directory: directory, SCIMBaseURL: testSCIMBaseURL, Audit: trail,
 		Service: service, APIKeys: apiKeys, Accounts: accounts,
 		ProviderKeys: providerKeys, RateLimits: rateLimits,
 		ProviderOperations: testConfig.providerOperations, Presets: presetRepository,

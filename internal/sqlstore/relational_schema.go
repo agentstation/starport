@@ -15,6 +15,8 @@ const (
 	relationalText relationalKind = iota
 	relationalInteger
 	relationalTime
+	// relationalOptionalText is a text column where NULL means "no value".
+	relationalOptionalText
 )
 const (
 	migrationTable     = "schema_migrations"
@@ -46,7 +48,7 @@ var relationalTables = []relationalTable{
 	{migrationTable, []relationalColumn{{nameColumn, relationalText}, {"applied_at", relationalTime}}},
 	{metadataTable, []relationalColumn{{nameColumn, relationalText}, {"value", relationalText}}},
 	{"account_templates", []relationalColumn{{"id", relationalText}, {revisionColumn, relationalInteger}, {recordColumn, relationalText}}},
-	{"users", []relationalColumn{{"id", relationalText}, {"subject", relationalText}, {revisionColumn, relationalInteger}, {recordColumn, relationalText}}},
+	{"users", []relationalColumn{{"id", relationalText}, {"subject", relationalText}, {revisionColumn, relationalInteger}, {recordColumn, relationalText}, {"directory_user_key", relationalOptionalText}, {"directory_external_key", relationalOptionalText}}},
 	{"teams", []relationalColumn{{"id", relationalText}, {revisionColumn, relationalInteger}, {recordColumn, relationalText}}},
 	{"team_memberships", []relationalColumn{{"user_id", relationalText}, {teamIDColumn, relationalText}, {createdColumn, relationalText}}},
 	{"account_grants", []relationalColumn{{"account_id", relationalText}, {"user_id", relationalText}, {teamIDColumn, relationalText}, {createdColumn, relationalText}}},

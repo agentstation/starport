@@ -1,6 +1,7 @@
 package apikey
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -255,4 +256,37 @@ func contains(s, substr string) bool {
 
 func containsSubstring(s, substr string) bool {
 	return len(s) >= len(substr) && (s[:len(substr)] == substr || containsSubstring(s[1:], substr))
+}
+
+// TestSCIMScopeStandsAlone holds the directory token rule: the scim scope
+// is the only scope on its key, and no other scope grants it.
+func TestSCIMScopeStandsAlone(t *testing.T) {
+	scim := APIKey{ID: "scim", Name: "scim", Hash: "hash", Scopes: []string{ScopeSCIM}, Active: true}
+	if err := scim.Validate(); err != nil {
+		t.Fatalf("scim key: %v", err)
+	}
+	if !scim.IsSCIM() || !scim.HasScope(ScopeSCIM) {
+		t.Fatal("a scim key must hold scim")
+	}
+	for _, scope := range []string{ScopeAdmin, ScopeAdminRead, "chat:write", "models:read"} {
+		if scim.HasScope(scope) {
+			t.Fatalf("a scim key holds %s", scope)
+		}
+	}
+	if scim.AdminAccess() != AdminAccessNone {
+		t.Fatalf("a scim key reaches the admin plane: %s", scim.AdminAccess())
+	}
+	mixed := scim
+	mixed.Scopes = []string{ScopeSCIM, "chat:write"}
+	if err := mixed.Validate(); !errors.Is(err, ErrSCIMScopeAlone) {
+		t.Fatalf("mixed scopes = %v", err)
+	}
+	for _, scopes := range [][]string{{"*"}, {ScopeAdmin}, {ScopeAdminRead}} {
+		if (APIKey{Scopes: scopes}).HasScope(ScopeSCIM) {
+			t.Fatalf("%v grants scim", scopes)
+		}
+	}
+	if Anonymous([]string{ScopeSCIM, "chat:write"}).HasScope(ScopeSCIM) {
+		t.Fatal("an unauthenticated caller holds scim")
+	}
 }
