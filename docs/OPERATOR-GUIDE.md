@@ -421,16 +421,22 @@ Okta values, in the SCIM app integration:
 | Unique identifier field for users | `userName` |
 | Supported provisioning actions | Push New Users, Push Profile Updates, Push Groups, Import New Users and Profile Updates |
 | Authentication Mode | HTTP Header |
-| Authorization | `Bearer` and the SCIM token |
+| Authorization | The SCIM token |
 
-Microsoft Entra ID values, in the enterprise application, under
-Provisioning:
+Starport accepts the token with or without the `Bearer ` prefix. If the
+integration wizard offers Header and Bearer, select Bearer.
+
+Microsoft Entra ID values, in the enterprise application. On the
+Provisioning tab, select New configuration. An older page asks for
+Provisioning Mode, and the value is Automatic. Then, under Admin
+Credentials:
 
 | Entra setting | Value |
 | --- | --- |
-| Provisioning Mode | Automatic |
 | Tenant URL | The SCIM base URL |
 | Secret Token | The SCIM token |
+
+Select Test Connection before you save.
 
 Keep the default Entra attribute mappings. `userName` takes the user
 principal name. Starport reads `emails[type eq "work"].value` and the
