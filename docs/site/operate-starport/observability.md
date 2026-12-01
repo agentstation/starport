@@ -55,7 +55,9 @@ Each batch gets three post attempts in total. After the third failure, the batch
 
 ## Audit log
 
-Each admin change makes one durable record. The record has the actor, the target, the outcome, and the `request_id`. It never holds a credential value. Read the log with `GET /api/v1/admin/audit`. `STARPORT_AUDIT_RETENTION` sets the retention window. The default is `9600h`, which is 400 days.
+Each admin change makes one durable record. The record has the actor, the target, the outcome, the `request_id`, the source address, and the User-Agent. It never holds a credential value. Read the log with `GET /api/v1/admin/audit`. `STARPORT_AUDIT_RETENTION` sets the retention window. The default is `9600h`, which is 400 days.
+
+The log is tamper-evident, not tamper-proof. Each record holds a `seq`, the hash of the record before it, and its own SHA-256 hash. `starport audit verify` and `GET /api/v1/admin/audit/verify` report the first broken `seq`. `GET /api/v1/admin/audit/export` streams the records with their hashes as NDJSON. A database owner can rewrite the whole chain, so store the `audit.recorded` webhook events outside the database host.
 
 ## Webhooks
 

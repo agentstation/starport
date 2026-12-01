@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   accessMessage,
   ApiError,
+  identityProviders,
   isCredentialRejected,
   request,
   setApiKey,
@@ -251,4 +252,29 @@ test("a text answer carries no media", async () => {
   expect(chunks.join("")).toBe("hello");
   expect(meta.model).toBe("groq/llama");
   expect(meta.media).toEqual([]);
+});
+
+// The provider list carries an optional label per provider, the operator's
+// display name. A label that is not a non-empty string is dropped, and an
+// answer without labels still lists every provider.
+test("identity providers carry the operator's labels", async () => {
+  const answer = (body: unknown) =>
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+  vi.stubGlobal(
+    "fetch",
+    answer({ providers: ["oidc", "google", 7], labels: { oidc: "Example SSO", google: "" } }),
+  );
+  expect(await identityProviders()).toEqual([
+    { name: "oidc", label: "Example SSO" },
+    { name: "google" },
+  ]);
+
+  vi.stubGlobal("fetch", answer({ providers: ["github"] }));
+  expect(await identityProviders()).toEqual([{ name: "github" }]);
 });

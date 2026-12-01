@@ -6,9 +6,19 @@
 // A record never holds a credential value. It names the subject a mutation
 // touched — a key ID, a provider, a preset name — and how the attempt ended,
 // and nothing the store would have to protect.
+//
+// The trail is a hash chain. Each record stores its position, the hash of
+// the record before it, and its own hash, so an edit, a deletion, or a
+// reordering outside a recorded prune fails verification. It is
+// tamper-evident, not tamper-proof: whoever owns the database can rewrite
+// the whole chain, which only a copy of the hashes held elsewhere reveals.
 package audit
 
-import "time"
+import (
+	"context"
+	"strconv"
+	"time"
+)
 
 // Actor prefixes. An actor is one string with a kind prefix, so the trail
 // reads without a join: "key:ci-deployer", "console:local-token",
@@ -62,4 +72,55 @@ type Record struct {
 	// trail joins the usage listing and the request log. It is empty for a
 	// write that reached the store without a request context.
 	RequestID string `json:"request_id"`
+	// SourceIP is the client address of the HTTP request that carried the
+	// mutation, as the server's client-IP middleware resolved it.
+	SourceIP string `json:"source_ip"`
+	// UserAgent is the User-Agent header of that request, bounded to
+	// MaxUserAgentBytes.
+	UserAgent string `json:"user_agent"`
+	// Seq is the record's position in the chain. The store assigns it.
+	Seq int64 `json:"seq"`
+	// PrevHash is the hash of the record at Seq-1, or of the anchor the
+	// chain starts after. The store assigns it.
+	PrevHash string `json:"prev_hash"`
+	// Hash is the hex SHA-256 of the record's canonical encoding. The store
+	// assigns it.
+	Hash string `json:"hash"`
+	// ChainVersion names the canonical encoding that Hash covers.
+	ChainVersion int `json:"chain_version"`
+}
+
+// Source names where an HTTP mutation came from.
+type Source struct {
+	// IP is the client address the server trusts for the request.
+	IP string
+	// UserAgent is the request's User-Agent header.
+	UserAgent string
+}
+
+type sourceKey struct{}
+
+// WithSource attaches the request source to a context, so a record written
+// under that context carries it.
+func WithSource(ctx context.Context, source Source) context.Context {
+	return context.WithValue(ctx, sourceKey{}, source)
+}
+
+// SourceFrom returns the request source a context carries, or the zero
+// Source.
+func SourceFrom(ctx context.Context) Source {
+	source, _ := ctx.Value(sourceKey{}).(Source)
+	return source
+}
+
+// EventData is the webhook payload of a committed record: every field, with
+// the chain fields, as strings. The time keeps the stored RFC 3339 form.
+func (r Record) EventData() map[string]string {
+	return map[string]string{
+		"id": strconv.FormatInt(r.ID, 10), "time": r.Time.UTC().Format(time.RFC3339Nano),
+		"actor": r.Actor, "action": r.Action, "subject": r.Subject, "outcome": r.Outcome,
+		"request_id": r.RequestID, "source_ip": r.SourceIP, "user_agent": r.UserAgent,
+		"seq": strconv.FormatInt(r.Seq, 10), "prev_hash": r.PrevHash, "hash": r.Hash,
+		"chain_version": strconv.Itoa(r.ChainVersion),
+	}
 }

@@ -253,3 +253,34 @@ func TestIssuerRefusesAMalformedAccountID(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyIssueSCIMIssuesTheSCIMScope holds the single issuance path for a
+// directory token.
+func TestOnlyIssueSCIMIssuesTheSCIMScope(t *testing.T) {
+	repository, err := Open(storage.NewMockStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer, err := NewIssuer(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scopes := range [][]string{{ScopeSCIM}, {ScopeSCIM, ScopeAdmin}} {
+		if _, err := issuer.Issue(t.Context(), IssueRequest{Name: "key", Scopes: scopes}); !errors.Is(err, ErrSCIMScopeReserved) {
+			t.Fatalf("Issue(%v) = %v", scopes, err)
+		}
+		if _, err := issuer.IssueInitial(t.Context(), IssueRequest{Name: "key", Scopes: scopes}); !errors.Is(err, ErrSCIMScopeReserved) {
+			t.Fatalf("IssueInitial(%v) = %v", scopes, err)
+		}
+	}
+	issued, err := issuer.IssueSCIM(t.Context(), "directory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !issued.APIKey.IsSCIM() || len(issued.APIKey.Scopes) != 1 || issued.Secret == "" {
+		t.Fatalf("issued = %+v", issued.APIKey)
+	}
+	if issued.APIKey.EffectiveAccountID() != ResolveAccountID("") {
+		t.Fatalf("account = %q", issued.APIKey.AccountID)
+	}
+}

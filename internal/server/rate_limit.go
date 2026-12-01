@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -37,43 +38,14 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 			return
 		}
 		accountID := requestctx.AccountIDOrDefault(r.Context())
-
-		// Rules arrive account-first and the loop stops at the first refusal,
-		// so a request the account cap refuses never draws on the key's
-		// allowance. The reverse order does spend an account token on a
-		// request the key cap then refuses: the account meter is shared, and
-		// holding its token back would need a two-phase reservation across
-		// every meter for a case that costs one request of headroom.
-		var binding scopedRateDecision
-		var bound bool
-		for _, rule := range rules {
-			subject := rateLimitSubject(rule.Scope, accountID, keyID)
-			window := time.Duration(rule.Limit.WindowSeconds) * time.Second
-			decision, err := s.rateLimits.Consume(r.Context(), subject, rule.Limit.Limit, window)
-			if err != nil {
-				log.Error().Err(err).
-					Str("api_key_id", keyID).
-					Str("rate_limit_scope", string(rule.Scope)).
-					Msg("failed to check rate limit")
-				writeProtocolError(w, r, http.StatusInternalServerError, "server_error", "Rate limit error")
-				return
-			}
-
-			// The tightest meter is the one a client has to pace against, so
-			// it owns the reported numbers. A refusal always reports itself.
-			if !bound || !decision.Allowed || decision.Remaining < binding.decision.Remaining {
-				binding = scopedRateDecision{scope: rule.Scope, decision: decision}
-				bound = true
-			}
-			if !decision.Allowed {
-				break
-			}
+		binding, err := s.consumeRequestRules(r.Context(), rules, accountID, keyID)
+		if err != nil {
+			writeProtocolError(w, r, http.StatusInternalServerError, "server_error", "Rate limit error")
+			return
 		}
 
-		writeRateLimitHeaders(w, binding.decision.Limit, binding.decision.Remaining, binding.decision.ResetAt)
-		w.Header().Set(headerRateLimitScope, string(binding.scope))
+		binding.writeHeaders(w)
 		if !binding.decision.Allowed {
-			w.Header().Set("Retry-After", strconv.FormatInt(retryAfterSeconds(binding.decision.ResetAt), 10))
 			writeProtocolError(w, r, http.StatusTooManyRequests, "rate_limit_error",
 				"Rate limit exceeded: "+string(binding.scope)+" request limit")
 			return
@@ -81,6 +53,53 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// consumeRequestRules spends one request from each meter and returns the
+// verdict the caller reports. Both the /v1 surface and the SCIM surface meter
+// through it.
+func (s *Server) consumeRequestRules(ctx context.Context, rules []limits.RequestRule, accountID, keyID string) (scopedRateDecision, error) {
+	// Rules arrive account-first and the loop stops at the first refusal,
+	// so a request the account cap refuses never draws on the key's
+	// allowance. The reverse order does spend an account token on a
+	// request the key cap then refuses: the account meter is shared, and
+	// holding its token back would need a two-phase reservation across
+	// every meter for a case that costs one request of headroom.
+	var binding scopedRateDecision
+	var bound bool
+	for _, rule := range rules {
+		subject := rateLimitSubject(rule.Scope, accountID, keyID)
+		window := time.Duration(rule.Limit.WindowSeconds) * time.Second
+		decision, err := s.rateLimits.Consume(ctx, subject, rule.Limit.Limit, window)
+		if err != nil {
+			log.Error().Err(err).
+				Str("api_key_id", keyID).
+				Str("rate_limit_scope", string(rule.Scope)).
+				Msg("failed to check rate limit")
+			return scopedRateDecision{}, err
+		}
+
+		// The tightest meter is the one a client has to pace against, so
+		// it owns the reported numbers. A refusal always reports itself.
+		if !bound || !decision.Allowed || decision.Remaining < binding.decision.Remaining {
+			binding = scopedRateDecision{scope: rule.Scope, decision: decision}
+			bound = true
+		}
+		if !decision.Allowed {
+			break
+		}
+	}
+	return binding, nil
+}
+
+// writeHeaders reports the binding meter, and the wait before a retry when
+// the meter refused the request.
+func (d scopedRateDecision) writeHeaders(w http.ResponseWriter) {
+	writeRateLimitHeaders(w, d.decision.Limit, d.decision.Remaining, d.decision.ResetAt)
+	w.Header().Set(headerRateLimitScope, string(d.scope))
+	if !d.decision.Allowed {
+		w.Header().Set("Retry-After", strconv.FormatInt(retryAfterSeconds(d.decision.ResetAt), 10))
+	}
 }
 
 // requestRules resolves the request-rate meters this request must satisfy.

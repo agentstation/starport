@@ -185,6 +185,40 @@ func (m RoleMapping) Resolve(claims RoleClaims) (Role, bool) {
 	return best, matched
 }
 
+// apply sets the role the mapping gives one user. A match sets the mapped
+// role and gives the mapping ownership of it. No match returns a
+// mapping-owned role to member, because the facts that earned it are gone,
+// and leaves a console-set role alone.
+func (m RoleMapping) apply(user User, claims RoleClaims) User {
+	role, matched := m.Resolve(claims)
+	switch {
+	case matched:
+		return user.withRole(role, RoleSourceMapping)
+	case user.RoleSource == RoleSourceMapping:
+		return user.withRole(RoleMember, "")
+	default:
+		return user
+	}
+}
+
+// named returns the distinct groups that some rule names, at most
+// maxProviderGroups of them. The mapping reads no other group.
+func (m RoleMapping) named(groups []string) []string {
+	var named []string
+	for _, group := range groups {
+		if len(named) == maxProviderGroups {
+			break
+		}
+		if group == "" || slices.Contains(named, group) {
+			continue
+		}
+		if slices.Contains(m.AdminGroups, group) || slices.Contains(m.AuditorGroups, group) {
+			named = append(named, group)
+		}
+	}
+	return named
+}
+
 func (m RoleMapping) matches(claims RoleClaims, groups, emails []string) bool {
 	for _, group := range claims.Groups {
 		if group != "" && slices.Contains(groups, group) {

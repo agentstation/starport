@@ -50,6 +50,7 @@ func TestImportGraphArchitecture(t *testing.T) {
 		"../protocol/mediaform",
 		"../protocol/openai",
 		"../protocol/openrouter",
+		"../protocol/scim",
 	)
 	for _, packagePath := range []string{
 		"github.com/agentstation/starport/internal/routing",
@@ -80,6 +81,7 @@ func TestImportGraphArchitecture(t *testing.T) {
 		"github.com/agentstation/starport/internal/protocol/mediaform",
 		"github.com/agentstation/starport/internal/protocol/openai",
 		"github.com/agentstation/starport/internal/protocol/openrouter",
+		"github.com/agentstation/starport/internal/protocol/scim",
 	} {
 		require.Containsf(t, packages, packagePath, "required package %s is absent from the import graph", packagePath)
 	}
@@ -262,6 +264,8 @@ func TestImportGraphArchitecture(t *testing.T) {
 			"net/http",
 		)
 	}
+	// The SCIM codec owns the wire alone. The server maps it onto identity.
+	assertOnlyInternalImports(t, packages["github.com/agentstation/starport/internal/protocol/scim"])
 	// A media upload arrives as multipart form data, and both protocol
 	// families spell its parts the same way. Mediaform owns that reading once,
 	// and stays a leaf beside the canonical vocabulary so neither codec can

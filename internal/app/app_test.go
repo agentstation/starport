@@ -224,6 +224,17 @@ func TestDefaultCatalogFactoryComposesOneConnectedRuntime(t *testing.T) {
 	}
 }
 
+// TestServerConfigMetersSCIM proves that composition always gives SCIM a
+// request limit: the default when the configuration sets none, and the
+// operator's value when it is set.
+func TestServerConfigMetersSCIM(t *testing.T) {
+	cfg := validProductionConfig(t)
+	require.EqualValues(t, config.DefaultSCIMRequestsPerMinute, serverConfig(cfg, authRuntime{}).SCIMRequestsPerMinute)
+
+	cfg.Identity.SCIM.RequestsPerMinute = 30
+	require.EqualValues(t, 30, serverConfig(cfg, authRuntime{}).SCIMRequestsPerMinute)
+}
+
 func TestServerConfigCredentialsFollowOriginScope(t *testing.T) {
 	cfg := validProductionConfig(t)
 	require.False(t, serverConfig(cfg, authRuntime{}).CORS.AllowCredentials)

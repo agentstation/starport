@@ -81,71 +81,112 @@ func TestSessionScopesFollowTheRole(t *testing.T) {
 	}
 }
 
+// liveSessionFixture opens a revision-fenced cache over SQL identity and an
+// admin user with a grant to one account.
+type liveSessionFixture struct {
+	identities identity.Repositories
+	cache      *Cache
+	caller     Identity
+	userID     string
+}
+
+func newLiveSessionFixture(t *testing.T, store storage.KVStore, profile *identity.DirectoryProfile) liveSessionFixture {
+	t.Helper()
+	config := sqlstore.Config{Type: sqlstore.TypeSQLite, SQLite: sqlstore.SQLiteConfig{Path: filepath.Join(t.TempDir(), "identity.db")}}
+	if address := os.Getenv("TEST_AUTHORIZATION_POSTGRES_URL"); address != "" {
+		config = sqlstore.Config{Type: sqlstore.TypePostgres, Postgres: sqlstore.PostgresConfig{URL: address}}
+	}
+	db, err := sqlstore.Open(config)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	require.NoError(t, db.Migrate(t.Context()))
+	kv, sql := revision.NewKV(store, nil), revision.NewSQL(db, nil)
+	ks, err := kv.Initialize(t.Context())
+	require.NoError(t, err)
+	ss, err := sql.Initialize(t.Context())
+	require.NoError(t, err)
+	kf, sf := NewFence("kv", ks.Epoch), NewFence("sql", ss.Epoch)
+	authorities, err := NewAuthoritySet(kf, sf)
+	require.NoError(t, err)
+	identities, err := identity.Open(db, identity.WithAuthorizationFence(sf.BeginMutation))
+	require.NoError(t, err)
+	accounts, err := account.Open(store, account.WithAuthorizationFence(kf.BeginMutation))
+	require.NoError(t, err)
+	_, err = accounts.Create(t.Context(), account.Account{ID: "account", Name: "account", Active: true})
+	require.NoError(t, err)
+	keys, err := apikey.Open(store, apikey.WithAuthorizationFence(kf.BeginMutation))
+	require.NoError(t, err)
+
+	subject := "issuer:" + t.Name()
+	now := time.Now().UTC()
+	created, err := identities.Users.Create(t.Context(), identity.User{
+		ID: "user-" + filepath.Base(t.Name()), Subject: subject, Directory: profile, CreatedAt: now, UpdatedAt: now,
+	})
+	require.NoError(t, err)
+	_, _, err = identity.AssignRole(t.Context(), identities.Users, created.User.ID, identity.RoleAdmin)
+	require.NoError(t, err)
+	_, err = identities.AccountGrants.Add(t.Context(), identity.AccountGrant{AccountID: "account", UserID: created.User.ID})
+	require.NoError(t, err)
+
+	source, err := NewRepositorySource(RepositorySources{
+		Users: identities.Users, Grants: identities.AccountGrants,
+		Keys: keys, Accounts: accounts, Teams: identities.Teams,
+		KV: kv, SQL: sql, KVAuthority: "kv", SQLAuthority: "sql",
+	}, authorities, func() (time.Time, bool) { return time.Now(), true }, 5*time.Minute)
+	require.NoError(t, err)
+	cache, err := NewCache(source, authorities, cacheTestLimits(), source.clock, testElapsedClock(source.clock))
+	require.NoError(t, err)
+	t.Cleanup(cache.Close)
+	return liveSessionFixture{
+		identities: identities,
+		cache:      cache,
+		caller:     Identity{Subject: SessionSubjectPrefix + subject, Tenant: "account"},
+		userID:     created.User.ID,
+	}
+}
+
 // TestSessionRoleDemotionReachesTheLiveSession holds the revision fence for
 // roles: an admin demoted from the console loses the admin scope on the
 // next request of a session already open, with no new authentication.
 func TestSessionRoleDemotionReachesTheLiveSession(t *testing.T) {
 	repotest.Run(t, func(t *testing.T, store storage.KVStore) {
-		config := sqlstore.Config{Type: sqlstore.TypeSQLite, SQLite: sqlstore.SQLiteConfig{Path: filepath.Join(t.TempDir(), "identity.db")}}
-		if address := os.Getenv("TEST_AUTHORIZATION_POSTGRES_URL"); address != "" {
-			config = sqlstore.Config{Type: sqlstore.TypePostgres, Postgres: sqlstore.PostgresConfig{URL: address}}
-		}
-		db, err := sqlstore.Open(config)
-		require.NoError(t, err)
-		t.Cleanup(func() { require.NoError(t, db.Close()) })
-		require.NoError(t, db.Migrate(t.Context()))
-		kv, sql := revision.NewKV(store, nil), revision.NewSQL(db, nil)
-		ks, err := kv.Initialize(t.Context())
-		require.NoError(t, err)
-		ss, err := sql.Initialize(t.Context())
-		require.NoError(t, err)
-		kf, sf := NewFence("kv", ks.Epoch), NewFence("sql", ss.Epoch)
-		authorities, err := NewAuthoritySet(kf, sf)
-		require.NoError(t, err)
-		identities, err := identity.Open(db, identity.WithAuthorizationFence(sf.BeginMutation))
-		require.NoError(t, err)
-		accounts, err := account.Open(store, account.WithAuthorizationFence(kf.BeginMutation))
-		require.NoError(t, err)
-		_, err = accounts.Create(t.Context(), account.Account{ID: "account", Name: "account", Active: true})
-		require.NoError(t, err)
-		keys, err := apikey.Open(store, apikey.WithAuthorizationFence(kf.BeginMutation))
-		require.NoError(t, err)
-
-		subject := "issuer:" + t.Name()
-		now := time.Now().UTC()
-		created, err := identities.Users.Create(t.Context(), identity.User{
-			ID: "user-" + filepath.Base(t.Name()), Subject: subject, CreatedAt: now, UpdatedAt: now,
-		})
-		require.NoError(t, err)
-		_, _, err = identity.AssignRole(t.Context(), identities.Users, created.User.ID, identity.RoleAdmin)
-		require.NoError(t, err)
-		_, err = identities.AccountGrants.Add(t.Context(), identity.AccountGrant{AccountID: "account", UserID: created.User.ID})
-		require.NoError(t, err)
-
-		source, err := NewRepositorySource(RepositorySources{
-			Users: identities.Users, Grants: identities.AccountGrants,
-			Keys: keys, Accounts: accounts, Teams: identities.Teams,
-			KV: kv, SQL: sql, KVAuthority: "kv", SQLAuthority: "sql",
-		}, authorities, func() (time.Time, bool) { return time.Now(), true }, 5*time.Minute)
-		require.NoError(t, err)
-		cache, err := NewCache(source, authorities, cacheTestLimits(), source.clock, testElapsedClock(source.clock))
-		require.NoError(t, err)
-		t.Cleanup(cache.Close)
-
-		caller := Identity{Subject: SessionSubjectPrefix + subject, Tenant: "account"}
-		admin, err := cache.Resolve(t.Context(), caller)
+		fixture := newLiveSessionFixture(t, store, nil)
+		admin, err := fixture.cache.Resolve(t.Context(), fixture.caller)
 		require.NoError(t, err)
 		require.Equal(t, apikey.AdminAccessWrite, admin.Key().APIKey.AdminAccess())
 
-		_, change, err := identity.AssignRole(t.Context(), identities.Users, created.User.ID, identity.RoleMember)
+		_, change, err := identity.AssignRole(t.Context(), fixture.identities.Users, fixture.userID, identity.RoleMember)
 		require.NoError(t, err)
-		require.Equal(t, &identity.RoleChange{UserID: created.User.ID, From: identity.RoleAdmin, To: identity.RoleMember}, change)
+		require.Equal(t, &identity.RoleChange{UserID: fixture.userID, From: identity.RoleAdmin, To: identity.RoleMember}, change)
 
 		if err := admin.Permit().Check(time.Now(), true); !errors.Is(err, ErrWithdrawn) {
 			t.Fatalf("the admin permit survived the demotion: %v", err)
 		}
-		member, err := cache.Resolve(t.Context(), caller)
+		member, err := fixture.cache.Resolve(t.Context(), fixture.caller)
 		require.NoError(t, err)
 		require.Equal(t, apikey.AdminAccessNone, member.Key().APIKey.AdminAccess())
+	})
+}
+
+// TestSessionDeactivationReachesTheLiveSession holds deprovisioning: a
+// directory deactivation withdraws a live session's permit, and the next
+// resolve of that session is denied.
+func TestSessionDeactivationReachesTheLiveSession(t *testing.T) {
+	repotest.Run(t, func(t *testing.T, store storage.KVStore) {
+		profile := identity.DirectoryProfile{UserName: "ada@example.com"}
+		fixture := newLiveSessionFixture(t, store, &profile)
+		admin, err := fixture.cache.Resolve(t.Context(), fixture.caller)
+		require.NoError(t, err)
+
+		directory, err := identity.NewDirectory(fixture.identities, identity.RoleMapping{})
+		require.NoError(t, err)
+		_, err = directory.ReplaceUser(t.Context(), fixture.userID, profile, false, 0)
+		require.NoError(t, err)
+
+		if err := admin.Permit().Check(time.Now(), true); !errors.Is(err, ErrWithdrawn) {
+			t.Fatalf("the permit survived the deactivation: %v", err)
+		}
+		_, err = fixture.cache.Resolve(t.Context(), fixture.caller)
+		require.ErrorIs(t, err, ErrDenied)
 	})
 }

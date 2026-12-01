@@ -16,6 +16,7 @@ import (
 	"github.com/agentstation/starmap/pkg/catalogs"
 	catalogconfig "github.com/agentstation/starmap/pkg/catalogs/config"
 	"github.com/agentstation/starmap/pkg/sources"
+	"github.com/agentstation/starport/internal/catalog/sourcecache"
 	"github.com/agentstation/starport/internal/storage"
 	"github.com/stretchr/testify/require"
 )
@@ -37,6 +38,11 @@ func TestRuntimeAcquiresSelectedMetadataSource(t *testing.T) {
 	settings.SourceCacheDirectory = filepath.Join(t.TempDir(), "source-cache")
 	settings.AcquisitionEnabled = false
 	settings.Values = map[string]string{catalogconfig.AcquisitionSources: string(sources.ModelsDevHTTPID)}
+	// The catalog-owned layout must name the cache that Starmap writes.
+	layout, err := sourcecache.Plan(settings.SourceCacheDirectory, string(sources.ModelsDevHTTPID), true)
+	require.NoError(t, err)
+	require.True(t, layout.HTTP.Selected)
+	cachedPayload := filepath.Join(layout.HTTP.Path, "api.json")
 	storePath := filepath.Join(t.TempDir(), "badger")
 	openStore := func() *storage.BadgerStore {
 		t.Helper()
@@ -70,12 +76,12 @@ func TestRuntimeAcquiresSelectedMetadataSource(t *testing.T) {
 	// The next response omits it without granting removal permission.
 	payload = metadataSourcePayload(t)
 	// Evict the transport cache so the collector reads the changed response.
-	require.NoError(t, os.Remove(filepath.Join(settings.SourceCacheDirectory, "models.dev", "api.json")))
+	require.NoError(t, os.Remove(cachedPayload))
 	priorCalls := calls.Load()
 	report, err := connected.Refresh(t.Context())
 	require.NoError(t, err)
 	require.Greater(t, calls.Load(), priorCalls, "selected non-provider source must reach its collector")
-	stored, err := os.ReadFile(filepath.Join(settings.SourceCacheDirectory, "models.dev", "api.json"))
+	stored, err := os.ReadFile(cachedPayload)
 	require.NoError(t, err)
 	require.JSONEq(t, string(payload), string(stored))
 	require.NotEmpty(t, report.Acquisition.SourceObservations)

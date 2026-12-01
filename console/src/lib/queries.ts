@@ -85,6 +85,8 @@ export const queries = {
     queryOptions({ queryKey: ["system-metrics"], queryFn: ({ signal }) => api.systemMetrics({ signal }) }),
   webhooks: () =>
     queryOptions({ queryKey: ["webhooks"], queryFn: ({ signal }) => api.webhookSummary({ signal }) }),
+  scim: () =>
+    queryOptions({ queryKey: ["scim"], queryFn: ({ signal }) => api.scimStatus({ signal }) }),
   authMode: () =>
     queryOptions({ queryKey: ["auth-mode"], queryFn: ({ signal }) => api.readAuthMode({ signal }) }),
   // The admin-plane answer belongs to one credential, so the session
@@ -328,6 +330,14 @@ export const queries = {
       queryFn: ({ pageParam, signal }) =>
         api.listAuditLog({ ...filters, cursor: pageParam || undefined }, { signal }),
       getNextPageParam: (last) => last.next_cursor || undefined,
+    }),
+  // The chain walk reads the whole trail, so one answer holds for a minute
+  // instead of refiring on every focus.
+  auditChain: () =>
+    queryOptions({
+      queryKey: ["audit-chain"],
+      queryFn: ({ signal }) => api.verifyAuditChain({ signal }),
+      staleTime: 60_000,
     }),
 };
 
