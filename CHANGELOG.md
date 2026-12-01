@@ -97,6 +97,7 @@ Starport v1.3.0 is the Starport half of the qualified catalog release pair. It p
 
 ### Configuration and storage
 
+- Starport uses separate platform roots for configuration, data, state, and cache. Earlier releases kept data below the configuration directory. Startup refuses to start while files remain at an earlier default path. `starport config paths --legacy` lists those files (#384).
 - One deployment configuration authority with shared SQL revisions.
 - Configuration operations, field saves, and receipts in the console and the API.
 - Paid-operation budgets reserve work and recover durable work safely.
