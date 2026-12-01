@@ -227,9 +227,10 @@ the token above is the operator of the machine.
 ### Identity providers
 
 An enterprise deployment lets people authenticate through an identity
-provider the operator registers with that provider. There are two
-acquisition paths — per-provider OAuth applications, and enterprise SSO
-through WorkOS — and either or both may be configured:
+provider the operator registers with that provider. There are three
+acquisition paths — per-provider OAuth applications, enterprise SSO
+through WorkOS, and a generic OpenID Connect issuer (see
+[OpenID Connect](#openid-connect)) — and any of them may be configured:
 
 ```bash
 # Where a provider sends the browser back, shared by every path. Defaults
@@ -277,6 +278,91 @@ when there is none — and the other identity routes answer 503 naming these
 settings, so a reader learns the deployment has no identity provider rather
 than guessing at an absent feature.
 
+### OpenID Connect
+
+Starport can use any OpenID Connect issuer as an identity provider. Okta,
+Microsoft Entra ID, and Keycloak are examples. Starport uses the
+authorization code flow with PKCE, a state value, and a nonce. It verifies
+the signature of each ID token against the issuer's published keys (JWKS).
+It also verifies the issuer, the audience, the expiry, and the nonce.
+
+Register Starport as a web application client at the issuer. Use this
+redirect URI:
+
+```text
+<base>/console/identity/oidc/callback
+```
+
+Then set these settings:
+
+```bash
+# The issuer URL. It must be the same as the "issuer" value in the
+# issuer's discovery document. Use https. Plain http is permitted only
+# for a loopback host, for local tests.
+STARPORT_IDENTITY_OIDC_ISSUER_URL=https://idp.example.com/oauth2/default
+
+STARPORT_IDENTITY_OIDC_CLIENT_ID=…
+
+# Set the client secret directly, or as a secret reference. Do not set
+# both.
+STARPORT_IDENTITY_OIDC_CLIENT_SECRET=…
+#STARPORT_IDENTITY_OIDC_CLIENT_SECRET_REFERENCE=env:OIDC_CLIENT_SECRET
+
+# Optional. Starport always requests openid, email, and profile. Add the
+# scopes that your issuer needs to put groups in the ID token.
+#STARPORT_IDENTITY_OIDC_EXTRA_SCOPES=groups
+
+# Optional. The ID token claim that holds the groups. The default is
+# "groups".
+#STARPORT_IDENTITY_OIDC_GROUPS_CLAIM=groups
+
+# Optional. The name the console shows for this provider. The default is
+# "OpenID Connect".
+#STARPORT_IDENTITY_OIDC_DISPLAY_NAME=Company SSO
+```
+
+The issuer URL has a different shape for each issuer type. These are
+examples. For the correct value, copy the `issuer` value from the discovery
+document at `<issuer>/.well-known/openid-configuration`.
+
+| Issuer type | Example issuer URL |
+| --- | --- |
+| Okta style | `https://idp.example.com/oauth2/default` |
+| Entra ID style | `https://<issuer-host>/<tenant-id>/v2.0` |
+| Keycloak style | `https://idp.example.com/realms/<realm>` |
+
+The client secret reference uses the same grammar as a provider credential
+reference, for example `env:NAME`, `file:/path`, or a secret manager
+reference. Refer to
+[secret references](site/configure/secret-references.md). Starport reads
+the reference one time, when the provider first becomes ready. Starport
+keeps the value in memory. After you rotate the secret, restart the
+gateway.
+
+Starport discovers the issuer at startup in the background, with a 10 second
+limit. If discovery fails, the gateway starts without the provider. The log
+shows a warning, and a request to the provider fails until discovery
+succeeds. Starport tries discovery again on a request, at most once every
+30 seconds.
+
+Starport records the subject as `oidc:<sub>`. It records the `email` claim
+only when the `email_verified` claim is the boolean `true`. Otherwise the
+user has no email. It reads the
+groups from the configured claim. The claim can be an array of strings or
+one string. The groups go to the role mapping in
+[Identity roles](#identity-roles).
+
+Each issuer type puts groups in the ID token in a different way:
+
+- Okta style: add a groups claim to the authorization server, and request
+  the scope that the claim needs.
+- Entra ID style: set the groups claim in the token configuration of the
+  application registration. The claim holds group object IDs, not names.
+  Use the IDs in the role settings.
+- Keycloak style: add a group membership mapper to the client, with the
+  token claim name `groups`. Turn off the full group path if the role
+  settings use plain names.
+
 ### Identity roles
 
 Each identity user has one role. The role sets the scopes of the user's
@@ -301,10 +387,12 @@ STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS=security-review
 STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS=grace@example.com,alan@example.com
 ```
 
-- A group matches exactly as the provider spells it. Only WorkOS supplies
-  groups.
+- A group matches exactly as the provider spells it. WorkOS and OpenID
+  Connect supply groups. For OpenID Connect, the groups come from the
+  configured groups claim.
 - An email matches without case, and only when the provider verified the
-  address. Google and GitHub supply a verified email. Starport ignores an
+  address. Google and GitHub supply a verified email. An OpenID Connect
+  email counts only when `email_verified` is `true`. Starport ignores an
   unverified email.
 - A user who matches more than one rule gets the highest role.
 - A user who matches no rule is a `member`.

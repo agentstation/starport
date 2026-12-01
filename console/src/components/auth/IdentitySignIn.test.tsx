@@ -7,7 +7,10 @@ import { IdentitySignIn, providerLabel } from "./IdentitySignIn";
 // The component's one input is the gateway's provider list; the stub is that
 // list. Everything else it does — draw or stay silent, and where each anchor
 // points — follows from it.
-const gateway = vi.hoisted(() => ({ providers: [] as string[], failures: 0 }));
+const gateway = vi.hoisted(() => ({
+  providers: [] as { name: string; label?: string }[],
+  failures: 0,
+}));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -26,7 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 afterEach(cleanup);
 
 test("a configured provider becomes a navigation to its dance", async () => {
-  gateway.providers = ["github", "google"];
+  gateway.providers = [{ name: "github" }, { name: "google" }];
   render(<IdentitySignIn />);
 
   const google = await screen.findByRole("link", { name: "Sign in with Google" });
@@ -46,7 +49,7 @@ test("an unconfigured deployment draws nothing", async () => {
 });
 
 test("a failed provider read shows a failure with a retry, not silence", async () => {
-  gateway.providers = ["github"];
+  gateway.providers = [{ name: "github" }];
   gateway.failures = 1;
   render(<IdentitySignIn />);
 
@@ -59,9 +62,19 @@ test("a failed provider read shows a failure with a retry, not silence", async (
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("an operator's display name wins over the built-in label", async () => {
+  gateway.providers = [{ name: "oidc", label: "Example SSO" }, { name: "google" }];
+  render(<IdentitySignIn />);
+
+  const oidc = await screen.findByRole("link", { name: "Sign in with Example SSO" });
+  expect(oidc.getAttribute("href")).toBe("/console/identity/oidc");
+  screen.getByRole("link", { name: "Sign in with Google" });
+});
+
 test("a provider outside the label map still renders", () => {
   expect(providerLabel("google")).toBe("Google");
   expect(providerLabel("github")).toBe("GitHub");
   expect(providerLabel("workos")).toBe("SSO");
+  expect(providerLabel("oidc")).toBe("OpenID Connect");
   expect(providerLabel("okta")).toBe("Okta");
 });
