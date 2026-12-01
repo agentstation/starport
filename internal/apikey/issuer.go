@@ -3,9 +3,7 @@ package apikey
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base32"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -137,11 +135,10 @@ func (i *Issuer) issue(
 	if err != nil {
 		return IssueResult{}, fmt.Errorf("generate gateway credential: %w", err)
 	}
-	digest := sha256.Sum256([]byte(credential.secret))
 	apiKey := APIKey{
 		ID:            credential.id,
 		Name:          request.Name,
-		Hash:          hex.EncodeToString(digest[:]),
+		Hash:          LookupHash(credential.secret),
 		AccountID:     accountID,
 		TeamID:        request.TeamID,
 		Scopes:        append([]string(nil), request.Scopes...),

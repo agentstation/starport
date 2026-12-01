@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 
@@ -22,13 +20,12 @@ const SCIMBasePath = "/scim/v2"
 // authentication mode and console sessions, so every request presents the token.
 func (m *AuthMiddleware) RequireSCIMToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		secret := extractAPIKey(r)
-		if secret == "" {
+		token := extractAPIKey(r)
+		if token == "" {
 			_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusUnauthorized, Detail: "Missing SCIM token"})
 			return
 		}
-		hash := sha256.Sum256([]byte(secret))
-		record, err := m.apiKeys.GetByHash(r.Context(), hex.EncodeToString(hash[:]))
+		record, err := m.apiKeys.GetByHash(r.Context(), apikey.LookupHash(token))
 		if errors.Is(err, apikey.ErrNotFound) {
 			_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusUnauthorized, Detail: "Invalid SCIM token"})
 			return

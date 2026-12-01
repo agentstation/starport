@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -272,9 +270,7 @@ func (m *AuthMiddleware) RequireAPIKey(next http.Handler) http.Handler {
 			return
 		}
 
-		// Hash the provided API key
-		hash := sha256.Sum256([]byte(apiKey))
-		hashStr := hex.EncodeToString(hash[:])
+		hashStr := apikey.LookupHash(apiKey)
 
 		if m.authorization != nil {
 			ctx, err := m.cachedBearer(r.Context(), apiKey, hashStr)
