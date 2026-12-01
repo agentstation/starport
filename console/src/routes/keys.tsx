@@ -17,7 +17,7 @@ import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHea
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -940,17 +940,18 @@ function KeysPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <Header />
-        <TitleActions>
-          {canCreate && (
+      <PageHeader
+        title="API keys"
+        description="Gateway keys for your apps. A key authenticates a caller and carries its scopes and limits; it never holds a provider credential."
+        actions={
+          canCreate && (
             <PrimaryButton onClick={() => setModal({ kind: "create" })}>
               <Plus className="size-3.5" />
               New key
             </PrimaryButton>
-          )}
-        </TitleActions>
-      </div>
+          )
+        }
+      />
       {body}
       {modal?.kind === "create" && (
         <CreateKeyModal
@@ -991,14 +992,3 @@ function KeysPage() {
   );
 }
 
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">API keys</h1>
-      <p className="mt-1 text-sm text-text-3">
-        Gateway keys for your apps. A key authenticates a caller and carries
-        its scopes and limits; it never holds a provider credential.
-      </p>
-    </div>
-  );
-}

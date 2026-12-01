@@ -13,7 +13,7 @@ import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -786,21 +786,6 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
   );
 }
 
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">Presets</h1>
-      <p className="mt-1 text-sm text-text-3">
-        Reusable request configurations. Reference one from any request with{" "}
-        <code className="rounded-xs bg-bg-raised px-1 py-0.5 font-mono text-xs text-text-2">
-          @preset/name
-        </code>
-        .
-      </p>
-    </div>
-  );
-}
-
 // PresetsTableMeta carries the row actions into the cells through
 // table.options.meta, so the columns stay module-level and a control inside
 // a cell keeps its focus across a dialog.
@@ -1003,17 +988,26 @@ function PresetsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <Header />
-        <TitleActions>
-          {canCreate && (
+      <PageHeader
+        title="Presets"
+        description={
+          <>
+            Reusable request configurations. Reference one from any request with{" "}
+            <code className="rounded-xs bg-bg-raised px-1 py-0.5 font-mono text-xs text-text-2">
+              @preset/name
+            </code>
+            .
+          </>
+        }
+        actions={
+          canCreate && (
             <PrimaryButton onClick={() => setModal({ kind: "create" })}>
               <Plus className="size-3.5" />
               New preset
             </PrimaryButton>
-          )}
-        </TitleActions>
-      </div>
+          )
+        }
+      />
       {body}
       {(modal?.kind === "create" || editing) && (
         <EditorModal

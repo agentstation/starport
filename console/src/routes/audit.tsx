@@ -8,6 +8,7 @@ import { queries } from "@/lib/queries";
 import { RANGE_LABELS, rangeOf, sinceOf } from "@/lib/timeRange";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
+import { PageHeader } from "@/components/shell/PageHeader";
 import { DataTable, DataTableFooter, dataColumns } from "@/components/ui/DataTable";
 import { GhostButton, INPUT_CLASS } from "@/components/ui/Form";
 import { Pill } from "@/components/ui/Pill";
@@ -291,13 +292,10 @@ function AuditLog() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">Audit log</h1>
-        <p className="mt-1 text-sm text-text-3">
-          Every admin mutation on this gateway, newest first: who asked, what
-          it touched, which request carried it, and how it ended.
-        </p>
-      </div>
+      <PageHeader
+        title="Audit log"
+        description="Every admin mutation on this gateway, newest first: who asked, what it touched, which request carried it, and how it ended."
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <input

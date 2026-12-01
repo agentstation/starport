@@ -201,6 +201,15 @@ Identical on every page: title (20px/600) + one-line Text 3 description on
 the left; the page's single primary action on the right. Optional tab row
 beneath (active tab: Text 1 + 2px accent underline). No breadcrumbs.
 
+- One component, `PageHeader`, draws it on every page. It is the first row
+  of the page, so the catalog chip clearance applies to it.
+- The 20px title sits on a 28px line, which is the line the catalog chip
+  centers on.
+- A detail page leads the title with the entity mark. Inline facts (the ID,
+  a chip) follow the title on its baseline.
+- When the actions do not fit beside the title on a phone, they wrap below
+  it. The title never narrows to a sliver.
+
 ### Density
 
 Two documented modes, not per-page improvisation:

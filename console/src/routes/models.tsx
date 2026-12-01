@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ModelsTable } from "@/components/models/ModelsTable";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { FacetFilter } from "@/components/ui/FacetFilter";
 import { accessMessage, ApiError } from "@/lib/api";
 import { queries, settle } from "@/lib/queries";
@@ -189,7 +190,10 @@ function ModelsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Header />
+      <PageHeader
+        title="Models"
+        description="Every model this gateway can route, from the current Starmap snapshot."
+      />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-4" />
@@ -302,13 +306,3 @@ function ModelsPage() {
   );
 }
 
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">Models</h1>
-      <p className="mt-1 text-sm text-text-3">
-        Every model this gateway can route, from the current Starmap snapshot.
-      </p>
-    </div>
-  );
-}

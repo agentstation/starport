@@ -13,6 +13,7 @@ import {
   WebhooksSection,
 } from "@/components/settings/Deployment";
 import { Section } from "@/components/settings/Section";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { ExternalLink } from "@/components/ui/ExternalLink";
 import { GitHubMark } from "@/components/ui/icons";
 import { DestructiveButton, GhostButton, INPUT_CLASS, PrimaryButton } from "@/components/ui/Form";
@@ -362,13 +363,11 @@ function SourceSection() {
 
 function SettingsPage() {
   return (
-    <div>
-      <div className="mb-8">
-        <h1 className="text-xl font-semibold">Settings</h1>
-        <p className="mt-1 text-base text-text-3">
-          Connection, the gateway as configured, appearance, and local chat data.
-        </p>
-      </div>
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        title="Settings"
+        description="Connection, the gateway as configured, appearance, and local chat data."
+      />
       <div className="max-w-2xl">
         <ConnectionSection />
         <AuthenticationSection />

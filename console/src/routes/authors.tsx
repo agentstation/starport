@@ -9,6 +9,7 @@ import {
   modelCountsByAuthor,
   sortAuthors,
 } from "@/components/authors/AuthorCard";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { queries, settle } from "@/lib/queries";
 import { optionalString } from "@/lib/search";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
@@ -101,9 +102,18 @@ function AuthorsPage() {
     );
   }
 
+  const count = authors.data?.length ?? 0;
+
   return (
     <div className="flex flex-col gap-4">
-      <Header count={authors.data?.length ?? 0} />
+      <PageHeader
+        title="Authors"
+        description={
+          count > 0
+            ? `${count} model authors in the current catalog snapshot.`
+            : "Model authors in the current catalog snapshot."
+        }
+      />
       <label className="flex h-8 max-w-md items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
         <Search className="size-3.5 shrink-0 text-text-4" />
         <input
@@ -120,15 +130,3 @@ function AuthorsPage() {
   );
 }
 
-function Header({ count }: { count: number }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <h1 className="text-xl font-semibold">Authors</h1>
-      <p className="text-sm text-text-3">
-        {count > 0
-          ? `${count} model authors in the current catalog snapshot.`
-          : "Model authors in the current catalog snapshot."}
-      </p>
-    </div>
-  );
-}

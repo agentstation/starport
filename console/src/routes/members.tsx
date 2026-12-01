@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { IdentityRequired } from "@/components/members/IdentityRequired";
 import { MemberDetailPanel } from "@/components/members/MemberDetailPanel";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { RowAction } from "@/components/ui/Form";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
@@ -123,13 +124,10 @@ function MembersPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">Members</h1>
-        <p className="mt-1 text-sm text-text-3">
-          The users an identity provider resolved for this gateway. Open one to
-          grant an account directly, or grant through a team.
-        </p>
-      </div>
+      <PageHeader
+        title="Members"
+        description="The users an identity provider resolved for this gateway. Open one to grant an account directly, or grant through a team."
+      />
       {body}
       {open && (
         <MemberDetailPanel member={open} onClose={() => setSelected(null)} />

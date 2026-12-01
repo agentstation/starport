@@ -17,7 +17,7 @@ import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -439,9 +439,10 @@ function AccountsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <Header />
-        <TitleActions>
+      <PageHeader
+        title="Accounts"
+        description="The accounts this gateway governs. An account owns its keys, its spending ceiling, and the provider credentials it brings for itself."
+        actions={
           <div className="flex items-center gap-2">
             <GhostButton
               onClick={() => setSearch({ selected: undefined, panel: "templates" })}
@@ -454,8 +455,8 @@ function AccountsPage() {
               New account
             </PrimaryButton>
           </div>
-        </TitleActions>
-      </div>
+        }
+      />
       {body}
       {managingTemplates && (
         <AccountTemplatesPanel onClose={() => setManagingTemplates(false)} />
@@ -496,14 +497,3 @@ function AccountsPage() {
   );
 }
 
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">Accounts</h1>
-      <p className="mt-1 text-sm text-text-3">
-        The accounts this gateway governs. An account owns its keys, its
-        spending ceiling, and the provider credentials it brings for itself.
-      </p>
-    </div>
-  );
-}

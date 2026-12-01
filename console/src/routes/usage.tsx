@@ -17,6 +17,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   AXIS_TICK,
   CHART,
@@ -27,8 +28,8 @@ import {
   endpointOf,
   useChartMotion,
 } from "@/components/ui/Chart";
-import { GhostButton } from "@/components/ui/Form";
 import { Empty } from "@/components/ui/Empty";
+import { GhostButton } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableSkeleton } from "@/components/ui/skeleton";
@@ -473,12 +474,10 @@ const INPUT_CLASS =
 
 function Header() {
   return (
-    <div>
-      <h1 className="text-xl font-semibold text-text-1">Usage</h1>
-      <p className="mt-1 text-base text-text-3">
-        Every request through the gateway: models, providers, tokens, latency, gateway overhead, and cost.
-      </p>
-    </div>
+    <PageHeader
+      title="Usage"
+      description="Every request through the gateway: models, providers, tokens, latency, gateway overhead, and cost."
+    />
   );
 }
 

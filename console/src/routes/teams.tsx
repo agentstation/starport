@@ -9,7 +9,7 @@ import { TeamDetailPanel } from "@/components/teams/TeamDetailPanel";
 import { INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -156,16 +156,11 @@ function TeamsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold">Teams</h1>
-          <p className="mt-1 text-sm text-text-3">
-            Grant an account to a team once and everyone on its roster reaches
-            it, including whoever joins later.
-          </p>
-        </div>
-        <TitleActions>
-          {!identityOff && (
+      <PageHeader
+        title="Teams"
+        description="Grant an account to a team once and everyone on its roster reaches it, including whoever joins later."
+        actions={
+          !identityOff && (
             <div className="flex items-center gap-2">
               <input
                 value={draftName}
@@ -182,9 +177,9 @@ function TeamsPage() {
                 New team
               </PrimaryButton>
             </div>
-          )}
-        </TitleActions>
-      </div>
+          )
+        }
+      />
       {body}
       {open && <TeamDetailPanel team={open} onClose={() => setSelected(null)} />}
       {deleting && (
