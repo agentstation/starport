@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/agentstation/starport/internal/audit"
 )
 
 func TestMiddlewareChain(t *testing.T) {
@@ -57,6 +59,32 @@ func TestClientIPIgnoresUntrustedForwardingHeaders(t *testing.T) {
 	}
 	if recorder.Body.String() != "192.168.1.1" {
 		t.Fatalf("client IP = %q", recorder.Body.String())
+	}
+}
+
+// TestAuditSourceUsesTheTrustedClientIP pins the audit source to the
+// client-IP middleware: a forwarding header never names the source.
+func TestAuditSourceUsesTheTrustedClientIP(t *testing.T) {
+	server := newTestServer(t, &Config{MaxRequestSize: 1 << 20})
+	var source audit.Source
+	server.router.Get("/test-audit-source", func(w http.ResponseWriter, r *http.Request) {
+		source = audit.SourceFrom(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/test-audit-source", nil)
+	req.RemoteAddr = "192.168.1.1:12345"
+	req.Header.Set("X-Forwarded-For", "203.0.113.10")
+	req.Header.Set("X-Real-IP", "203.0.113.11")
+	req.Header.Set("User-Agent", "starport-test/1.0")
+	recorder := httptest.NewRecorder()
+	server.router.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("status = %d", recorder.Code)
+	}
+	if source != (audit.Source{IP: "192.168.1.1", UserAgent: "starport-test/1.0"}) {
+		t.Fatalf("audit source = %+v", source)
 	}
 }
 

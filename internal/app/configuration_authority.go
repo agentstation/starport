@@ -30,6 +30,12 @@ func openConfigurationStore(cfg *config.Config, db *sqlstore.DB) (*configrevisio
 	if err != nil {
 		return nil, fmt.Errorf("open audit repository: %w", err)
 	}
+	return configurationStoreOnTrail(cfg, db, trail)
+}
+
+// configurationStoreOnTrail binds the shared configuration to an open audit
+// trail, so the gateway's revisions reach the trail's webhook publisher.
+func configurationStoreOnTrail(cfg *config.Config, db *sqlstore.DB, trail *audit.Repository) (*configrevision.Store, error) {
 	var sealer configrevision.Sealer
 	if strings.TrimSpace(cfg.Security.MasterKey) != "" {
 		key := []byte(cfg.Security.MasterKey)
@@ -56,7 +62,7 @@ func (b *runtimeBuilder) openConfigurationAuthority() error {
 		log.Info().Str("management", cfg.ManagementMode()).Msg("deployment configuration authority selected")
 		return nil
 	}
-	store, err := openConfigurationStore(cfg, b.sqlDB)
+	store, err := configurationStoreOnTrail(cfg, b.sqlDB, b.audit)
 	if err != nil {
 		return fmt.Errorf("open shared configuration: %w", err)
 	}

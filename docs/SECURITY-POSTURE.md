@@ -172,11 +172,35 @@ suite holds the Postgres and MySQL peers. Evidence:
   A record never holds a credential value. Evidence:
   `TestMutationHandlersWriteTheAuditTrail` and
   `TestAuditActorNamesEachCaller` in `internal/server/controllers`.
+- Each record also holds the source address and the User-Agent of its
+  request. The address is the TCP peer, never `X-Forwarded-For`, so
+  behind a proxy it is the proxy's address. Evidence:
+  `TestAuditSourceUsesTheTrustedClientIP` in `internal/server`.
 - The trail rests in the relational `audit_log` table and prunes past
   `STARPORT_AUDIT_RETENTION`, default 400 days. Evidence:
   `TestRepositoryPrunesPastTheRetentionWindow` in `internal/audit`.
+- The trail is tamper-evident, not tamper-proof. Each record holds
+  `seq`, `prev_hash`, and a SHA-256 `hash` over a versioned encoding of
+  its fields. Appends from every replica lock one head row, so they form
+  one chain. A prune removes only the oldest run of records and writes an
+  anchor in the same transaction. Verification finds an edited, deleted,
+  reordered, or unchained record. Evidence: `TestVerifyDetectsAnEditedRecord`,
+  `TestVerifyDetectsADeletedRecord`, `TestVerifyDetectsAReorderedRecord`,
+  `TestPruneRecordsAnAnchorThatVerificationAccepts`, and
+  `TestConcurrentAppendsFormOneChain` in `internal/audit`.
+- A database owner can rewrite the whole chain so that it verifies. Only
+  a copy of the hashes outside the database exposes that. The
+  `audit.recorded` webhook sends each record with its hashes after it
+  commits. Delivery never blocks a write, so a full queue drops events,
+  which a receiver finds as gaps in `seq`. Evidence:
+  `TestAuditRecordsReachTheWebhookStream` in `internal/app`.
 - `GET /api/v1/admin/audit` serves the trail under the `admin` or
-  `admin:read` scope, and the console renders it at `/audit`.
+  `admin:read` scope, and the console renders it at `/audit` with the
+  chain status. `GET /api/v1/admin/audit/verify` and
+  `starport audit verify` report the first broken `seq` and the reason.
+  `GET /api/v1/admin/audit/export` streams the chained records as NDJSON
+  that verifies without the gateway. Evidence:
+  `TestAuditExportRoundTripReverifies` in `internal/server/controllers`.
 - Each role change writes one record. A change through the console or
   the admin route is `user_role.update`. A change that the
   identity-provider mapping made is `user_role.map`. Evidence:
@@ -269,6 +293,11 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
   scrape network is not trusted.
 - Set `STARPORT_AUDIT_RETENTION` to the window your compliance regime
   requires, and export usage if you need longer evidence.
+- Configure a webhook receiver outside the database host and store the
+  `audit.recorded` hashes there. Run `starport audit verify` on a
+  schedule, and compare its result with those hashes.
+- Upgrade every replica together, so that no older replica writes a
+  record without a chain position.
 - Keep GitHub Actions supply-chain pins intact. The
   `verify-action-pins.sh` gate refuses an unpinned action.
 
