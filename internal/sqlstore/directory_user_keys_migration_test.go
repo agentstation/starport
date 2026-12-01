@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestDirectoryUserKeysMigrationKeepsExistingRows applies 0014 to a store
+// TestDirectoryUserKeysMigrationKeepsExistingRows applies 0015 to a store
 // that already holds users, two of them with one directory user name in
 // their records. The migration writes no key, so the duplicate rows survive
 // it, and the unique index then binds every key a later write stores.
@@ -21,7 +21,7 @@ func TestDirectoryUserKeysMigrationKeepsExistingRows(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
 			previous := fstest.MapFS{}
 			err = fs.WalkDir(migrations, "migrations", func(path string, entry fs.DirEntry, err error) error {
-				if err != nil || entry.IsDir() || strings.HasSuffix(path, "0014_directory_user_keys.sql") {
+				if err != nil || entry.IsDir() || strings.HasSuffix(path, "0015_directory_user_keys.sql") {
 					return err
 				}
 				data, err := fs.ReadFile(migrations, path)
