@@ -164,6 +164,27 @@ test-integration: ## Run Valkey and PostgreSQL integration tests with Docker Com
 			./internal/credentials ./internal/apikey ./internal/presets ./internal/ratelimit \
 			-run RepositoryContract
 
+# The failover qualification starts its own Valkey primary and replica for each
+# scenario. Compose supplies PostgreSQL and pulls the pinned Valkey image.
+FAILOVER_POSTGRES_PORT ?= 25432
+FAILOVER_TEST_FLAGS ?= -v
+FAILOVER_SCENARIOS = rate-limit spend-budget replica-loss
+
+.PHONY: test-failover-qualification
+test-failover-qualification: ## Measure budget and rate-limit bounds across Valkey promotion and gateway loss
+	@set -eu; \
+		export COMPOSE_PROJECT_NAME=starport-failover-qualification-$$$$; \
+		export STARPORT_POSTGRES_PORT=$(FAILOVER_POSTGRES_PORT); \
+		export TEST_FAILOVER_POSTGRES_URL=postgres://postgres@127.0.0.1:$(FAILOVER_POSTGRES_PORT)/starport_test?sslmode=disable; \
+		trap '$(INTEGRATION_COMPOSE) down --volumes --remove-orphans >&2' EXIT INT TERM; \
+		$(INTEGRATION_COMPOSE) pull valkey >&2; \
+		$(INTEGRATION_COMPOSE) up -d --wait postgres >&2; \
+		$(GO) test $(FAILOVER_TEST_FLAGS) -race -count=1 -timeout 2m ./internal/app -run '^TestFailoverEndpointRetargetClosesConnections$$'; \
+		for scenario in $(FAILOVER_SCENARIOS); do \
+			$(GO) test $(FAILOVER_TEST_FLAGS) -race -count=1 -timeout 8m ./internal/app \
+				-run "^TestFleetFailoverQualification$$/$${scenario}$$"; \
+		done
+
 .PHONY: check
 check: format-check lint test verify ## Run all read-only checks
 
