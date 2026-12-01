@@ -64,6 +64,11 @@ write_import "internal/providers/connectors" "connectors"
 printf '%s\n' 'package connectors' 'type LeasingRegistry interface{}' >"$FIXTURE/internal/providers/connectors/package.go"
 write_proxy
 
+write_import "internal/config" "config"
+# The catalog owner and its subpackages may import Starmap acquisition options.
+write_import "internal/catalog" "catalog" "github.com/agentstation/starmap/pkg/sources"
+write_import "internal/catalog/sourcecache" "sourcecache" "github.com/agentstation/starmap/pkg/sync"
+
 # Each fixture must use its own module instead of the caller's workspace.
 clean_report="$FIXTURE/clean.txt"
 GOWORK=off STARPORT_DEPENDENCY_DIRECTION_ROOT="$FIXTURE" bash "$VERIFIER" >"$clean_report"
@@ -125,6 +130,28 @@ write_import "internal/app" "app"
 run_mutation SP-D06 'pkg/sync' \
 	write_import "internal/app" "app" "github.com/agentstation/starmap/pkg/sync"
 write_import "internal/app" "app"
+
+# The rule covers every package outside internal/catalog, not only app.
+run_mutation SP-D05 'internal/config imports forbidden package github.com/agentstation/starmap/pkg/sources' \
+	write_import "internal/config" "config" "github.com/agentstation/starmap/pkg/sources"
+write_import "internal/config" "config"
+
+run_mutation SP-D06 'internal/config imports forbidden package github.com/agentstation/starmap/pkg/sync' \
+	write_import "internal/config" "config" "github.com/agentstation/starmap/pkg/sync"
+write_import "internal/config" "config"
+
+write_test_import() {
+	printf 'package config_test\nimport _ "%s"\n' "$1" >"$FIXTURE/internal/config/external_test.go"
+}
+
+run_mutation SP-D05 'internal/config imports forbidden package' \
+	write_test_import "github.com/agentstation/starmap/pkg/sources"
+rm -f "$FIXTURE/internal/config/external_test.go"
+
+# A package that only shares the catalog name prefix is outside the owner.
+run_mutation SP-D05 'internal/catalogue imports forbidden package' \
+	write_import "internal/catalogue" "catalogue" "github.com/agentstation/starmap/pkg/sources"
+rm -rf "$FIXTURE/internal/catalogue"
 
 if grep -Eq 'make[[:space:]]+verify|scripts/verify-v1-architecture\.sh' "$VERIFIER"; then
 	printf 'dependency verifier invokes a full repository gate\n' >&2

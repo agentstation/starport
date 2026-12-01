@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentstation/starmap/pkg/productpaths"
 	"github.com/agentstation/starmap/pkg/productpaths/policy"
-	"github.com/agentstation/starmap/pkg/sources"
 	"github.com/stretchr/testify/require"
 )
 
@@ -152,7 +151,7 @@ func TestFileManifestSourceCachesFollowCanonicalSelection(t *testing.T) {
 	}{
 		{"default", nil, fileAvailable, fileDisabled},
 		{"disabled", new(""), fileDisabled, fileDisabled},
-		{"git", new(string(sources.ModelsDevGitID)), fileDisabled, fileAvailable},
+		{"git", new("models_dev_git"), fileDisabled, fileAvailable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			paths := PathsForConfigDir(t.TempDir())
