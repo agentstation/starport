@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 import { hasCredential, isCredentialRejected, onCredentialChange } from "./api";
+import { queries } from "./queries";
 
 // useGatewayAccessRejected reports that the gateway refused whatever this
 // browser presented. It stays false until a request actually fails, so a page
@@ -20,4 +22,15 @@ export function useGatewayAccess(): boolean {
     onCredentialChange,
     () => hasCredential() && !isCredentialRejected(),
   );
+}
+
+// useAdminReadOnly reports that the gateway named this credential a reader of
+// the admin plane and not a writer: the auditor role. A page leaves out the
+// controls that would change something. Until the answer arrives, or when
+// the read fails, the controls stay, because the gateway refuses a write the
+// credential does not hold whatever the console draws.
+export function useAdminReadOnly(): boolean {
+  const access = useGatewayAccess();
+  const { data } = useQuery({ ...queries.adminAccess(), enabled: access });
+  return data?.admin_access === "read";
 }

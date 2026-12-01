@@ -87,6 +87,8 @@ export const queries = {
     queryOptions({ queryKey: ["webhooks"], queryFn: ({ signal }) => api.webhookSummary({ signal }) }),
   authMode: () =>
     queryOptions({ queryKey: ["auth-mode"], queryFn: ({ signal }) => api.readAuthMode({ signal }) }),
+  adminAccess: () =>
+    queryOptions({ queryKey: ["admin-access"], queryFn: ({ signal }) => api.getAdminAccess({ signal }) }),
   configSchema: () =>
     queryOptions({
       queryKey: ["config-schema"],

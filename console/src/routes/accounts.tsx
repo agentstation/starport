@@ -36,7 +36,7 @@ import {
   formatNanoUSD,
   formatWindow,
 } from "@/lib/format";
-import { useGatewayAccess } from "@/lib/useGatewayAccess";
+import { useAdminReadOnly, useGatewayAccess } from "@/lib/useGatewayAccess";
 import { announce } from "@/lib/mutations";
 
 // An account is the unit an operator governs. Keys belong to one, limits meter
@@ -135,6 +135,7 @@ function AccountDetail({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const readOnly = useAdminReadOnly();
   const [strategyError, setStrategyError] = useState<string | null>(null);
 
   const strategy = useMutation({
@@ -178,7 +179,7 @@ function AccountDetail({
                 onChange={(event) =>
                   strategy.mutate(event.target.value as CredentialStrategy)
                 }
-                disabled={strategy.isPending}
+                disabled={strategy.isPending || readOnly}
                 aria-label="Credential strategy"
               >
                 {STRATEGIES.map((option) => (
@@ -260,6 +261,9 @@ type AccountsTableMeta = {
   select: (accountId: string) => void;
   remove: (account: Account) => void;
   keyCount: (accountId: string) => number;
+  // readOnly leaves out the delete control: an auditor reads every account
+  // and changes none.
+  readOnly: boolean;
 };
 
 declare module "@tanstack/react-table" {
@@ -352,7 +356,7 @@ const ACCOUNT_COLUMNS = accountColumns.columns([
       return (
         <div className="flex items-center justify-end gap-1">
           <RowAction onClick={() => accountsMeta(table).select(account.id)}>open</RowAction>
-          {account.id !== DEFAULT_ACCOUNT_ID && (
+          {account.id !== DEFAULT_ACCOUNT_ID && !accountsMeta(table).readOnly && (
             <button
               type="button"
               onClick={() => accountsMeta(table).remove(account)}
@@ -370,6 +374,9 @@ const ACCOUNT_COLUMNS = accountColumns.columns([
 
 function AccountsPage() {
   const access = useGatewayAccess();
+  // An auditor reads every account and changes none, so the create and
+  // delete controls stay out of the page.
+  const readOnly = useAdminReadOnly();
   const queryClient = useQueryClient();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -429,6 +436,7 @@ function AccountsPage() {
             select: setSelected,
             remove: setDeleting,
             keyCount: (accountId) => keysFor(accountId).length,
+            readOnly,
           },
         }}
       />
@@ -450,10 +458,12 @@ function AccountsPage() {
               <LayoutTemplate className="size-4" />
               Templates
             </GhostButton>
-            <PrimaryButton onClick={() => setCreating(true)}>
-              <Plus className="size-4" />
-              New account
-            </PrimaryButton>
+            {!readOnly && (
+              <PrimaryButton onClick={() => setCreating(true)}>
+                <Plus className="size-4" />
+                New account
+              </PrimaryButton>
+            )}
           </div>
         }
       />
@@ -482,7 +492,7 @@ function AccountsPage() {
           }}
         />
       )}
-      {creating && (
+      {creating && !readOnly && (
         <CreateAccountModal
           onClose={() => setCreating(false)}
           onCreated={async (account) => {

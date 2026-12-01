@@ -10,6 +10,7 @@ import {
 import { AUTH_PATH } from "@/components/auth/destination";
 import { Shell } from "@/components/shell/Shell";
 import { hasCredential } from "@/lib/api";
+import { queries, settle } from "@/lib/queries";
 import { useGatewayAccessRejected } from "@/lib/useGatewayAccess";
 
 // Route loaders and page components share this query client.
@@ -25,6 +26,12 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     // location.href is the path with its search and hash, so a reader who
     // followed a deep link comes back to it rather than to the overview.
     throw redirect({ to: AUTH_PATH, search: { next: location.href } });
+  },
+  // The admin-plane answer decides which controls a page draws, so it
+  // arrives before the page does and an auditor never sees a control flash.
+  loader: ({ context, location }) => {
+    if (location.pathname === AUTH_PATH) return;
+    return settle(context.queryClient.ensureQueryData(queries.adminAccess()));
   },
   component: RootLayout,
 });

@@ -22,7 +22,7 @@ import {
 import { queries, settle } from "@/lib/queries";
 import { oneOf, optionalString } from "@/lib/search";
 import { providerLabel } from "@/lib/format";
-import { useGatewayAccess } from "@/lib/useGatewayAccess";
+import { useAdminReadOnly, useGatewayAccess } from "@/lib/useGatewayAccess";
 import { announce, errorText, report } from "@/lib/mutations";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +112,8 @@ function CatalogOnly({
 
 function ProvidersPage() {
   const keyUsable = useGatewayAccess();
+  // An auditor reads the provider state and starts no reconciliation.
+  const readOnly = useAdminReadOnly();
   const queryClient = useQueryClient();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -218,15 +220,17 @@ function ProvidersPage() {
         title="Providers"
         description="Upstream services this gateway can route to, and whether it can reach them."
         actions={
-          <IconButton
-            label="Refresh provider status"
-            onClick={() => refresh.mutate()}
-            disabled={refresh.isPending}
-            variant="outline"
-            size="md"
-          >
-            <RefreshCw className={cn("size-3.5", refresh.isPending && "animate-spin")} />
-          </IconButton>
+          !readOnly && (
+            <IconButton
+              label="Refresh provider status"
+              onClick={() => refresh.mutate()}
+              disabled={refresh.isPending}
+              variant="outline"
+              size="md"
+            >
+              <RefreshCw className={cn("size-3.5", refresh.isPending && "animate-spin")} />
+            </IconButton>
+          )
         }
       />
       <div className="flex flex-wrap items-center gap-2">

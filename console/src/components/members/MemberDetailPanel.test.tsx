@@ -10,6 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import type { Member } from "@/lib/api";
+
 import { MemberDetailPanel } from "./MemberDetailPanel";
 
 // The panel is the operator's view of one member: the direct grants it can
@@ -19,6 +21,8 @@ import { MemberDetailPanel } from "./MemberDetailPanel";
 const gateway = vi.hoisted(() => ({
   granted: [] as unknown[],
   removed: [] as unknown[],
+  roles: [] as unknown[],
+  access: "write" as "none" | "read" | "write",
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -40,26 +44,33 @@ vi.mock("@/lib/api", async (importOriginal) => {
       gateway.removed.push(grant);
       return {};
     },
+    setMemberRole: async (userId: string, role: string) => {
+      gateway.roles.push({ userId, role });
+      return {};
+    },
+    getAdminAccess: async () => ({ admin_access: gateway.access }),
   };
 });
 
 beforeEach(() => {
   gateway.granted = [];
   gateway.removed = [];
+  gateway.roles = [];
+  gateway.access = "write";
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  document.cookie = "starport_session_present=; max-age=0; path=/";
+});
 
-function mount() {
+function mount(member: Member = { id: "u-1", subject: "google:1", email: "ada@example.com" }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemberDetailPanel
-        member={{ id: "u-1", subject: "google:1", email: "ada@example.com" }}
-        onClose={() => {}}
-      />
+      <MemberDetailPanel member={member} onClose={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -116,4 +127,59 @@ test("removes a direct grant only after the operator confirms", async () => {
       { account_id: "acct-direct", user_id: "u-1" },
     ]),
   );
+});
+
+// A role change sends the one chosen role for this member, and only after
+// the admin saves it.
+test("sets the member role an admin chooses", async () => {
+  mount();
+
+  const role = screen.getByRole("combobox", { name: "Member role" });
+  expect((role as HTMLSelectElement).value).toBe("member");
+  const save = screen.getByRole("button", { name: "Save role" });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.change(role, { target: { value: "auditor" } });
+  fireEvent.click(save);
+
+  await waitFor(() => expect(gateway.roles).toHaveLength(1));
+  expect(gateway.roles).toEqual([{ userId: "u-1", role: "auditor" }]);
+});
+
+// The operator's identity-provider mapping owns a mapped role. The console
+// names that owner and offers no change the next authentication would undo.
+test("names the mapping and offers no change for a mapped role", () => {
+  mount({
+    id: "u-1",
+    subject: "google:1",
+    role: "admin",
+    role_source: "mapping",
+  });
+
+  const role = screen.getByRole("combobox", { name: "Member role" });
+  expect((role as HTMLSelectElement).value).toBe("admin");
+  expect((role as HTMLSelectElement).disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "Save role" })).toBeNull();
+  expect(screen.getByTestId("member-role").textContent).toContain(
+    "STARPORT_IDENTITY_ROLES_*",
+  );
+});
+
+// An auditor reads the role and the grants and holds no control that would
+// change either.
+test("shows an auditor the role and no mutation control", async () => {
+  gateway.access = "read";
+  document.cookie = "starport_session_present=1; path=/";
+  mount({ id: "u-1", subject: "google:1", role: "auditor", role_source: "console" });
+
+  await waitFor(() =>
+    expect(screen.queryByRole("combobox", { name: "Member role" })).toBeNull(),
+  );
+  expect(screen.getByTestId("member-role").textContent).toContain("auditor");
+  expect(screen.queryByRole("button", { name: "Save role" })).toBeNull();
+  await screen.findAllByTestId("member-grant-row");
+  expect(screen.queryByRole("combobox", { name: "Account to grant" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Remove the acct-direct grant" }),
+  ).toBeNull();
 });
