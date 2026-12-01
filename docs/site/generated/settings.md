@@ -250,6 +250,13 @@ The `env` tags of the Starport configuration define these settings. The `starpor
 | `STARPORT_IDENTITY_WORKOS_CLIENT_ID` | `string` | None | No |
 | `STARPORT_IDENTITY_WORKOS_ORGANIZATION` | `string` | None | No |
 | `STARPORT_IDENTITY_WORKOS_CONNECTION` | `string` | None | No |
+| `STARPORT_IDENTITY_OIDC_ISSUER_URL` | `string` | None | Yes |
+| `STARPORT_IDENTITY_OIDC_CLIENT_ID` | `string` | None | No |
+| `STARPORT_IDENTITY_OIDC_CLIENT_SECRET` | `string` | None | Yes |
+| `STARPORT_IDENTITY_OIDC_CLIENT_SECRET_REFERENCE` | `string` | None | No |
+| `STARPORT_IDENTITY_OIDC_EXTRA_SCOPES` | `[]string` | None | No |
+| `STARPORT_IDENTITY_OIDC_GROUPS_CLAIM` | `string` | `groups` | No |
+| `STARPORT_IDENTITY_OIDC_DISPLAY_NAME` | `string` | None | No |
 | `STARPORT_IDENTITY_ROLES_ADMIN_GROUPS` | `[]string` | None | No |
 | `STARPORT_IDENTITY_ROLES_ADMIN_EMAILS` | `[]string` | None | No |
 | `STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS` | `[]string` | None | No |

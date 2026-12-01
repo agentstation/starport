@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/agentstation/starport/internal/audit"
 	"github.com/agentstation/starport/internal/events"
 	"github.com/agentstation/starport/internal/jobs"
 )
@@ -34,5 +35,14 @@ func (n jobEventNotifier) JobEnded(_ context.Context, entry jobs.AccountingEntry
 		"operation":  string(entry.Operation),
 		"state":      string(entry.State),
 		"chargeable": strconv.FormatBool(entry.Chargeable),
+	})
+}
+
+// publishAuditRecords emits each committed audit record as one
+// audit.recorded event. Emit only queues, so the audit write never waits on
+// a receiver.
+func publishAuditRecords(trail *audit.Repository, emitter eventEmitter) {
+	trail.OnRecorded(func(record audit.Record) {
+		emitter.Emit(events.TypeAuditRecorded, record.EventData())
 	})
 }

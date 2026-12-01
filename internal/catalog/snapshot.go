@@ -333,6 +333,20 @@ func (s *RoutableSnapshot) Definition(
 	return s.catalog.Definition(id)
 }
 
+// RouteTokenizer returns the provider model ID and the catalog tokenizer family for one route.
+// The tokenizer is empty when the definition has no architecture fact.
+func (s *RoutableSnapshot) RouteTokenizer(modelID string) (providerModelID, tokenizer string, ok bool) {
+	route, ok := s.ResolveRoute(modelID)
+	if !ok {
+		return "", "", false
+	}
+	definition, err := s.Definition(route.DefinitionID)
+	if err == nil && definition.Weights.Architecture != nil {
+		tokenizer = definition.Weights.Architecture.Tokenizer.String()
+	}
+	return string(route.ProviderModelID), tokenizer, true
+}
+
 // Offering returns one caller-owned offering from this exact generation.
 func (s *RoutableSnapshot) Offering(route Route) (catalogs.ProviderOffering, error) {
 	if s == nil || s.catalog == nil {

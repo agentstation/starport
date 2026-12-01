@@ -397,3 +397,25 @@ func renameAudit(db *sqlstore.DB, from, to string) string {
 	}
 	return "ALTER TABLE " + from + " RENAME TO " + to
 }
+
+// TestCommitPublishesTheChainedAuditRecord pins the webhook seam: a revision
+// publishes its audit record after the commit, with the chain fields set.
+func TestCommitPublishesTheChainedAuditRecord(t *testing.T) {
+	for name, selected := range backendConfigs(t) {
+		t.Run(name, func(t *testing.T) {
+			db := openDatabase(t, selected)
+			store, trail := openStore(t, db, nil)
+			var published []audit.Record
+			trail.OnRecorded(func(record audit.Record) { published = append(published, record) })
+			_, err := store.Initialize(t.Context(), map[string]string{catalogconfig.AcquisitionInterval: "5m"}, "operator:test", "initialize")
+			require.NoError(t, err)
+			require.Len(t, published, 1)
+			require.Equal(t, "operator:test", published[0].Actor)
+			require.Equal(t, int64(1), published[0].Seq)
+			require.Len(t, published[0].Hash, 64)
+			result, err := trail.Verify(t.Context())
+			require.NoError(t, err)
+			require.True(t, result.OK, result.Reason)
+		})
+	}
+}

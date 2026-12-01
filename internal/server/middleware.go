@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentstation/starport/internal/account"
 	"github.com/agentstation/starport/internal/apikey"
+	"github.com/agentstation/starport/internal/audit"
 	"github.com/agentstation/starport/internal/authmode"
 	"github.com/agentstation/starport/internal/authorization"
 	"github.com/agentstation/starport/internal/identity"
@@ -39,6 +40,16 @@ var (
 	Recoverer = middleware.Recoverer
 	Compress  = middleware.Compress
 )
+
+// AuditSource attaches the client address that ClientIP trusted and the
+// User-Agent header to the context, so an audit record names its source.
+// It runs after ClientIP and never reads a forwarding header.
+func AuditSource(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		source := audit.Source{IP: middleware.GetClientIP(r.Context()), UserAgent: r.UserAgent()}
+		next.ServeHTTP(w, r.WithContext(audit.WithSource(r.Context(), source)))
+	})
+}
 
 // RequestLogger references the LoggingMiddleware from logger.go
 // var RequestLogger = LoggingMiddleware (defined in logger.go)

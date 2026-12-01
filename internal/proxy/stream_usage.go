@@ -165,14 +165,8 @@ func (s *usageNormalizingStream) tokenizerHint() tokenize.Hint {
 	if snapshot == nil {
 		return hint
 	}
-	route, ok := snapshot.ResolveRoute(s.modelUsed)
-	if !ok {
-		return hint
-	}
-	hint.Model = string(route.ProviderModelID)
-	definition, err := snapshot.Definition(route.DefinitionID)
-	if err == nil && definition.Weights.Architecture != nil {
-		hint.Tokenizer = definition.Weights.Architecture.Tokenizer.String()
+	if model, tokenizer, ok := snapshot.RouteTokenizer(s.modelUsed); ok {
+		hint.Model, hint.Tokenizer = model, tokenizer
 	}
 	return hint
 }

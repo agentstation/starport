@@ -86,6 +86,7 @@ func Types() []string {
 		TypeProviderHealthChanged,
 		TypeKeyCreated,
 		TypeKeyDeleted,
+		TypeAuditRecorded,
 	}
 }
 

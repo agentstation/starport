@@ -17,11 +17,6 @@ type GoogleAIStudioConnector struct {
 	googleBaseConnector
 }
 
-// NewGoogleAIStudioConnector creates a new Google AI Studio connector
-func NewGoogleAIStudioConnector(config ProviderConfig) (*GoogleAIStudioConnector, error) {
-	return newGoogleAIStudioConnector(string(catalogs.ProviderIDGoogleAIStudio), config)
-}
-
 func newGoogleAIStudioConnector(provider string, config ProviderConfig) (*GoogleAIStudioConnector, error) {
 	if err := config.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)

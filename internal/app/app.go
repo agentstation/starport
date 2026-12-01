@@ -323,6 +323,9 @@ func (b *runtimeBuilder) openEvents() error {
 	}
 	b.application.events = dispatcher
 	b.application.own("webhook dispatcher", dispatcher.Close)
+	if b.audit != nil {
+		publishAuditRecords(b.audit, dispatcher)
+	}
 	return nil
 }
 
@@ -348,6 +351,16 @@ func (b *runtimeBuilder) openSQLStore() error {
 	if err := db.CheckImportBarrier(migrateCtx); err != nil {
 		return fmt.Errorf("relational recovery required: %w", err)
 	}
+	// The audit trail opens here, so the shared configuration store writes
+	// to the same trail. Prepare chains records written before the chain.
+	trail, err := audit.Open(db, b.config.Audit.RetentionWindow())
+	if err != nil {
+		return fmt.Errorf("open audit repository: %w", err)
+	}
+	if err := trail.Prepare(migrateCtx); err != nil {
+		return fmt.Errorf("prepare audit chain: %w", err)
+	}
+	b.audit = trail
 	log.Info().Str("dialect", db.Dialect()).Msg("relational storage ready")
 	return nil
 }
@@ -484,10 +497,6 @@ func (b *runtimeBuilder) openConcepts() error {
 	b.templates, err = account.OpenTemplates(b.sqlDB)
 	if err != nil {
 		return fmt.Errorf("open account template repository: %w", err)
-	}
-	b.audit, err = audit.Open(b.sqlDB, b.config.Audit.RetentionWindow())
-	if err != nil {
-		return fmt.Errorf("open audit repository: %w", err)
 	}
 	if err := b.openFileService(); err != nil {
 		return err
@@ -942,7 +951,10 @@ func (b *runtimeBuilder) openIdentity() error {
 	if err != nil {
 		return fmt.Errorf("open identity repositories: %w", err)
 	}
-	acquisition := b.config.Identity.RuntimeAcquisition()
+	acquisition, err := b.config.IdentityAcquisition()
+	if err != nil {
+		return fmt.Errorf("open identity acquisition: %w", err)
+	}
 	if acquisition.CallbackBaseURL == "" {
 		// The bind address is the one URL this gateway certainly serves. An
 		// operator fronting it with a proxy sets the base explicitly.
@@ -970,6 +982,14 @@ func (b *runtimeBuilder) openIdentity() error {
 	log.Info().
 		Strs("providers", authenticator.Providers()).
 		Msg("Identity acquisition ready")
+	// Discovery runs in the background and bounds itself. A provider that
+	// fails refuses requests and retries later; startup continues.
+	go func() {
+		for provider, failure := range authenticator.Prepare(context.Background()) {
+			log.Warn().Err(failure).Str("provider", provider).
+				Msg("Identity provider is unavailable; it retries on the next request")
+		}
+	}()
 	return nil
 }
 

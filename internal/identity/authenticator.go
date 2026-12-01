@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -17,7 +18,7 @@ import (
 )
 
 // This file is the one identity seam. Every acquisition path — gothic OAuth,
-// WorkOS SSO — performs its own dance and hands back who the provider vouched
+// WorkOS SSO, generic OpenID Connect — performs its own dance and hands back who the provider vouched
 // for; everything after that point is shared and lives here: the subject, the
 // user model resolution, the one-time claim, and the redemption the identity
 // grant calls. A new way of proving who someone is becomes a new path behind
@@ -50,6 +51,9 @@ type AcquisitionConfig struct {
 	CallbackBaseURL string
 	OAuthProviders  []OAuthProvider
 	WorkOS          WorkOSConfig
+	// OIDC is a generic OpenID Connect issuer. It is on when it names
+	// anything at all.
+	OIDC OIDCConfig
 	// Roles maps identity-provider groups and verified emails to roles. An
 	// empty mapping makes every user a member unless an admin changes the
 	// role from the console.
@@ -107,6 +111,7 @@ type Authenticator struct {
 	groups groupReader
 	paths  map[string]acquisitionPath
 	names  []string
+	labels map[string]string
 	roles  RoleMapping
 	claims claimBroker
 	// now is injected for tests. A nil value means time.Now.
@@ -115,8 +120,9 @@ type Authenticator struct {
 
 // NewAuthenticator opens the identity seam over the operator's configured
 // acquisition paths: gothic for the OAuth providers, WorkOS for enterprise
-// SSO, either or both. Directory teams feed the role mapping, so it reads
-// all three people repositories.
+// SSO, and a generic OpenID Connect issuer, in any combination. It reaches
+// no network; Prepare does that. Directory teams feed the role mapping, so it
+// reads all three people repositories.
 func NewAuthenticator(cfg AcquisitionConfig, repositories Repositories) (*Authenticator, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -139,6 +145,17 @@ func NewAuthenticator(cfg AcquisitionConfig, repositories Repositories) (*Authen
 		}
 		paths[workosProviderName] = sso
 	}
+	labels := map[string]string{}
+	if cfg.OIDC.configured() {
+		issuer, err := newOIDCPath(base, cfg.OIDC)
+		if err != nil {
+			return nil, err
+		}
+		paths[oidcProviderName] = issuer
+		if label := strings.TrimSpace(cfg.OIDC.DisplayName); label != "" {
+			labels[oidcProviderName] = label
+		}
+	}
 	if repositories.Teams == nil || repositories.Memberships == nil {
 		return nil, ErrRepositoryRequired
 	}
@@ -148,6 +165,7 @@ func NewAuthenticator(cfg AcquisitionConfig, repositories Repositories) (*Authen
 	}
 	authenticator.roles = cfg.Roles
 	authenticator.groups = groupReader{teams: repositories.Teams, memberships: repositories.Memberships}
+	authenticator.labels = labels
 	return authenticator, nil
 }
 
@@ -176,6 +194,37 @@ func (a *Authenticator) Providers() []string {
 	names := make([]string, len(a.names))
 	copy(names, a.names)
 	return names
+}
+
+// Labels reports the display names an operator set, by provider name. A
+// provider without one is absent, and the console uses its own label.
+func (a *Authenticator) Labels() map[string]string {
+	labels := make(map[string]string, len(a.labels))
+	maps.Copy(labels, a.labels)
+	return labels
+}
+
+// preparer is an acquisition path that contacts its provider before the
+// first request. A path without network setup does not implement it.
+type preparer interface {
+	prepare(ctx context.Context) error
+}
+
+// Prepare contacts each provider that needs setup and returns the failures
+// by provider name. A failed provider stays configured and refuses requests
+// until a later attempt succeeds, so startup calls this in the background.
+func (a *Authenticator) Prepare(ctx context.Context) map[string]error {
+	failures := map[string]error{}
+	for _, name := range a.names {
+		path, ok := a.paths[name].(preparer)
+		if !ok {
+			continue
+		}
+		if err := path.prepare(ctx); err != nil {
+			failures[name] = err
+		}
+	}
+	return failures
 }
 
 // path resolves a provider name to the acquisition path the operator turned

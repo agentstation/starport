@@ -532,6 +532,49 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  failover-qualification:
+    name: Failover Qualification
+    # Each scenario starts a private Valkey primary and replica and three
+    # race-instrumented gateway processes. Build does not need this job until
+    # its duration and stability have a record.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Measure budget and rate-limit bounds across failover
+        run: make --silent test-failover-qualification FAILOVER_TEST_FLAGS=-json > failover-qualification.jsonl
+      - name: Summarize measured bounds
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          print("## Failover qualification bounds\n")
+          with open("failover-qualification.jsonl", encoding="utf-8") as results:
+              for line in results:
+                  try:
+                      event = json.loads(line)
+                  except ValueError:
+                      continue
+                  output = event.get("Output") or ""
+                  if "FAILOVER-BOUND" in output:
+                      print("- `" + output.strip() + "`")
+          EOF
+      - name: Retain failover evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failover-qualification
+          path: failover-qualification.jsonl
+          retention-days: 7
+          if-no-files-found: error
+
   durable-work-recovery:
     name: Durable Work Recovery
     if: github.event_name != 'pull_request'

@@ -34,7 +34,7 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 	if owned {
 		ctx = connectors.ContextWithRuntimeLease(ctx, runtime)
 	}
-	plan, err := r.planRoute(ctx, req, runtime)
+	plan, plannedSnapshot, err := r.planRoute(ctx, req, runtime)
 	if err != nil {
 		if owned {
 			runtime.Release()
@@ -152,12 +152,11 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 	}
 	// Snapshot generations are immutable, so the evidence pointer stays valid
 	// after the lease releases (same contract as RouteWithFallback).
-	snapshot := runtime.Snapshot()
 	managed := stream
 	if owned {
 		managed = &runtimeManagedStream{ManagedStream: stream, runtime: runtime}
 	}
-	return &evidenceManagedStream{ManagedStream: managed, snapshot: snapshot}, nil
+	return &evidenceManagedStream{ManagedStream: managed, snapshot: plannedSnapshot}, nil
 }
 
 // StreamEvidence exposes route evidence from a managed stream for usage

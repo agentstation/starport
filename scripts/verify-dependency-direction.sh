@@ -45,6 +45,30 @@ check_import_absent() {
 	fi
 }
 
+check_import_confined_to_catalog() {
+	local forbidden="$1"
+	local catalog="$MODULE/internal/catalog"
+	local edge='{{$.ImportPath}} {{.}}{{"\n"}}'
+	local template="{{range .Imports}}$edge{{end}}{{range .TestImports}}$edge{{end}}{{range .XTestImports}}$edge{{end}}"
+	local edges
+	local offenders
+	local offender
+
+	edges="$(cd "$ROOT" && go list -e -f "$template" ./...)" || return 1
+	if [[ -z "$edges" ]]; then
+		printf 'go list reported no imports\n'
+		return 1
+	fi
+	offenders="$(awk -v forbidden="$forbidden" -v catalog="$catalog" \
+		'$2 == forbidden && $1 != catalog && index($1, catalog "/") != 1 { print $1 }' <<<"$edges" | sort -u)"
+	if [[ -n "$offenders" ]]; then
+		while IFS= read -r offender; do
+			printf '%s imports forbidden package %s outside internal/catalog\n' "$offender" "$forbidden"
+		done <<<"$offenders"
+		return 1
+	fi
+}
+
 check_proxy_field() {
 	local field="$1"
 	local field_type="$2"
@@ -66,10 +90,10 @@ run_condition SP-D03 "proxy exposes the cache behavior contract" \
 	check_proxy_field "CacheManager" "CacheManager"
 run_condition SP-D04 "proxy exposes the provider leasing contract" \
 	check_proxy_field "Registry" "connectors\\.LeasingRegistry" "connectors.LeasingRegistry"
-run_condition SP-D05 "app does not import Starmap source selection" \
-	check_import_absent "internal/app" "github.com/agentstation/starmap/pkg/sources"
-run_condition SP-D06 "app does not import Starmap sync options" \
-	check_import_absent "internal/app" "github.com/agentstation/starmap/pkg/sync"
+run_condition SP-D05 "only internal/catalog imports Starmap source selection" \
+	check_import_confined_to_catalog "github.com/agentstation/starmap/pkg/sources"
+run_condition SP-D06 "only internal/catalog imports Starmap sync options" \
+	check_import_confined_to_catalog "github.com/agentstation/starmap/pkg/sync"
 
 printf 'Summary: %d passed, %d failed\n' "$passed" "$failed"
 if ((failed != 0)); then

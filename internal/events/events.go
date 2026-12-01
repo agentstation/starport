@@ -29,6 +29,10 @@ const (
 	// TypeKeyDeleted fires when the admin surface revokes a gateway API
 	// key.
 	TypeKeyDeleted = "key.deleted"
+	// TypeAuditRecorded fires once per committed audit record. The payload
+	// carries the record and its chain fields, so a receiver keeps a copy
+	// of the hashes outside the gateway's database.
+	TypeAuditRecorded = "audit.recorded"
 )
 
 // Event is the envelope one delivery carries, encoded as one JSON object.
