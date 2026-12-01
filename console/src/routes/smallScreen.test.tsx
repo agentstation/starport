@@ -34,7 +34,11 @@ function stubViewport(small: boolean) {
 beforeEach(() => {
   stubGateway({
     "/api/v1/models": MODELS,
-    "/api/v1/admin/providers": { providers: [] },
+    // OpenAI holds a usable credential, so chat opens on its composer
+    // rather than on the empty state that leads to Providers.
+    "/api/v1/admin/providers": {
+      providers: [{ provider_id: "openai", operator_credential: { usable: true } }],
+    },
     "/api/v1/providers": { providers: [] },
     "/api/v1/presets": { data: [] },
     "/console/identity/providers": { providers: [] },

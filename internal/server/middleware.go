@@ -572,6 +572,33 @@ func (m *AuthMiddleware) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireAdminRead admits a reader of the admin plane. A read (GET or HEAD)
+// needs admin or admin:read; every other method needs admin, so an auditor
+// reads the admin plane and changes nothing on it. A route whose read
+// discloses what an auditor must not see keeps RequireAdmin instead.
+func (m *AuthMiddleware) RequireAdminRead(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiKeyModel, ok := requestctx.GetAPIKeyModel(r.Context())
+		if !ok {
+			writeProtocolError(w, r, http.StatusUnauthorized, "authentication_error", "Not authenticated")
+			return
+		}
+
+		switch access := apiKeyModel.AdminAccess(); {
+		case access == apikey.AdminAccessWrite:
+		case access == apikey.AdminAccessRead && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		case access == apikey.AdminAccessRead:
+			writeProtocolError(w, r, http.StatusForbidden, "permission_error", "Admin access required: this role reads the admin plane and changes nothing")
+			return
+		default:
+			writeProtocolError(w, r, http.StatusForbidden, "permission_error", "Admin access required")
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 // RequireAnyScope validates that the authenticated API key has at least one
 // accepted scope. The wildcard "*" grants access to all scopes.
 func (m *AuthMiddleware) RequireAnyScope(scopes ...string) func(http.Handler) http.Handler {

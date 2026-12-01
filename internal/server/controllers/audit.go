@@ -61,12 +61,22 @@ func writeAudit(ctx context.Context, recorder AuditRecorder, action, subject str
 	if recorder == nil {
 		return
 	}
+	recordAudit(ctx, recorder, auditActor(ctx), action, subject, failure)
+}
+
+// recordAudit records one mutation for an actor the caller names. A route
+// that runs before a session exists, such as the identity callback, names
+// its actor here because the request carries none yet.
+func recordAudit(ctx context.Context, recorder AuditRecorder, actor, action, subject string, failure error) {
+	if recorder == nil {
+		return
+	}
 	outcome := audit.OutcomeOK
 	if failure != nil {
 		outcome = audit.OutcomeError
 	}
 	record := audit.Record{
-		Actor:     auditActor(ctx),
+		Actor:     actor,
 		Action:    action,
 		Subject:   subject,
 		Outcome:   outcome,

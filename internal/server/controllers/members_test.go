@@ -13,7 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentstation/starport/internal/audit"
 	"github.com/agentstation/starport/internal/identity"
+	"github.com/agentstation/starport/internal/localauth"
 	"github.com/agentstation/starport/internal/sqlstore"
 )
 
@@ -40,6 +42,7 @@ func membersTestRouter(controller *MembersController) chi.Router {
 		r.Get("/", controller.ListUsers)
 		r.Get("/{user_id}/grants", controller.ListUserGrants)
 		r.Get("/{user_id}/accounts", controller.ReachableAccounts)
+		r.Put("/{user_id}/role", controller.SetUserRole)
 	})
 	router.Route("/teams", func(r chi.Router) {
 		r.Get("/", controller.ListTeams)
@@ -101,6 +104,95 @@ func TestListingUsersReportsWhoTheGatewayKnows(t *testing.T) {
 	require.Equal(t, 2, listing.Count)
 	assert.Equal(t, "Ada", listing.Users[0].DisplayName)
 	assert.Equal(t, "grace@example.com", listing.Users[1].Email)
+}
+
+// TestSettingAUserRoleThroughTheAdminSurface holds the console's role
+// control: the listing names every user's effective role, a change is
+// stored and audited with the acting admin, a no-op writes no record, and
+// the refusals answer before anything is written.
+func TestSettingAUserRoleThroughTheAdminSurface(t *testing.T) {
+	controller, repositories := newMembersTestController(t)
+	trail := &recordingAuditRecorder{}
+	controller.audit = trail
+	router := membersTestRouter(controller)
+	ctx := context.Background()
+	_, err := repositories.Users.Create(ctx, identity.User{ID: "u-1", Subject: "google:1"})
+	require.NoError(t, err)
+	_, err = repositories.Users.Create(ctx, identity.User{
+		ID: "u-mapped", Subject: "workos:1", Role: identity.RoleAdmin, RoleSource: identity.RoleSourceMapping,
+	})
+	require.NoError(t, err)
+
+	listing := membersTestCall(router, http.MethodGet, "/users", "")
+	require.Equal(t, http.StatusOK, listing.Code)
+	var users struct {
+		Users []map[string]any `json:"users"`
+	}
+	require.NoError(t, json.Unmarshal(listing.Body.Bytes(), &users))
+	require.Len(t, users.Users, 2)
+	roles := map[string]any{}
+	for _, user := range users.Users {
+		roles[user["id"].(string)] = user["role"]
+	}
+	assert.Equal(t, map[string]any{"u-1": "member", "u-mapped": "admin"}, roles)
+
+	set := func(userID, body string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPut, "/users/"+userID+"/role", bytes.NewReader([]byte(body)))
+		request = consoleContext(request, localauth.GrantIdentity, "google:admin")
+		router.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	changed := set("u-1", `{"role":"auditor"}`)
+	require.Equal(t, http.StatusOK, changed.Code, changed.Body.String())
+	assert.JSONEq(t, `"auditor"`, mustField(t, changed.Body.Bytes(), "role"))
+	assert.JSONEq(t, `"console"`, mustField(t, changed.Body.Bytes(), "role_source"))
+	stored, err := repositories.Users.GetByID(ctx, "u-1")
+	require.NoError(t, err)
+	assert.Equal(t, identity.RoleAuditor, stored.User.EffectiveRole())
+	require.Len(t, trail.records, 1)
+	assert.Equal(t, audit.Record{
+		Actor: audit.ActorUserPrefix + "google:admin", Action: "user_role.update",
+		Subject: "u-1/auditor", Outcome: audit.OutcomeOK,
+	}, trail.records[0])
+
+	unchanged := set("u-1", `{"role":"auditor"}`)
+	require.Equal(t, http.StatusOK, unchanged.Code)
+	assert.Len(t, trail.records, 1, "a role that did not change writes no record")
+
+	demoted := set("u-1", `{"role":"member"}`)
+	require.Equal(t, http.StatusOK, demoted.Code)
+	assert.JSONEq(t, `"member"`, mustField(t, demoted.Body.Bytes(), "role"))
+	require.Len(t, trail.records, 2)
+	assert.Equal(t, "u-1/member", trail.records[1].Subject)
+
+	for _, refusal := range []struct {
+		userID, body string
+		status       int
+	}{
+		{"u-1", `{"role":"owner"}`, http.StatusBadRequest},
+		{"u-1", `{"role":`, http.StatusBadRequest},
+		{"missing", `{"role":"admin"}`, http.StatusNotFound},
+		{"u-mapped", `{"role":"member"}`, http.StatusConflict},
+	} {
+		recorder := set(refusal.userID, refusal.body)
+		assert.Equal(t, refusal.status, recorder.Code, refusal)
+	}
+	assert.Len(t, trail.records, 2, "a refusal before the store writes no record")
+	mapped, err := repositories.Users.GetByID(ctx, "u-mapped")
+	require.NoError(t, err)
+	assert.Equal(t, identity.RoleAdmin, mapped.User.EffectiveRole())
+}
+
+// mustField returns one top-level JSON member as raw JSON.
+func mustField(t *testing.T, body []byte, name string) string {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(body, &fields))
+	value, ok := fields[name]
+	require.True(t, ok, "missing field %s in %s", name, body)
+	return string(value)
 }
 
 // TestTeamLifecycleThroughTheAdminSurface covers the path an operator

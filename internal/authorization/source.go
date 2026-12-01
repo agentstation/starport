@@ -236,6 +236,9 @@ func (s *RepositorySource) callerKey(ctx context.Context, caller Identity) (apik
 	if accountID == "" || (caller.Tenant != "" && accountID != caller.Tenant) {
 		return apikey.Record{}, nil, ErrEvidence
 	}
-	key := apikey.AccountSession(principal.User.ID, caller.Subject, accountID)
+	// The user's role decides the session's scopes. The policy is cached
+	// against the user's revision, so a role change reaches a live session
+	// on its next request.
+	key := apikey.AccountSession(principal.User.ID, caller.Subject, accountID, RoleScopes(principal.User.EffectiveRole()))
 	return apikey.Record{Revision: principal.Revision, APIKey: key}, &principal, nil
 }

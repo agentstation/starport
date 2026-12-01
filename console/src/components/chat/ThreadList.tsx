@@ -200,7 +200,7 @@ export function ThreadList({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search chats…"
             aria-label="Search conversations"
-            className="h-8 w-full rounded-sm bg-bg-canvas pl-8 pr-2 text-sm text-text-1 outline-none placeholder:text-text-4"
+            className="h-8 w-full rounded-sm bg-bg-canvas pl-8 pr-2 text-sm text-text-1 outline-none placeholder:text-text-3"
           />
         </div>
       </div>

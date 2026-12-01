@@ -3,6 +3,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { Activity, ArrowLeft, BookOpen, Globe } from "lucide-react";
 import { useMemo } from "react";
 
+import { PageHeader } from "@/components/shell/PageHeader";
 import { EntityLogo } from "@/components/catalog/EntityLogo";
 import { ExternalLink } from "@/components/ui/ExternalLink";
 import { ServedCredentialPanel } from "@/components/credentials/ServedCredentialPanel";
@@ -98,27 +99,18 @@ function ProviderDetailPage() {
         Providers
       </Link>
 
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <EntityLogo kind="providers" id={providerId} name={name} size={40} />
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="truncate text-xl font-semibold">
-                {name}
-              </h1>
-              <span className="shrink-0 font-mono text-xs text-text-4">
-                {providerId}
-              </span>
-            </div>
-            {entry?.description && (
-              <p className="mt-1 max-w-prose text-sm text-text-3">
-                {entry.description}
-              </p>
-            )}
-          </div>
-        </div>
-        {runtime && <HealthBadge health={providerHealth(runtime)} />}
-      </div>
+      <PageHeader
+        leading={<EntityLogo kind="providers" id={providerId} name={name} size={40} />}
+        title={name}
+        meta={<span className="shrink-0 font-mono text-xs text-text-4">{providerId}</span>}
+        aside={runtime && <HealthBadge health={providerHealth(runtime)} />}
+      >
+        {entry?.description && (
+          <p className="mt-1 max-w-prose text-sm text-text-3">
+            {entry.description}
+          </p>
+        )}
+      </PageHeader>
 
       {runtime?.incident && (
         <p data-testid="provider-incident" className="text-sm text-warning">

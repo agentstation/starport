@@ -1078,6 +1078,16 @@ export function readAuthMode({ signal }: ReadOptions = {}): Promise<AuthMode> {
   return request<AuthMode>("/api/v1/auth/mode", { signal });
 }
 
+// AdminAccess is how far the presented credential reaches into the admin
+// plane: "write" holds admin, "read" holds admin:read alone (the auditor
+// role), and "none" holds neither. The gateway enforces it on every admin
+// route; the console reads it only to leave out the controls it would refuse.
+export type AdminAccess = { admin_access: "none" | "read" | "write" };
+
+export function getAdminAccess({ signal }: ReadOptions = {}): Promise<AdminAccess> {
+  return request<AdminAccess>("/api/v1/auth/access", { signal });
+}
+
 export function setAuthMode(mode: AuthMode["mode"]): Promise<AuthMode> {
   return request<AuthMode>("/api/v1/admin/auth/mode", {
     method: "PUT",
@@ -1483,9 +1493,20 @@ export type Member = {
   subject: string;
   email?: string;
   display_name?: string;
+  // role is the member's effective role; an absent role reads as member.
+  // role_source names what set it: "mapping" is the operator's
+  // identity-provider mapping, which owns the role, and "console" is an
+  // admin. A member at the default role has no source.
+  role?: MemberRole;
+  role_source?: "mapping" | "console";
   created_at?: string;
   updated_at?: string;
 };
+
+// MemberRole is what a member may do on this deployment. A member holds its
+// granted accounts, an auditor also reads the admin plane, and an admin also
+// changes it.
+export type MemberRole = "member" | "auditor" | "admin";
 
 // TeamBudget bounds the team's nano-USD spend inside one fixed UTC
 // interval, summed over every key attributed to the team across every
@@ -1530,6 +1551,15 @@ export type AccountGrant = {
 export async function listMembers({ signal }: ReadOptions = {}): Promise<Member[]> {
   const body = await request<{ users?: Member[] }>("/api/v1/admin/users", { signal });
   return body?.users ?? [];
+}
+
+// setMemberRole sets a member's role from the console. The gateway refuses
+// with 409 a role the identity-provider mapping owns.
+export function setMemberRole(userId: string, role: MemberRole): Promise<Member> {
+  return request<Member>(
+    `/api/v1/admin/users/${encodeURIComponent(userId)}/role`,
+    { method: "PUT", body: { role } },
+  );
 }
 
 export async function listTeams({ signal }: ReadOptions = {}): Promise<Team[]> {

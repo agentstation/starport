@@ -7,6 +7,7 @@ import { Pill, type PillTone } from "@/components/ui/Pill";
 import { ApiError, type CatalogOperation } from "@/lib/api";
 import { shortGenerationID } from "@/lib/format";
 import { queries } from "@/lib/queries";
+import { useAdminReadOnly } from "@/lib/useGatewayAccess";
 
 // CatalogRefresh is the one catalog action of the panel. It names its effect
 // before the click and follows the run it started, or the run in flight,
@@ -71,6 +72,8 @@ export function runFacts(operation: CatalogOperation): string[] {
 
 export function CatalogRefresh({ admin }: { admin: CatalogAdminRead }) {
   const { start, cancel } = useCatalogRefresh();
+  // An auditor reads the run and starts or ends none.
+  const readOnly = useAdminReadOnly();
   const [started, setStarted] = useState<CatalogOperation | undefined>();
   const runID = started?.id ?? admin.working?.id;
   const run = useQuery({ ...queries.catalogRefresh(runID ?? ""), enabled: runID !== undefined });
@@ -85,24 +88,26 @@ export function CatalogRefresh({ admin }: { admin: CatalogAdminRead }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-text-2">{REFRESH_EFFECT}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={working || start.isPending}
-          onClick={() => start.mutate(undefined, { onSuccess: setStarted })}
-        >
-          Refresh sources
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={!working || !operation || cancel.isPending}
-          onClick={() => operation && cancel.mutate(operation.id, { onSuccess: setStarted })}
-        >
-          Cancel refresh
-        </Button>
-      </div>
+      {!readOnly && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={working || start.isPending}
+            onClick={() => start.mutate(undefined, { onSuccess: setStarted })}
+          >
+            Refresh sources
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!working || !operation || cancel.isPending}
+            onClick={() => operation && cancel.mutate(operation.id, { onSuccess: setStarted })}
+          >
+            Cancel refresh
+          </Button>
+        </div>
+      )}
       <div data-testid="catalog-refresh-run" aria-live="polite" className="flex flex-col gap-1 text-xs text-text-2">
         {start.error && <p className="text-error">The gateway did not accept the refresh: {start.error.message}</p>}
         {operation && (

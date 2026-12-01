@@ -277,6 +277,58 @@ when there is none — and the other identity routes answer 503 naming these
 settings, so a reader learns the deployment has no identity provider rather
 than guessing at an absent feature.
 
+### Identity roles
+
+Each identity user has one role. The role sets the scopes of the user's
+console session:
+
+| Role | Scopes | Admin plane |
+| --- | --- | --- |
+| `member` (default) | The account scopes | None |
+| `auditor` | The account scopes and `admin:read` | Reads the admin pages and routes. Changes nothing. |
+| `admin` | The account scopes and `admin` | Reads and changes the admin plane. |
+
+The `auditor` role does not read the shared provider credentials. The
+routes under `/api/v1/providers/{provider}/credentials` need `admin`.
+
+To give a role from the identity provider, set these settings. Each one is
+a comma-separated list:
+
+```bash
+STARPORT_IDENTITY_ROLES_ADMIN_GROUPS=gateway-admins
+STARPORT_IDENTITY_ROLES_ADMIN_EMAILS=ada@example.com
+STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS=security-review
+STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS=grace@example.com,alan@example.com
+```
+
+- A group matches exactly as the provider spells it. Only WorkOS supplies
+  groups.
+- An email matches without case, and only when the provider verified the
+  address. Google and GitHub supply a verified email. Starport ignores an
+  unverified email.
+- A user who matches more than one rule gets the highest role.
+- A user who matches no rule is a `member`.
+
+Starport applies the mapping each time the user authenticates through the
+identity provider. A role that the mapping set belongs to the mapping. When
+the user no longer matches, the next authentication returns the user to
+`member`. The console shows a mapped role, but it cannot change it. Change
+the settings instead.
+
+An admin can set the role of an unmapped user on the console Members page,
+or with `PUT /api/v1/admin/users/{user_id}/role` and the body
+`{"role": "auditor"}`. A role that an admin set stays until an admin
+changes it or a mapping rule matches the user. An open session gets the
+new role on its next request.
+
+The audit log records each role change. The action is `user_role.update`
+for a change from the console or the admin route, and `user_role.map` for a
+change that the mapping made. `GET /api/v1/auth/access` returns the admin
+access of the caller as `none`, `read`, or `write`.
+
+The role field is in the user record. A user record from before roles
+existed reads as `member`, so an upgrade needs no migration.
+
 ### Identity account selection
 
 An identity session can use only accounts granted to its user or teams.
@@ -289,7 +341,7 @@ For cross-origin clients, set `STARPORT_SECURITY_ENABLE_CORS=true` and name the 
 When CORS is active, the server permits the account selection header.
 Session credentials require an explicit origin. The wildcard origin does not permit session credentials.
 
-Identity sessions receive account scopes, without deployment-admin access.
+Identity sessions receive account scopes. The [identity role](#identity-roles) of the user decides any admin access.
 Removing a user, grant, or team membership invalidates affected authorization.
 Each queued batch line checks current policy before execution. Its account and caller identity remain fixed.
 
@@ -717,7 +769,7 @@ normal writable startup.
 
 ### Configuration operations
 
-The admin routes under `/api/v1/admin/config` read and save catalog settings. Each route requires the `admin` scope.
+The admin routes under `/api/v1/admin/config` read and save catalog settings. Each route requires the `admin` scope, except the three reads, which also accept `admin:read`.
 The catalog routes table lists them. Each response uses `Cache-Control: no-store`.
 
 The schema and effective routes read process memory only. They never open the store or a file.
@@ -789,7 +841,7 @@ curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   http://127.0.0.1:7827/api/v1/admin/info
 ```
 
-The route needs the `admin` scope. Every value comes from the linker, the
+The route needs the `admin` or `admin:read` scope. Every value comes from the linker, the
 clock, or the loaded configuration. The gateway never guesses a fact it
 cannot know. Such a field reads `unavailable`.
 
@@ -1576,16 +1628,16 @@ receipt.
 | `GET /api/v1/catalog` | `models:read` | The allowlisted reader summary. |
 | `GET /api/v1/catalog/discovery` | `models:read` | Permitted model and offering membership, including entries without ready adapters. |
 | `GET /api/v1/catalog/changes` | `models:read` | Permitted changes between accepted generations. |
-| `GET /api/v1/admin/catalog/status` | `admin` | The complete operator view. |
+| `GET /api/v1/admin/catalog/status` | `admin` or `admin:read` | The complete operator view. |
 | `POST /api/v1/admin/catalog/refresh` | `admin` | Start one refresh run. |
-| `GET /api/v1/admin/catalog/refreshes/{run_id}` | `admin` | Read one run. |
+| `GET /api/v1/admin/catalog/refreshes/{run_id}` | `admin` or `admin:read` | Read one run. |
 | `DELETE /api/v1/admin/catalog/refreshes/{run_id}` | `admin` | Cancel one run. |
-| `GET /api/v1/admin/config/schema` | `admin` | The catalog setting descriptors, without values. |
-| `GET /api/v1/admin/config/effective` | `admin` | The redacted effective configuration of this process. |
+| `GET /api/v1/admin/config/schema` | `admin` or `admin:read` | The catalog setting descriptors, without values. |
+| `GET /api/v1/admin/config/effective` | `admin` or `admin:read` | The redacted effective configuration of this process. |
 | `POST /api/v1/admin/config/validate` | `admin` | Check a field save. It writes nothing. |
 | `POST /api/v1/admin/config/test-connection` | `admin` | Probe the catalog source with the edits applied. |
 | `POST /api/v1/admin/config/save` | `admin` | Save a field change and return its receipt. |
-| `GET /api/v1/admin/config/operations/{operation_id}` | `admin` | Read the receipt of one save. |
+| `GET /api/v1/admin/config/operations/{operation_id}` | `admin` or `admin:read` | Read the receipt of one save. |
 
 The safe summary is an allowlist and not a redaction. It carries the generation
 identity, the age, the usable verdict, and the freshness grade. It also carries

@@ -326,6 +326,10 @@ func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	return s.auth.RequireAdmin(next)
 }
 
+func (s *Server) requireAdminRead(next http.Handler) http.Handler {
+	return s.auth.RequireAdminRead(next)
+}
+
 // requireSwitchAccess guards the authentication switch.
 //
 // It is the admin scope whenever there is a key to hold. When authentication

@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { BatchesPanel } from "@/components/jobs/BatchesPanel";
 import { JobsPanel } from "@/components/jobs/JobsPanel";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { queries, settle } from "@/lib/queries";
 
@@ -41,15 +42,10 @@ function JobsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">Jobs</h1>
-        <p className="mt-1 text-sm text-text-3">
-          Work this gateway keeps running after it answers: a video that
-          renders for minutes, or a batch of stored requests. Submit one,
-          watch its state, and collect the result while this gateway still
-          holds it.
-        </p>
-      </div>
+      <PageHeader
+        title="Jobs"
+        description="Work this gateway keeps running after it answers: a video that renders for minutes, or a batch of stored requests. Submit one, watch its state, and collect the result while this gateway still holds it."
+      />
       <Tabs
         value={tab}
         onValueChange={(value) =>
