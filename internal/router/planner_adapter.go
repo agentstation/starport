@@ -15,11 +15,13 @@ import (
 	"github.com/agentstation/starport/internal/telemetry"
 )
 
+// planRoute plans a chat request. It also returns the snapshot the plan read.
+// The response evidence uses that snapshot, so usage prices the served route.
 func (r *modelRouter) planRoute(
 	ctx context.Context,
 	req *Request,
 	runtime connectors.RuntimeLease,
-) (*routing.Plan, error) {
+) (*routing.Plan, *runtimecatalog.RoutableSnapshot, error) {
 	request := r.toPlanningRequest(req)
 	return r.planOperation(ctx, request, routing.OperationChatCompletions, runtime, req)
 }
@@ -30,7 +32,7 @@ func (r *modelRouter) planOperation(
 	operation routing.Operation,
 	runtime connectors.RuntimeLease,
 	registryRequest *Request,
-) (*routing.Plan, error) {
+) (*routing.Plan, *runtimecatalog.RoutableSnapshot, error) {
 	ctx, span := telemetry.StartSpan(ctx, telemetry.SpanRoutePlan)
 	defer span.End()
 	if r.availability != nil {
@@ -38,26 +40,27 @@ func (r *modelRouter) planOperation(
 	}
 	if runtime == nil || runtime.Snapshot() == nil {
 		if operation == routing.OperationChatCompletions {
-			return r.planRegistryRoute(ctx, registryRequest, runtime)
+			plan, err := r.planRegistryRoute(ctx, registryRequest, runtime)
+			return plan, nil, err
 		}
-		return nil, ErrNoModelsAvailable
+		return nil, nil, ErrNoModelsAvailable
 	}
 
 	snapshot := runtime.Snapshot()
 	if snapshot == nil {
-		return nil, ErrNoModelsAvailable
+		return nil, nil, ErrNoModelsAvailable
 	}
 	if refusal := snapshot.CheckNewAttempt(); refusal != nil {
-		return nil, refusal
+		return nil, nil, refusal
 	}
 	var err error
 	request.Models, err = resolveModelAliases(snapshot, request.Models)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	request.ZeroPriceModels, err = resolveModelAliases(snapshot, request.ZeroPriceModels)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	request.Operation = operation
 	request.Models, request.AllowAnyModelFallback = splitAutoModel(request.Models)
@@ -80,10 +83,10 @@ func (r *modelRouter) planOperation(
 			}
 		}
 		if !found {
-			return nil, runtimecatalog.ErrModelNotCatalogued
+			return nil, nil, runtimecatalog.ErrModelNotCatalogued
 		}
 	}
-	return plan, err
+	return plan, snapshot, err
 }
 
 func resolveModelAliases(snapshot *runtimecatalog.RoutableSnapshot, names []string) ([]string, error) {
