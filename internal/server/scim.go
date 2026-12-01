@@ -8,6 +8,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/agentstation/starport/internal/apikey"
+	"github.com/agentstation/starport/internal/limits"
 	"github.com/agentstation/starport/internal/protocol/scim"
 	"github.com/agentstation/starport/internal/server/controllers"
 	"github.com/agentstation/starport/internal/server/requestctx"
@@ -50,10 +51,53 @@ func (m *AuthMiddleware) RequireSCIMToken(next http.Handler) http.Handler {
 	})
 }
 
-// mountSCIM registers the SCIM routes behind the SCIM token. Every answer,
-// an unknown path included, is a SCIM message.
-func mountSCIM(r chi.Router, auth *AuthMiddleware, handler *controllers.SCIMController) {
-	r.Use(auth.RequireSCIMToken)
+// scimRequestWindowSeconds is the window of the SCIM request limit.
+const scimRequestWindowSeconds = 60
+
+// scimRateLimit meters SCIM requests for each token. It runs after
+// RequireSCIMToken, so the token is known. The limit applies whether or not
+// the operator turned on the /v1 rate limit, because an identity provider
+// that loops must not use up the identity store. A request limit set on the
+// token itself replaces the deployment's SCIM limit. Every answer is a SCIM
+// message.
+func (s *Server) scimRateLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var deployment *limits.RequestLimit
+		if s.cfg != nil && s.cfg.SCIMRequestsPerMinute > 0 {
+			deployment = &limits.RequestLimit{Limit: s.cfg.SCIMRequestsPerMinute, WindowSeconds: scimRequestWindowSeconds}
+		}
+		var keyLimits *limits.Limits
+		if key, ok := requestctx.GetAPIKeyModel(r.Context()); ok && key != nil {
+			keyLimits = key.Limits
+		}
+		rules := limits.RequestRules(nil, keyLimits, deployment)
+		if len(rules) == 0 || s.rateLimits == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		keyID, ok := requestctx.GetAPIKeyID(r.Context())
+		if !ok || keyID == "" {
+			_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusInternalServerError, Detail: "Rate limit caller missing"})
+			return
+		}
+		binding, err := s.consumeRequestRules(r.Context(), rules, "", keyID)
+		if err != nil {
+			_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusInternalServerError, Detail: "Rate limit error"})
+			return
+		}
+		binding.writeHeaders(w)
+		if !binding.decision.Allowed {
+			_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusTooManyRequests, Detail: "Too many SCIM requests for this token. Retry after the Retry-After interval."})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// mountSCIM registers the SCIM routes behind the SCIM token and its request
+// limit. Every answer, an unknown path included, is a SCIM message.
+func mountSCIM(r chi.Router, auth *AuthMiddleware, limit func(http.Handler) http.Handler, handler *controllers.SCIMController) {
+	r.Use(auth.RequireSCIMToken, limit)
 	r.Get("/ServiceProviderConfig", handler.ServiceProviderConfig)
 	r.Get("/ResourceTypes", handler.ResourceTypes)
 	r.Get("/ResourceTypes/{id}", handler.ResourceType)

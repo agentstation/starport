@@ -261,6 +261,7 @@ The `env` tags of the Starport configuration define these settings. The `starpor
 | `STARPORT_IDENTITY_ROLES_ADMIN_EMAILS` | `[]string` | None | No |
 | `STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS` | `[]string` | None | No |
 | `STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS` | `[]string` | None | No |
+| `STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` | `int` | `600` | No |
 
 ### telemetry
 

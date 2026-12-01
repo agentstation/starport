@@ -1782,6 +1782,15 @@
       "secret": false
     },
     {
+      "name": "STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE",
+      "section": "identity",
+      "field": "Identity.SCIM.RequestsPerMinute",
+      "type": "int",
+      "default": "600",
+      "default_source": "tag",
+      "secret": false
+    },
+    {
       "name": "STARPORT_TELEMETRY_METRICS",
       "section": "telemetry",
       "field": "Telemetry.Metrics",

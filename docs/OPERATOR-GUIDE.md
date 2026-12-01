@@ -544,6 +544,19 @@ The SCIM surface supports:
 Each response is `application/scim+json`. Each error uses the SCIM error
 schema.
 
+A user `userName` is unique without case. The store enforces this rule, so
+two concurrent creates of one `userName` give one 201 and one 409 with
+`scimType` `uniqueness`. A rename to a held `userName` also returns 409. An
+`externalId` compares exactly and is not unique.
+
+The SCIM token has a request limit of its own.
+`STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` sets the requests that one
+SCIM token can send in a minute. The default is 600. Zero also selects
+600, and a negative value is refused. The limit applies when
+`ENABLE_RATE_LIMITING` is off. A request limit that is set on the token
+itself replaces this value. A request over the limit returns 429 with a
+`Retry-After` header and the `X-RateLimit-*` headers.
+
 A provisioned user has no session until the person authenticates through
 the identity provider. The first arrival with a verified email equal to the
 SCIM `userName` or primary email links that person to the user. The link is

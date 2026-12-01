@@ -1857,6 +1857,7 @@ func serverConfig(cfg *config.Config, auth authRuntime) *server.Config {
 		EnableRateLimiting:         cfg.Security.EnableRateLimiting,
 		RateLimitRequestsPerWindow: int64(cfg.RateLimiting.DefaultRequestsPerMinute),
 		RateLimitWindow:            cfg.RateLimiting.WindowSize,
+		SCIMRequestsPerMinute:      cfg.Identity.SCIM.RequestLimit(),
 		CORS: server.CORSConfig{
 			AllowedOrigins:   allowedOrigins,
 			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},

@@ -26,6 +26,40 @@ type IdentityConfig struct {
 	WorkOS          WorkOSIdentityConfig `env:",prefix=WORKOS_"`
 	OIDC            OIDCIdentityConfig   `env:",prefix=OIDC_"`
 	Roles           RoleMappingConfig    `env:",prefix=ROLES_"`
+	SCIM            SCIMConfig           `env:",prefix=SCIM_"`
+}
+
+// DefaultSCIMRequestsPerMinute is the SCIM request limit for each token
+// when the operator sets none.
+const DefaultSCIMRequestsPerMinute = 600
+
+// SCIMConfig bounds SCIM directory provisioning. RequestsPerMinute is the
+// number of SCIM requests one SCIM token can make in a minute. Zero selects
+// DefaultSCIMRequestsPerMinute. The limit applies whether or not
+// ENABLE_RATE_LIMITING is on. A request limit set on the token itself
+// replaces it.
+type SCIMConfig struct {
+	RequestsPerMinute int `env:"REQUESTS_PER_MINUTE,default=600"`
+}
+
+// ErrSCIMRequestLimit reports a negative SCIM request limit.
+var ErrSCIMRequestLimit = errors.New("STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE must not be negative")
+
+// Validate refuses a negative SCIM request limit.
+func (c SCIMConfig) Validate() error {
+	if c.RequestsPerMinute < 0 {
+		return ErrSCIMRequestLimit
+	}
+	return nil
+}
+
+// RequestLimit returns the SCIM requests one token can make in a minute.
+// Zero selects the default, so no configuration leaves SCIM unmetered.
+func (c SCIMConfig) RequestLimit() int64 {
+	if c.RequestsPerMinute == 0 {
+		return DefaultSCIMRequestsPerMinute
+	}
+	return int64(c.RequestsPerMinute)
 }
 
 // OIDCIdentityConfig is a generic OpenID Connect issuer. Set the client

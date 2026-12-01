@@ -2,10 +2,13 @@ package identity
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -48,6 +51,55 @@ var (
 )
 
 func placeholderSubject(id string) string { return directorySubjectPrefix + id }
+
+// The users table stores two keys beside each directory user's record: one
+// for the user name and one for the external ID. A unique index on the user
+// name key makes the store, not a read before the write, refuse a second
+// directory user with the same name. Both keys let a SCIM filter read one
+// indexed row instead of every user.
+//
+// A key is the hexadecimal SHA-256 of the value. It has a fixed width, so it
+// fits every dialect's index bound, and it is plain ASCII, so no collation
+// changes what it matches. The user name key hashes the case-folded name,
+// because SCIM compares a userName without case. The external ID is case
+// exact, so its key hashes the value as stated.
+
+// directoryKey is the stored form of one directory value.
+func directoryKey(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
+
+// userNameKey is the key of a directory user name. Two names have the same
+// key exactly when strings.EqualFold reports them equal.
+func userNameKey(name string) string { return directoryKey(foldCase(name)) }
+
+// foldCase maps each rune to the smallest rune of its Unicode simple case
+// folding orbit. That orbit is the equivalence strings.EqualFold uses.
+func foldCase(value string) string {
+	return strings.Map(func(r rune) rune {
+		smallest := r
+		for folded := unicode.SimpleFold(r); folded != r; folded = unicode.SimpleFold(folded) {
+			smallest = min(smallest, folded)
+		}
+		return smallest
+	}, value)
+}
+
+// directoryColumns returns the user name key and the external ID key a
+// stored user carries. Each is nil, which SQL stores as NULL, when the user
+// has no directory profile or the profile has no such value.
+func directoryColumns(user User) (userName, externalID any) {
+	profile := user.Directory
+	if profile == nil {
+		return nil, nil
+	}
+	userName = userNameKey(profile.UserName)
+	if profile.ExternalID != "" {
+		externalID = directoryKey(profile.ExternalID)
+	}
+	return userName, externalID
+}
 
 // Unlinked reports whether no acquisition path has claimed this directory
 // user yet.
@@ -188,16 +240,10 @@ func (d *Directory) groups() groupReader {
 	return groupReader{teams: d.repositories.Teams, memberships: d.repositories.Memberships}
 }
 
-// Users returns every directory user in id order.
-func (d *Directory) Users(ctx context.Context) ([]UserRecord, error) {
-	var users []UserRecord
-	err := eachUser(ctx, d.repositories.Users, func(record UserRecord) bool {
-		if record.User.Directory != nil {
-			users = append(users, record)
-		}
-		return true
-	})
-	return users, err
+// Users returns one page of the directory users a query matches, in id
+// order, and the number of directory users it matches.
+func (d *Directory) Users(ctx context.Context, query DirectoryUserQuery) ([]UserRecord, int, error) {
+	return d.repositories.Users.ListDirectory(ctx, query)
 }
 
 // User returns one directory user. A user the directory does not manage
@@ -215,45 +261,65 @@ func (d *Directory) User(ctx context.Context, id string) (UserRecord, error) {
 
 // CreateUser provisions a user. An existing user that authenticated before
 // provisioning is adopted only when a provider verified its matching email.
+//
+// The store refuses a user name another directory user holds, so of two
+// concurrent creates with one name, one gets ErrDirectoryUserTaken. The read
+// before the write only answers the common case early.
 func (d *Directory) CreateUser(ctx context.Context, profile DirectoryProfile, active bool) (UserRecord, error) {
 	if err := profile.validate(); err != nil {
 		return UserRecord{}, err
 	}
+	for range resolveAttempts {
+		_, err := d.repositories.Users.GetByDirectoryUserName(ctx, profile.UserName)
+		if err == nil {
+			return UserRecord{}, ErrDirectoryUserTaken
+		}
+		if !errors.Is(err, ErrUserNotFound) {
+			return UserRecord{}, err
+		}
+		candidates, err := d.adoptionCandidates(ctx, profile)
+		switch {
+		case err != nil:
+			return UserRecord{}, err
+		case len(candidates) > 1 || len(candidates) == 1 && !candidates[0].User.EmailVerified:
+			return UserRecord{}, ErrDirectoryAdoptionRefused
+		case len(candidates) == 1:
+			adopted := candidates[0].User
+			adopted.Directory = &profile
+			adopted.Deactivated = !active
+			record, err := d.repositories.Users.Update(ctx, adopted, candidates[0].Revision)
+			if errors.Is(err, ErrUserConflict) {
+				// Another write changed the candidate after the read, and
+				// it can be a concurrent create that adopted it. Read again.
+				continue
+			}
+			return record, err
+		}
+		id := uuid.NewString()
+		return d.repositories.Users.Create(ctx, User{
+			ID:          id,
+			Subject:     placeholderSubject(id),
+			Email:       profile.Email,
+			DisplayName: profile.DisplayName,
+			Directory:   &profile,
+			Deactivated: !active,
+		})
+	}
+	return UserRecord{}, fmt.Errorf("provision %s: %w after %d attempts", profile.UserName, ErrUserConflict, resolveAttempts)
+}
+
+// adoptionCandidates returns each user outside the directory whose email
+// matches the profile's user name or email.
+func (d *Directory) adoptionCandidates(ctx context.Context, profile DirectoryProfile) ([]UserRecord, error) {
 	var candidates []UserRecord
-	taken := false
 	err := eachUser(ctx, d.repositories.Users, func(record UserRecord) bool {
 		user := record.User
-		if user.Directory != nil {
-			taken = strings.EqualFold(user.Directory.UserName, profile.UserName)
-			return !taken
-		}
-		if user.Email != "" && (strings.EqualFold(user.Email, profile.UserName) || strings.EqualFold(user.Email, profile.Email)) {
+		if user.Directory == nil && user.Email != "" && (strings.EqualFold(user.Email, profile.UserName) || strings.EqualFold(user.Email, profile.Email)) {
 			candidates = append(candidates, record)
 		}
 		return true
 	})
-	switch {
-	case err != nil:
-		return UserRecord{}, err
-	case taken:
-		return UserRecord{}, ErrDirectoryUserTaken
-	case len(candidates) > 1 || len(candidates) == 1 && !candidates[0].User.EmailVerified:
-		return UserRecord{}, ErrDirectoryAdoptionRefused
-	case len(candidates) == 1:
-		adopted := candidates[0].User
-		adopted.Directory = &profile
-		adopted.Deactivated = !active
-		return d.repositories.Users.Update(ctx, adopted, candidates[0].Revision)
-	}
-	id := uuid.NewString()
-	return d.repositories.Users.Create(ctx, User{
-		ID:          id,
-		Subject:     placeholderSubject(id),
-		Email:       profile.Email,
-		DisplayName: profile.DisplayName,
-		Directory:   &profile,
-		Deactivated: !active,
-	})
+	return candidates, err
 }
 
 // ReplaceUser stores a new directory profile and active state. A nonzero
@@ -269,20 +335,8 @@ func (d *Directory) ReplaceUser(ctx context.Context, id string, profile Director
 	if expected != 0 && expected != current.Revision {
 		return UserRecord{}, ErrUserConflict
 	}
-	if !strings.EqualFold(current.User.Directory.UserName, profile.UserName) {
-		taken := false
-		err := eachUser(ctx, d.repositories.Users, func(record UserRecord) bool {
-			other := record.User.Directory
-			taken = record.User.ID != id && other != nil && strings.EqualFold(other.UserName, profile.UserName)
-			return !taken
-		})
-		if err != nil {
-			return UserRecord{}, err
-		}
-		if taken {
-			return UserRecord{}, ErrDirectoryUserTaken
-		}
-	}
+	// The store refuses a user name another directory user holds with
+	// ErrDirectoryUserTaken.
 	next := current.User
 	next.Directory = &profile
 	next.Deactivated = !active
