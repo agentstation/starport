@@ -16,6 +16,7 @@ package audit
 
 import (
 	"context"
+	"strconv"
 	"time"
 )
 
@@ -110,4 +111,16 @@ func WithSource(ctx context.Context, source Source) context.Context {
 func SourceFrom(ctx context.Context) Source {
 	source, _ := ctx.Value(sourceKey{}).(Source)
 	return source
+}
+
+// EventData is the webhook payload of a committed record: every field, with
+// the chain fields, as strings. The time keeps the stored RFC 3339 form.
+func (r Record) EventData() map[string]string {
+	return map[string]string{
+		"id": strconv.FormatInt(r.ID, 10), "time": r.Time.UTC().Format(time.RFC3339Nano),
+		"actor": r.Actor, "action": r.Action, "subject": r.Subject, "outcome": r.Outcome,
+		"request_id": r.RequestID, "source_ip": r.SourceIP, "user_agent": r.UserAgent,
+		"seq": strconv.FormatInt(r.Seq, 10), "prev_hash": r.PrevHash, "hash": r.Hash,
+		"chain_version": strconv.Itoa(r.ChainVersion),
+	}
 }
