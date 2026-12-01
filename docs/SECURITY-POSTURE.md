@@ -109,12 +109,15 @@ suite holds the Postgres and MySQL peers. Evidence:
 - Admin access is a scope on a gateway key, not a separate credential.
   The `admin` scope reads and changes the admin plane. The `admin:read`
   scope reads the admin plane and changes nothing. The
-  `RequireAdminRead` middleware admits `admin:read` to a named list of
-  read routes, for `GET` and `HEAD` only. The `RequireAdmin` middleware
-  admits only `admin` to every other admin route. Account access needs
-  the caller's own account or `admin`. Evidence:
+  `RequireAdminRead` middleware guards the admin route group. It admits
+  `admin:read` for `GET` and `HEAD` only, and it admits `admin` for
+  every method. A route whose read must stay closed to an auditor keeps
+  the `RequireAdmin` middleware, which admits only `admin`. Account
+  access needs the caller's own account or `admin`. Evidence:
   `TestAuditorReadsTheAdminPlaneAndChangesNothing` walks every admin
-  route, and `TestAuditorReachesNoCredentialPlane`.
+  route against a named list of auditor reads, so a new admin read
+  fails the test until it is named. `TestAuditorReachesNoCredentialPlane`
+  keeps the shared provider credentials closed to an auditor.
 - Console sessions are HMAC-SHA256 signed cookies with a 12 hour TTL,
   `HttpOnly`, and `SameSite=Lax`. Rotating the local token invalidates
   every outstanding session and launch ticket at once. Evidence:
