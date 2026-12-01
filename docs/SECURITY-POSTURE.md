@@ -1,6 +1,6 @@
 # Starport Security Posture
 
-Last updated: 2026-08-30
+Last updated: 2026-12-01
 
 This document answers the questions a security review asks. It covers
 credential storage, encryption at rest, authentication, the audit
@@ -39,11 +39,20 @@ from an API key ID.
 - Operator and account credentials rest under AES-256-GCM. The
   per-record key derives from the master key with Argon2id over a
   random 32-byte salt (`internal/credentials/encryption.go`).
-  Evidence: `TestEncryptionService_EncryptDecrypt`,
-  `TestArgon2Parameters`, and `TestEncryptionTampering`.
+  Evidence: `TestEncryptionService_EncryptDecrypt` and
+  `TestArgon2Parameters` in `internal/credentials`, and
+  `TestEncryptionTampering` in `internal/providers/keyring`.
 - The master key comes from `STARPORT_SECURITY_MASTER_KEY`. Startup
-  refuses an empty key, and Argon2id stretches a short key.
-  First-run setup writes the key to a mode `0600` config file in a
+  refuses a key shorter than 32 bytes. Evidence:
+  `TestSecurityConfig_Validate` in `internal/config` and
+  `TestNewEncryptionService_InvalidKey` in `internal/credentials`.
+- Startup refuses a gateway with no master key. Evidence:
+  `TestProductionCompositionFailsClosed` in `internal/app`. The one
+  exception is the first run of a loopback gateway with local
+  management on the default local paths. That run generates a key.
+  Evidence: `TestFirstRunQualifiesOnlyALoopbackLocalPlatformRoot` in
+  `internal/setup`.
+- First-run setup writes the key to a mode `0600` config file in a
   mode `0700` directory (`internal/setup`).
 - No API response returns a stored provider secret. Evidence:
   `TestACredentialResponseNeverCarriesItsSecret` in
@@ -73,7 +82,8 @@ from an API key ID.
 | Provider credentials | KV store (`credentials:v1:`) | AES-256-GCM, Argon2id-derived key |
 | Gateway API keys | KV store (`identity:v1:`) | SHA-256 hash only |
 | Local admin token | one owner-only file | plaintext at mode `0600` |
-| Accounts, users, teams, grants, audit log | relational store | plain rows that never hold a credential value |
+| Accounts | KV store (`account:v1:`) | plain records that never hold a credential value |
+| Users, teams, grants, audit log | relational store | plain rows that never hold a credential value |
 
 The relational store defaults to embedded SQLite, and one contract
 suite holds the Postgres and MySQL peers. Evidence:
@@ -102,7 +112,7 @@ suite holds the Postgres and MySQL peers. Evidence:
   every outstanding session and launch ticket at once. Evidence:
   `TestRotatingTheTokenInvalidatesEverySession` and
   `TestSessionCookiesKeepTheSecretAwayFromScripts`.
-- The `verify-console-session-grants.sh` gate holds the session seam
+- The `verify-console-session-grants.sh` gate holds the session grants
   across 16 conditions, including the constant-time compare and the
   exposure rule.
 
@@ -152,9 +162,10 @@ The outbound surfaces are:
 1. Provider inference APIs, addressed by the catalog and paid with the
    resolved credential.
 2. Webhooks, which stay off until the operator sets
-   `STARPORT_EVENTS_WEBHOOK_URLS` and
-   `STARPORT_EVENTS_WEBHOOK_SECRET`. HMAC-SHA256 signs each delivery
-   under `X-Starport-Signature`. A payload carries
+   `STARPORT_EVENTS_WEBHOOK_URLS`. HMAC-SHA256 signs each delivery
+   with `STARPORT_EVENTS_WEBHOOK_SECRET` under `X-Starport-Signature`.
+   An empty secret authenticates nothing, so set the secret with each
+   endpoint. A payload carries
    identifiers and states only, never key material or prompt content.
    Evidence: `TestDispatcherDeliversSignedEvents` and
    `TestKeyLifecycleEmitsNamedEvents`.
@@ -168,8 +179,9 @@ The outbound surfaces are:
 6. Identity providers and external secret managers, only when
    configured.
 
-Inbound, `GET /metrics` serves Prometheus text whose labels stop at
-provider, model, protocol, operation, and outcome. No label carries a
+Inbound, `GET /metrics` serves Prometheus text. Its labels name the
+provider, model, protocol, operation, outcome, token direction, error
+class, and the budget scope kind and dimension. No label carries a
 caller identity. `STARPORT_TELEMETRY_METRICS` can restrict the route to
 `admin` or turn it off.
 
@@ -180,12 +192,15 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 ## Budgets and rate limits
 
 - Spend and token budgets bind to an account or a key over fixed UTC
-  windows. The tighter holder refuses first with HTTP 402.
-  Evidence: `TestSpendBudgetExhaustionReturns402` and
+  windows. A team spend budget binds every key of the team. The
+  tighter holder refuses first with HTTP 402.
+  Evidence: `TestSpendBudgetExhaustionReturns402`,
+  `TestTeamBudgetExhaustionRefusesEveryTeamKey`, and
   `TestRequestRulesKeepBothMetersAndOrderAccountFirst`.
-- A budget storage error fails open: availability wins over
-  enforcement, and the refusal never invents a balance. Evidence:
-  `TestBudgetStorageErrorFailsOpen`.
+- A budget storage error fails closed. Starport refuses the request
+  with HTTP 503 and `Retry-After`, and the refusal never invents a
+  balance. Evidence: `TestBudgetStorageErrorRefuses` and
+  `TestTeamBudgetReadErrorRefuses` in `internal/server`.
 - Global rate limiting is on by default at 60 requests per minute per
   key (`STARPORT_RATE_LIMITING_DEFAULT_REQUESTS_PER_MINUTE`).
 
@@ -204,7 +219,8 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 - Keep CORS off (`STARPORT_SECURITY_ENABLE_CORS=false`) unless a
   browser origin needs the API, then name the origins.
 - Bound request bodies and timeouts with the `STARPORT_SERVER_*`
-  limits. The defaults cap bodies at 10 MiB.
+  limits. `STARPORT_SERVER_MAX_REQUEST_SIZE` caps bodies at 32 MiB by
+  default.
 - Restrict `/metrics` with `STARPORT_TELEMETRY_METRICS=admin` when the
   scrape network is not trusted.
 - Set `STARPORT_AUDIT_RETENTION` to the window your compliance regime
@@ -217,7 +233,7 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 | Gate | Holds |
 | --- | --- |
 | `verify-auth-onboarding.sh` | credential-idea separation, required-by-default auth, the exposure tripwire |
-| `verify-console-session-grants.sh` | one session seam, constant-time token compare, the exposure rule |
+| `verify-console-session-grants.sh` | one set of session grants, constant-time token compare, the exposure rule |
 | `verify-credential-sharing.sh` | the relational contract, BYOK policy, grant-scoped shared credentials |
 | `verify-enterprise-readiness.sh` | the audit trail, signed webhooks, and this document's link from the README |
 | `verify-doc-links.sh` | every link in this document resolves |
