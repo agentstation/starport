@@ -156,6 +156,7 @@ type mutationFacts struct {
 	streamPath     string
 	inputPrice     float64
 	promptCache    bool
+	tokenizer      catalogs.Tokenizer
 }
 
 func mutationCatalog(t *testing.T, facts mutationFacts) *catalogs.Catalog {
@@ -167,6 +168,9 @@ func mutationCatalog(t *testing.T, facts mutationFacts) *catalogs.Catalog {
 		Output: []catalogs.ModelModality{catalogs.ModelModalityText},
 	}
 	metadata := &catalogs.ModelMetadata{}
+	if facts.tokenizer != "" {
+		metadata.Architecture = &catalogs.ModelArchitecture{Tokenizer: facts.tokenizer}
+	}
 	if facts.operation == catalogs.ProviderOperationEmbeddings {
 		modalities.Output = []catalogs.ModelModality{catalogs.ModelModalityEmbedding}
 		metadata.Tags = []catalogs.ModelTag{catalogs.ModelTagEmbedding}

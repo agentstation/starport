@@ -2742,6 +2742,13 @@ mutation. Pass it to the activity listing as `request_id` to reach the usage
 row for the same request. A write without a request context leaves the field
 empty.
 
+Each record also carries `source_ip` and `user_agent`. `source_ip` is the
+TCP peer address of the request. The gateway does not read
+`X-Forwarded-For` or `X-Real-IP`, because a client can set them. Behind a
+reverse proxy or a load balancer, `source_ip` is the address of the proxy.
+Use the proxy's own access log, joined by time and `request_id`, to find the
+client behind it. The gateway stores at most 512 bytes of the User-Agent.
+
 Read the trail with `GET /api/v1/admin/audit` under the admin scope. The
 listing serves the newest records first and takes `action`, `actor`, `since`,
 `until`, `limit`, and `cursor` filters:
@@ -2751,12 +2758,118 @@ curl -H "Authorization: Bearer $STARPORT_API_KEY" \
   "http://127.0.0.1:7827/api/v1/admin/audit?action=key.create&limit=50"
 ```
 
-The console renders the same trail on its Audit Log page.
+The console renders the same trail on its Audit Log page. The page also
+shows the chain status and has an Export NDJSON button.
 
-Records prune on write past the retention window.
-`STARPORT_AUDIT_RETENTION` sets the window, and the default `9600h` keeps 400
-days. A failed audit write lands in the log and never changes the caller's
+A failed audit write lands in the log and never changes the caller's
 response, because the mutation already happened.
+
+### Tamper-evident chain
+
+The trail is tamper-evident. It is not tamper-proof. Each record has a
+position `seq`, the hash of the record before it in `prev_hash`, and its own
+`hash`. The hash is the hex SHA-256 of a versioned, length-prefixed encoding
+of the tag `starport.audit.v1`, `seq`, `prev_hash`, the time, the actor, the
+action, the subject, the outcome, the `request_id`, `source_ip`, and
+`user_agent`. `chain_version` names the encoding, and it is `1`.
+
+All replicas append to one chain. Each append locks one head row in the
+same transaction as the insert, on SQLite, PostgreSQL, and MySQL. A
+verification finds these changes made directly in the database:
+
+- An edited field in a record.
+- A deleted record, including the newest one.
+- Two records that changed position.
+- A record inserted without a chain position.
+
+A database owner can rewrite every record and every hash, and the result
+verifies. The chain alone does not stop this. Send the hashes off the host
+(see the webhook below), so that a rewrite disagrees with a copy the
+database owner cannot change.
+
+### Verify the chain
+
+Run the command on a host that reads the same relational store:
+
+```bash
+starport audit verify
+starport audit verify --json
+```
+
+The command runs no migration and writes nothing, so it is safe beside a
+running gateway. It prints the result and exits with code 0 when the chain
+verifies. When the chain is broken, it prints the first broken `seq` and the
+reason, and exits with code 1.
+
+The same check is available under the `admin` or `admin:read` scope:
+
+```bash
+curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  http://127.0.0.1:7827/api/v1/admin/audit/verify
+```
+
+```json
+{"ok": false, "checked": 19, "first_seq": 12, "last_seq": 30, "broken_seq": 30, "reason": "hash does not match the record content", "anchor": {"seq": 11, "hash": "…", "row_count": 11, "reason": "prune", "recorded_at": "2026-11-30T09:00:00Z"}}
+```
+
+The route answers `200` for a broken chain too. Read `ok`. The walk stops
+at the first break, so `checked` and `last_seq` include the broken record.
+
+### Retention and anchors
+
+`STARPORT_AUDIT_RETENTION` sets the window, and the default `9600h` keeps 400
+days. After an audit write, each gateway prunes at most once an hour. A
+prune removes only the oldest records, as one run of `seq` values that
+starts at the oldest record. In the same transaction, it writes an anchor
+with the `seq` and the hash of the last record it removed. Verification
+starts after the newest anchor. Because a prune removes only that run, a
+record older than the window stays until every record before it is also
+older than the window.
+
+### Export the trail
+
+`GET /api/v1/admin/audit/export` streams the chained records as NDJSON,
+oldest first, under the `admin` or `admin:read` scope. Each line holds
+`seq`, `prev_hash`, `hash`, and `chain_version` with the record. `from`
+(inclusive) and `to` (exclusive) take RFC 3339 times. The export holds every
+record from the first `seq` in the window to the last one. Record times can
+be out of `seq` order, so a record from outside the window can appear
+between them:
+
+```bash
+curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "http://127.0.0.1:7827/api/v1/admin/audit/export?from=2026-11-01T00:00:00Z" \
+  > audit.ndjson
+```
+
+An export is one run of the chain, so it verifies without the gateway. The
+first record's `prev_hash` starts the walk. Each next record must link to
+the one before it and recompute to its `hash`.
+
+### Send the hashes off the host
+
+With a webhook receiver configured, the gateway emits one `audit.recorded`
+event for each record after its transaction commits. The event `data`
+holds the record fields with `seq`, `prev_hash`, `hash`, and
+`chain_version`. Store these events where the database owner cannot write.
+To find a rewrite, compare the stored hashes with an export or a verify.
+
+Delivery never blocks an audit write. A full queue drops an event. An
+event that fails every delivery attempt is also dropped. Both count in
+`starport_webhook_dead_letters_total`. A receiver finds a dropped event as a
+gap in `seq` and fills it from the export route.
+
+### Upgrade to the chain
+
+Migration `0014_audit_chain` adds the chain columns and tables. Records
+written before it keep their fields and take `seq` 0. At the first start
+after the migration, the gateway chains them once, in their original order.
+It then records an `adopt` anchor with their count. After that, a record
+with `seq` 0 is a verification failure.
+
+Upgrade every replica together. A replica that runs an older binary writes
+records without a chain position, and it prunes without an anchor. Both
+show as a broken chain.
 
 ## Webhooks
 
@@ -2768,7 +2881,7 @@ Set two environment variables:
 - `STARPORT_EVENTS_WEBHOOK_URLS` holds the receiver URLs, comma separated.
 - `STARPORT_EVENTS_WEBHOOK_SECRET` holds the signing secret.
 
-The gateway emits seven event types:
+The gateway emits eight event types:
 
 - `budget.exhausted` when a budget refusal writes a 402 answer.
 - `job.completed`, `job.failed`, and `job.cancelled` when an asynchronous
@@ -2776,6 +2889,7 @@ The gateway emits seven event types:
 - `provider.health.changed` when a provider's status page moves to a new
   indicator.
 - `key.created` and `key.deleted` when an admin mutation lands.
+- `audit.recorded` when an audit record commits, with its chain hashes.
 
 Every delivery is one JSON envelope:
 
@@ -2788,9 +2902,10 @@ Every delivery is one JSON envelope:
 }
 ```
 
-The `data` map carries identifiers, scopes, and states only. A payload
-never holds a provider credential, a gateway key token, or prompt or
-response content.
+The `data` map carries identifiers, scopes, and states only. An
+`audit.recorded` payload also carries the audit record, with its source
+address and User-Agent. A payload never holds a provider credential, a
+gateway key token, or prompt or response content.
 
 Each POST carries an `X-Starport-Signature` header: `sha256=` followed by
 the hex HMAC-SHA256 of the raw request body under your secret. Verify it
@@ -2829,7 +2944,7 @@ since the process started:
 {
   "configured": true,
   "endpoints": ["https://hooks.example.com/starport"],
-  "events": ["budget.exhausted", "job.completed", "job.failed", "job.cancelled", "provider.health.changed", "key.created", "key.deleted"],
+  "events": ["budget.exhausted", "job.completed", "job.failed", "job.cancelled", "provider.health.changed", "key.created", "key.deleted", "audit.recorded"],
   "queue": {"depth": 0, "capacity": 1000},
   "dead_letters": 0
 }

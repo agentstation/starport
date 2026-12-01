@@ -8,6 +8,7 @@ import (
 	"github.com/agentstation/starmap/pkg/catalogs"
 	"github.com/agentstation/starport/internal/account"
 	"github.com/agentstation/starport/internal/apikey"
+	"github.com/agentstation/starport/internal/catalog"
 	"github.com/agentstation/starport/internal/catalog/disclosure"
 	"github.com/agentstation/starport/internal/providers/connectors"
 )
@@ -43,13 +44,13 @@ type discoveryModel struct {
 }
 
 type discoveryOffering struct {
-	Provider           string                       `json:"provider"`
-	ProviderModelID    string                       `json:"provider_model_id"`
-	Availability       string                       `json:"availability"`
-	Lifecycle          string                       `json:"lifecycle"`
-	Operations         []catalogs.ProviderOperation `json:"operations"`
-	RoutableOperations []catalogs.ProviderOperation `json:"routable_operations"`
-	Readiness          string                       `json:"readiness"`
+	Provider           string   `json:"provider"`
+	ProviderModelID    string   `json:"provider_model_id"`
+	Availability       string   `json:"availability"`
+	Lifecycle          string   `json:"lifecycle"`
+	Operations         []string `json:"operations"`
+	RoutableOperations []string `json:"routable_operations"`
+	Readiness          string   `json:"readiness"`
 }
 
 type discoveryResponse struct {
@@ -97,19 +98,7 @@ func (h *DiscoveryController) List(w http.ResponseWriter, r *http.Request) {
 		supported[route.Key()] = route.Operations
 	}
 	for _, model := range facts.Models {
-		projected := discoveryModel{ID: string(model.Definition.ID), Name: model.Definition.Name, Description: model.Definition.Description, Offerings: make([]discoveryOffering, 0, len(model.Offerings))}
-		for _, offering := range model.Offerings {
-			operations := supported[catalogs.OfferingKey{ProviderID: offering.ProviderID, ProviderModelID: offering.ProviderModelID}]
-			if operations == nil {
-				operations = []catalogs.ProviderOperation{}
-			}
-			projected.Offerings = append(projected.Offerings, discoveryOffering{
-				Provider: string(offering.ProviderID), ProviderModelID: string(offering.ProviderModelID),
-				Availability: string(offering.Availability), Lifecycle: string(offering.Lifecycle),
-				Operations: offering.Service.Operations, RoutableOperations: operations, Readiness: "unknown",
-			})
-		}
-		response.Models = append(response.Models, projected)
+		response.Models = append(response.Models, newDiscoveryModel(model, supported))
 	}
 	payload, err := json.Marshal(response)
 	if err != nil {
@@ -126,4 +115,27 @@ func (h *DiscoveryController) List(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(payload)
+}
+
+// newDiscoveryModel maps one permitted definition and its routable operations to the wire record.
+func newDiscoveryModel(model catalog.DiscoveredModel, supported map[catalogs.OfferingKey][]catalogs.ProviderOperation) discoveryModel {
+	projected := discoveryModel{ID: string(model.Definition.ID), Name: model.Definition.Name, Description: model.Definition.Description, Offerings: make([]discoveryOffering, 0, len(model.Offerings))}
+	for _, offering := range model.Offerings {
+		routable := supported[catalogs.OfferingKey{ProviderID: offering.ProviderID, ProviderModelID: offering.ProviderModelID}]
+		projected.Offerings = append(projected.Offerings, discoveryOffering{
+			Provider: string(offering.ProviderID), ProviderModelID: string(offering.ProviderModelID),
+			Availability: string(offering.Availability), Lifecycle: string(offering.Lifecycle),
+			Operations: discoveryOperations(offering.Service.Operations), RoutableOperations: discoveryOperations(routable), Readiness: "unknown",
+		})
+	}
+	return projected
+}
+
+// discoveryOperations copies catalog operation names to the wire. It returns an empty list, never nil.
+func discoveryOperations(operations []catalogs.ProviderOperation) []string {
+	names := make([]string, 0, len(operations))
+	for _, operation := range operations {
+		names = append(names, string(operation))
+	}
+	return names
 }

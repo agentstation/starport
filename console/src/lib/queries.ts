@@ -329,6 +329,14 @@ export const queries = {
         api.listAuditLog({ ...filters, cursor: pageParam || undefined }, { signal }),
       getNextPageParam: (last) => last.next_cursor || undefined,
     }),
+  // The chain walk reads the whole trail, so one answer holds for a minute
+  // instead of refiring on every focus.
+  auditChain: () =>
+    queryOptions({
+      queryKey: ["audit-chain"],
+      queryFn: ({ signal }) => api.verifyAuditChain({ signal }),
+      staleTime: 60_000,
+    }),
 };
 
 // retryPolicy is the client default. A gateway answer is final: a 4xx names

@@ -180,16 +180,16 @@ func TestMissingCatalogNamesPreserveFallbackOverridesAndUnavailable(t *testing.T
 		{"account override", routing.Request{Models: []string{"account/default"}, Account: routing.AccountPolicy{ModelOverrides: map[string]string{"account/default": "author/embed"}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := modelRouter.planOperation(t.Context(), tc.request, routing.OperationEmbeddings, runtime, nil)
+			plan, _, err := modelRouter.planOperation(t.Context(), tc.request, routing.OperationEmbeddings, runtime, nil)
 			require.NoError(t, err)
 			require.Equal(t, "opaque/embed@002", plan.Attempts()[0].Route.ProviderModelID)
 		})
 	}
-	_, err := modelRouter.planOperation(t.Context(), routing.Request{Models: []string{"author/missing"}}, routing.OperationEmbeddings, runtime, nil)
+	_, _, err := modelRouter.planOperation(t.Context(), routing.Request{Models: []string{"author/missing"}}, routing.OperationEmbeddings, runtime, nil)
 	require.ErrorIs(t, err, runtimecatalog.ErrModelNotCatalogued)
 	require.NoError(t, plane.RemoveAdapter("acme"))
 	runtime.snapshot = plane.Current()
-	_, err = modelRouter.planOperation(t.Context(), routing.Request{Models: []string{"author/embed"}}, routing.OperationEmbeddings, runtime, nil)
+	_, _, err = modelRouter.planOperation(t.Context(), routing.Request{Models: []string{"author/embed"}}, routing.OperationEmbeddings, runtime, nil)
 	require.ErrorIs(t, err, routing.ErrNoCandidate)
 	require.NotErrorIs(t, err, runtimecatalog.ErrModelNotCatalogued)
 }
