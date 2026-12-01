@@ -88,6 +88,8 @@ bash scripts/verify-release-workflow.sh
 bash scripts/verify-developer-experience.sh
 bash scripts/verify-doc-links.sh
 bash scripts/test-doc-link-verifier.sh
+bash scripts/verify-codeql-suppressions.sh
+bash scripts/test-codeql-suppression-verifier.sh
 bash scripts/verify-openrouter-parity.sh
 bash scripts/verify-console-modernization.sh
 bash scripts/verify-auth-onboarding.sh
