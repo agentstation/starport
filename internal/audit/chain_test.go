@@ -466,6 +466,34 @@ func TestExportRoundTripReverifies(t *testing.T) {
 	require.Equal(t, "k2", window[0].Subject)
 }
 
+// TestExportWindowStaysOneRunOfTheChain exports a window over records whose
+// times are out of seq order. The export keeps every seq between the ends.
+func TestExportWindowStaysOneRunOfTheChain(t *testing.T) {
+	repository := openAuditRepository(t, 0)
+	now := time.Now().UTC()
+	for index, age := range []time.Duration{5 * time.Hour, 2 * time.Hour, 10 * time.Hour, time.Hour, 6 * time.Hour} {
+		_, err := repository.appendOwn(t, Record{Time: now.Add(-age), Actor: "key:ci", Action: "key.create",
+			Subject: fmt.Sprintf("k%d", index), Outcome: OutcomeOK})
+		require.NoError(t, err)
+	}
+	window, err := repository.Export(t.Context(), ExportQuery{From: now.Add(-3 * time.Hour), To: now.Add(-30 * time.Minute)})
+	require.NoError(t, err)
+	require.Len(t, window, 3, "seq 3 is outside the window but sits between seq 2 and seq 4")
+	require.Equal(t, []int64{2, 3, 4}, []int64{window[0].Seq, window[1].Seq, window[2].Seq})
+	start := &Anchor{Seq: window[0].Seq - 1, Hash: window[0].PrevHash}
+	result := VerifyRecords(start, window)
+	require.True(t, result.OK, result.Reason)
+
+	page, err := repository.Export(t.Context(), ExportQuery{From: now.Add(-3 * time.Hour), To: now.Add(-30 * time.Minute), AfterSeq: 2, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, int64(3), page[0].Seq)
+
+	empty, err := repository.Export(t.Context(), ExportQuery{From: now.Add(time.Hour)})
+	require.NoError(t, err)
+	require.Empty(t, empty)
+}
+
 func TestMySQLBoundsAreRefusedBeforeHashing(t *testing.T) {
 	dsn := os.Getenv("TEST_MYSQL_DSN")
 	if dsn == "" {

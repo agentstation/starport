@@ -2721,10 +2721,11 @@ curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
 ```
 
 ```json
-{"ok": false, "checked": 41, "first_seq": 12, "last_seq": 52, "broken_seq": 30, "reason": "hash does not match the record content", "anchor": {"seq": 11, "hash": "…", "row_count": 11, "reason": "prune", "recorded_at": "2026-11-30T09:00:00Z"}}
+{"ok": false, "checked": 19, "first_seq": 12, "last_seq": 30, "broken_seq": 30, "reason": "hash does not match the record content", "anchor": {"seq": 11, "hash": "…", "row_count": 11, "reason": "prune", "recorded_at": "2026-11-30T09:00:00Z"}}
 ```
 
-The route answers `200` for a broken chain too. Read `ok`.
+The route answers `200` for a broken chain too. Read `ok`. The walk stops
+at the first break, so `checked` and `last_seq` include the broken record.
 
 ### Retention and anchors
 
@@ -2742,7 +2743,10 @@ older than the window.
 `GET /api/v1/admin/audit/export` streams the chained records as NDJSON,
 oldest first, under the `admin` or `admin:read` scope. Each line holds
 `seq`, `prev_hash`, `hash`, and `chain_version` with the record. `from`
-(inclusive) and `to` (exclusive) take RFC 3339 times:
+(inclusive) and `to` (exclusive) take RFC 3339 times. The export holds every
+record from the first `seq` in the window to the last one. Record times can
+be out of `seq` order, so a record from outside the window can appear
+between them:
 
 ```bash
 curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
@@ -2750,9 +2754,9 @@ curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   > audit.ndjson
 ```
 
-An export is one run of the chain, so it verifies without the gateway: the
-first record's `prev_hash` starts the walk, and each next record must link
-to the one before it and recompute to its `hash`.
+An export is one run of the chain, so it verifies without the gateway. The
+first record's `prev_hash` starts the walk. Each next record must link to
+the one before it and recompute to its `hash`.
 
 ### Send the hashes off the host
 
@@ -2762,10 +2766,10 @@ holds the record fields with `seq`, `prev_hash`, `hash`, and
 `chain_version`. Store these events where the database owner cannot write.
 To find a rewrite, compare the stored hashes with an export or a verify.
 
-Delivery never blocks an audit write. A full queue or a failed delivery
-drops an event and counts it in `starport_webhook_dead_letters_total`. A
-receiver finds a dropped event as a gap in `seq` and fills it from the
-export route.
+Delivery never blocks an audit write. A full queue drops an event. An
+event that fails every delivery attempt is also dropped. Both count in
+`starport_webhook_dead_letters_total`. A receiver finds a dropped event as a
+gap in `seq` and fills it from the export route.
 
 ### Upgrade to the chain
 

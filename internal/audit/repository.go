@@ -581,6 +581,7 @@ func scanRecord(rows *sql.Rows) (Record, error) {
 }
 
 // ExportQuery bounds one export page. From is inclusive and To exclusive.
+// The window selects the seq range from its first record to its last.
 type ExportQuery struct {
 	From time.Time
 	To   time.Time
@@ -591,7 +592,8 @@ type ExportQuery struct {
 }
 
 // Export returns one page of chained records in seq order, oldest first.
-// Records that have no chain position are left out.
+// Records that have no chain position are left out. A window returns every
+// record between its first and last seq, so the page stays one run of the chain.
 func (r *Repository) Export(ctx context.Context, query ExportQuery) ([]Record, error) {
 	limit := query.Limit
 	if limit <= 0 || limit > MaxListLimit {
@@ -599,13 +601,16 @@ func (r *Repository) Export(ctx context.Context, query ExportQuery) ([]Record, e
 	}
 	conditions := []string{"seq > ?"}
 	arguments := []any{query.AfterSeq}
-	if !query.From.IsZero() {
-		conditions = append(conditions, "occurred_at >= ?")
-		arguments = append(arguments, query.From.UTC().Format(time.RFC3339Nano))
-	}
-	if !query.To.IsZero() {
-		conditions = append(conditions, "occurred_at < ?")
-		arguments = append(arguments, query.To.UTC().Format(time.RFC3339Nano))
+	if !query.From.IsZero() || !query.To.IsZero() {
+		first, last, found, err := r.exportSeqRange(ctx, query.From, query.To)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return []Record{}, nil
+		}
+		conditions = append(conditions, "seq >= ?", "seq <= ?")
+		arguments = append(arguments, first, last)
 	}
 	arguments = append(arguments, limit)
 	statement := `SELECT ` + recordColumns + ` FROM audit_log WHERE ` + strings.Join(conditions, " AND ") + ` ORDER BY seq LIMIT ?`
@@ -626,4 +631,29 @@ func (r *Repository) Export(ctx context.Context, query ExportQuery) ([]Record, e
 		return nil, fmt.Errorf("export audit log: %w", err)
 	}
 	return records, nil
+}
+
+// exportSeqRange finds the first and last chained seq whose time is inside
+// the window. Time order can differ from seq order, so the range can hold
+// records outside the window.
+func (r *Repository) exportSeqRange(ctx context.Context, from, to time.Time) (first, last int64, found bool, err error) {
+	conditions := []string{"seq > 0"}
+	arguments := []any{}
+	if !from.IsZero() {
+		conditions = append(conditions, "occurred_at >= ?")
+		arguments = append(arguments, from.UTC().Format(time.RFC3339Nano))
+	}
+	if !to.IsZero() {
+		conditions = append(conditions, "occurred_at < ?")
+		arguments = append(arguments, to.UTC().Format(time.RFC3339Nano))
+	}
+	statement := `SELECT MIN(seq), MAX(seq) FROM audit_log WHERE ` + strings.Join(conditions, " AND ")
+	var low, high sql.NullInt64
+	if err := r.db.QueryRowContext(ctx, r.db.Bind(statement), arguments...).Scan(&low, &high); err != nil {
+		return 0, 0, false, fmt.Errorf("export audit log window: %w", err)
+	}
+	if !low.Valid || !high.Valid {
+		return 0, 0, false, nil
+	}
+	return low.Int64, high.Int64, true, nil
 }
