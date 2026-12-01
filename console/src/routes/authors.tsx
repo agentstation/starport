@@ -112,7 +112,7 @@ function AuthorsPage() {
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search authors"
           aria-label="Search authors"
-          className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-4"
+          className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3"
         />
       </label>
       {body}

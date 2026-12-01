@@ -237,7 +237,7 @@ function ProvidersPage() {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search providers"
             aria-label="Search providers"
-            className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-4"
+            className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3"
           />
         </label>
         <Select
