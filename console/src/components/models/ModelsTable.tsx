@@ -194,15 +194,15 @@ function ModelCell({ model }: { model: Model }) {
 }
 
 // IdCell renders the routable id in dim mono with a copy affordance
-// that appears on row hover.
+// that appears on row hover and whenever keyboard focus is in the row.
 function IdCell({ model }: { model: Model }) {
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <span className="min-w-0 truncate font-mono text-xs text-text-3">
         {model.id}
       </span>
-      <span className="shrink-0 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-        <CopyButton text={model.id} />
+      <span className="shrink-0 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100">
+        <CopyButton text={model.id} subject={model.id} />
       </span>
     </div>
   );
