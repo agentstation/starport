@@ -498,7 +498,9 @@ func TestFleetFailoverQualification(t *testing.T) {
 			limit, control, splitAdmitted, oldCount, promotedCount, afterRedirect, statuses, total, overAdmitted)
 
 		require.Less(t, time.Since(started), time.Hour, "the scenario must stay inside one rate-limit window")
-		require.LessOrEqual(t, afterRedirect, limit-promotedCount, "the promoted node enforces the limit against its own count")
+		// A store error after the reconnect writes no increment, so the exact count holds through transient failures.
+		require.EqualValues(t, limit-promotedCount, afterRedirect, "the promoted node admits again up to the limit against its own count")
+		require.Positive(t, statuses[http.StatusTooManyRequests], "the promoted node refuses requests above its own count")
 		require.LessOrEqual(t, overAdmitted, int64(splitAdmitted), "over-admission cannot exceed the admissions that only the old primary acknowledged")
 		require.LessOrEqual(t, total, int64(2*limit), "one promotion cannot admit more than twice the limit in one window")
 	})
