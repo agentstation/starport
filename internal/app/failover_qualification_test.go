@@ -498,11 +498,16 @@ func TestFleetFailoverQualification(t *testing.T) {
 			limit, control, splitAdmitted, oldCount, promotedCount, afterRedirect, statuses, total, overAdmitted)
 
 		require.Less(t, time.Since(started), time.Hour, "the scenario must stay inside one rate-limit window")
-		// A store error after the reconnect writes no increment, so the exact count holds through transient failures.
-		require.EqualValues(t, limit-promotedCount, afterRedirect, "the promoted node admits again up to the limit against its own count")
-		require.Positive(t, statuses[http.StatusTooManyRequests], "the promoted node refuses requests above its own count")
-		require.LessOrEqual(t, overAdmitted, int64(splitAdmitted), "over-admission cannot exceed the admissions that only the old primary acknowledged")
-		require.LessOrEqual(t, total, int64(2*limit), "one promotion cannot admit more than twice the limit in one window")
+		// Each counter write checks the approved incarnation in the same script.
+		// The promoted node has another identity, so it refuses each write.
+		require.Zero(t, afterRedirect, "a gateway bound to the old identity admits nothing on the promoted node")
+		// The redirect closes each pooled connection. The first command on a closed
+		// connection can fail as a transient store error before it reaches the fence.
+		require.Equal(t, 2*limit, statuses[http.StatusServiceUnavailable]+statuses[http.StatusInternalServerError], "each request gets a fence refusal or a transient store error")
+		require.LessOrEqual(t, statuses[http.StatusInternalServerError], len(fleet.gateways), "at most one transient store error for each gateway connection")
+		require.EqualValues(t, control, failoverRateCount(t, promoted, subject), "refused requests leave no increment on the promoted node")
+		require.Zero(t, overAdmitted, "the window admits no request above the limit")
+		require.EqualValues(t, limit, total, "the fleet admits exactly the limit in one window")
 	})
 
 	t.Run("spend-budget", func(t *testing.T) {

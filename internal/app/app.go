@@ -482,7 +482,13 @@ func (b *runtimeBuilder) openConcepts() error {
 	if err != nil {
 		return fmt.Errorf("open provider credential repository: %w", err)
 	}
-	b.rateLimits, err = ratelimit.Open(b.application.store, nil)
+	// A shared deployment fences counters with the budget recovery authority,
+	// so a promoted Valkey node cannot admit again what only the old primary counted.
+	if b.application.budget != nil && b.application.budget.shared != nil {
+		b.rateLimits, err = ratelimit.OpenFenced(b.application.budget.shared, nil)
+	} else {
+		b.rateLimits, err = ratelimit.Open(b.application.store, nil)
+	}
 	if err != nil {
 		return fmt.Errorf("open rate-limit repository: %w", err)
 	}
