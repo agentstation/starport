@@ -71,7 +71,7 @@ A local gateway does not read the recovery approval. A closed approval does not 
      --json
    ```
 
-5. Copy `manifest_sha256` and `deployment_id` from the output to a location outside the backup set.
+5. Copy `manifest_sha256` and `deployment_id` from the output to a location outside the backup set. Set `BACKUP_SHA256` to that `manifest_sha256` value.
 6. Verify the set:
 
    ```bash
@@ -79,8 +79,6 @@ A local gateway does not read the recovery approval. A closed approval does not 
      --directory "$BACKUP_DIR" \
      --manifest-sha256 "$BACKUP_SHA256"
    ```
-
-   Set `BACKUP_SHA256` to the retained `manifest_sha256` value before you run the command.
 
 **Expected result:** `backup close` prints the record with `"Open": false`. The verify command prints a line like this example:
 
@@ -285,6 +283,8 @@ A restore is a coordinated recovery. It imports the backup set into empty target
 
 **Related settings:** `STARPORT_DEPLOYMENT_ID`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_CATALOG_STATE_DIR`, and the storage settings of the target.
 
+## Activation reference
+
 The activation keeps admission closed through history replay and catalog preparation. It releases the blob store first, the KV store second, and the SQL store last. It does not start a gateway or send provider requests. The `--timeout` value limits one run of the command. It is not a recovery-time objective.
 
 ### History package
@@ -302,7 +302,7 @@ The history package records the external facts of the interval between the backu
 
 The command writes no step for activity after the backup. If the source admitted work after the backup, this package cannot account for it. A missing history cannot prove zero spend, restored permission, or a safe provider retry.
 
-`starport backup apply-history` alone does not prepare the catalog or activate stores. Do not run it before this procedure.
+Do not run `starport backup apply-history` alone. It does not prepare the catalog or activate stores.
 
 ### Activation request
 
@@ -310,9 +310,9 @@ The request file is a private JSON file of 64 KiB or smaller. On POSIX systems, 
 
 | Field | Rule |
 | --- | --- |
-| `Prepare` | The backup directory, manifest digest, scratch directory, operation, and files directory of step 3. |
+| `Prepare` | The backup directory, manifest digest, scratch directory, operation, and files directory, as in restore step 3. |
 | `History` | The same backup directory, manifest digest, scratch directory, and operation as `Prepare`. It adds the history directory and digest, the target digest, the history journal directory, the Valkey identity, and the attestation. |
-| `History.ExpectedTargetSHA256` | For a restore, `target_sha256` from the import inspection of step 6. For an adoption, `target_sha256` from the `write-history` result. It cannot be empty. |
+| `History.ExpectedTargetSHA256` | For a restore, `target_sha256` from the import inspection of restore step 6. For an adoption, `target_sha256` from the `write-history` result. It cannot be empty. |
 | `History.Attestation.complete_interval` | Must be `true`. |
 | `ActivationDirectory` | A private directory apart from the backup, file, history, and journal directories. |
 | `PreserveTargetWorkspace` | Must be `true`. |
