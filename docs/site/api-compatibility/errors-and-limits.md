@@ -52,6 +52,7 @@ Starport refuses some requests before it calls a provider. Other errors come fro
 | `401` | `authentication_error` | `Not authenticated` | The route needs a caller and the request has none. |
 | `401` | `authentication_error` | `Provider credentials are not configured.` | The gateway API key is valid, but the gateway has no provider credential for the selected provider. Add a provider credential, or select another model. |
 | `402` | `permission_error` | `Insufficient quota: <scope> <dimension> budget exhausted for the current <interval> window` | A gateway budget is empty. Refer to [Budgets](#budgets). |
+| `402` | `permission_error` | `The request exceeds available budget capacity.` | The budget that is left cannot hold the largest possible cost of the request. Refer to [Budgets](#budgets). |
 | `403` | `permission_error` | `Insufficient API key scope`, `Admin access required`, `API key is disabled`, or `Account or key access denied` | The key cannot use the route. |
 | `404` | `not_found_error` | `The requested endpoint does not exist`, or a message that names the missing resource | The route, model, preset, file, or job does not exist for this account. |
 | `405` | `invalid_request_error` | `Method not allowed` | The route does not accept the HTTP method. |
@@ -104,16 +105,9 @@ After a gateway `429` refusal, send the request again after the `Retry-After` va
 
 ## Budgets
 
-A budget limits spend or tokens for an account, a key, or a team in an interval. Starport reserves budget before each provider attempt. `STARPORT_BUDGET_ADMISSION_MODE=atomic` is the only supported mode. Only routes that start paid work check a budget. A read of a job or a file does not.
+A budget limits spend or tokens for an account, a key, or a team in an interval. Starport reserves budget before each provider attempt. `STARPORT_BUDGET_ADMISSION_MODE=atomic` is the only supported mode. Only routes that start paid work check a budget. A read of a job or a file does not. A cache hit does not skip a required budget check.
 
-These headers report the state of each budget:
-
-| Header | Meaning |
-| --- | --- |
-| `X-Starport-Budget-Spend-Limit`, `-Remaining`, `-Reset`, `-Scope` | The spend budget, in nano-USD |
-| `X-Starport-Budget-Tokens-Limit`, `-Remaining`, `-Reset`, `-Scope` | The token budget |
-
-A cache hit does not skip a required budget check. Refer to [Keys and roles](../start/keys-and-roles.md) for the scopes and limits of a key.
+[Limits and budgets](../operate-starport/accounts-and-teams.md#limits-and-budgets) owns the budget fields, the `X-Starport-Budget-*` response headers, and the budget refusals. Refer to [Keys and roles](../start/keys-and-roles.md) for the scopes and limits of a key.
 
 ## Request limits
 
@@ -141,39 +135,75 @@ STARPORT_GUARDRAILS_MODERATION_MODEL=<provider>/<moderation-model>
 STARPORT_GUARDRAILS_MODERATION_THRESHOLD=0.5
 ```
 
-`STARPORT_GUARDRAILS_MODERATION_THRESHOLDS` sets one threshold for each category, as `<category>=<score>` pairs. A check that cannot run refuses the text. The moderation model must be a callable offering. Its call has its own usage record.
+`STARPORT_GUARDRAILS_MODERATION_THRESHOLDS` sets one threshold for each category, as comma-separated `<category>=<score>` pairs, for example `violence=0.8,self-harm=0.2`. The moderation model gives each category a score from 0 to 1. A category threshold of `0` refuses each text, because each score is at or above 0. A check that cannot run refuses the text. The moderation model must be a callable offering. The moderation call uses the account and the gateway API key of the checked request.
 
 A refusal returns `400` with the type `guardrail_refusal`. In a stream, Starport checks the reply in windows of 8 KiB. A refusal in a stream stops the stream. On the OpenAI family, the `[DONE]` line does not come. On the OpenRouter family, one last chunk holds the error.
 
-The usage record of each checked request has `guardrail_verdict` (`allow`, `redact`, or `refuse`) and `guardrail_check`. `GET /api/v1/admin/info` shows the configured checks in `guardrails.checks` and the PII mode in `guardrails.pii_mode`. This route needs the `admin` or `admin:read` scope.
+The usage record of each checked request has `guardrail_verdict` (`allow`, `redact`, or `refuse`). Only a refused request also has `guardrail_check`, the name of the check that refused it, with `status_code` `400` and `error_class` `guardrail_refusal`. Each moderation call writes its own usage record with the operation `moderations`. The request ID of that record is the request ID of the checked request with `-guardrail` at the end. `GET /api/v1/admin/info` shows the configured checks in `guardrails.checks` and the PII mode in `guardrails.pii_mode`. This route needs the `admin` or `admin:read` scope.
 
 ### Verify a guardrail
 
 **Audience:** an operator who turns on a guardrail, or a developer who tests a gateway with guardrails.
 
-**Before you start:** The operator sets `STARPORT_GUARDRAILS_CHECKS=pii` and restarts the gateway. Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `chat:write` and `activity:read` scopes. The examples use synthetic data only.
+**Before you start:**
+
+- The operator sets `STARPORT_GUARDRAILS_CHECKS=pii,moderation` and `STARPORT_GUARDRAILS_MODERATION_MODEL` to a model with the `moderations` operation, and then restarts the gateway.
+- Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `chat:write` and `activity:read` scopes.
+- The examples use synthetic data only.
 
 **Steps:**
 
-1. Send a prompt with a synthetic email address:
+1. Set a chat model. Define a function that sends one chat request with its own request ID, and then reads the usage records of that request and of its moderation calls:
 
    ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     -H "Content-Type: application/json" \
-     -d '{"model":"<provider>/<model>","messages":[{"role":"user","content":"Repeat this text: contact jane@example.com"}]}' \
-     "$STARPORT_URL/v1/chat/completions"
+   MODEL="<provider>/<model>"
+   send_checked() {
+     REQUEST_ID="guardrail-$(date +%s)-$RANDOM"
+     jq -n --arg model "$MODEL" --arg text "$1" \
+       '{model: $model, messages: [{role: "user", content: $text}]}' > guardrail.json
+     curl -sS -w '\nHTTP %{http_code}\n' \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       -H "Content-Type: application/json" \
+       -H "X-Request-Id: $REQUEST_ID" \
+       -d @guardrail.json \
+       "$STARPORT_URL/v1/chat/completions"
+     sleep 1
+     for ID in "$REQUEST_ID" "$REQUEST_ID-guardrail"; do
+       curl --fail-with-body \
+         -H "Authorization: Bearer $STARPORT_API_KEY" \
+         "$STARPORT_URL/api/v1/activity?request_id=$ID" \
+         | jq -c '.data[] | {request_id, operation, guardrail_verdict, guardrail_check, status_code, error_class}'
+     done
+   }
    ```
 
-2. Read the newest redacted request in the activity:
+2. Send a prompt with a synthetic email address:
 
    ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/api/v1/activity?guardrail=redact" | jq '.data[0] | {guardrail_verdict, guardrail_check}'
+   send_checked "Repeat this text: contact jane@example.com"
    ```
 
-**Expected result:** In `redact` mode, the provider gets `[redacted-email]` in place of the address, so the reply cannot repeat the address. The activity record shows `"guardrail_verdict": "redact"` and `"guardrail_check": "pii"`. In `refuse` mode, step 1 returns `400`:
+3. Send a prompt with no personal data:
+
+   ```bash
+   send_checked "Name three colors."
+   ```
+
+4. Optional: prove a moderation refusal. The operator sets `STARPORT_GUARDRAILS_MODERATION_THRESHOLDS=violence=0` and restarts the gateway. Then send the prompt of step 3 again:
+
+   ```bash
+   send_checked "Name three colors."
+   ```
+
+   `violence` is a category of the OpenAI moderation models. For another moderation model, use a category name that its response has. Refer to [Moderation](embeddings-and-ranking.md#moderation). Remove the setting after the test.
+
+**Expected result:**
+
+- Step 2 with the default `redact` mode: `HTTP 200`. The provider gets `[redacted-email]` in place of the address, so the reply cannot repeat the address. The record with your request ID shows `"guardrail_verdict": "redact"` and `"guardrail_check": null`.
+- Step 3: `HTTP 200`. The record with your request ID shows `"guardrail_verdict": "allow"`. One record or more with the request ID that ends in `-guardrail` show `"operation": "moderations"`. These are the moderation calls for the prompt and the reply.
+- Step 4: `HTTP 400` with the type `guardrail_refusal` and a message such as `guardrail moderation refused the request: moderation category violence scored 0.00 at threshold 0.00`. The record with your request ID shows `"guardrail_verdict": "refuse"`, `"guardrail_check": "moderation"`, `"status_code": 400`, and `"error_class": "guardrail_refusal"`. No provider gets the chat request.
+
+In `refuse` mode, step 2 returns `HTTP 400`:
 
 ```json
 {
@@ -184,7 +214,12 @@ The usage record of each checked request has `guardrail_verdict` (`allow`, `reda
 }
 ```
 
-**If it fails:** A request without a verdict means that the gateway did not load the check. Ask the operator to read `guardrails.checks` in `GET /api/v1/admin/info`, and to restart the gateway after a change. A `400` refusal for each request with the `moderation` check can mean that the moderation model cannot run. Make sure that the moderation model is in the model list. Refer to [Moderation](embeddings-and-ranking.md#moderation) to call the model directly.
+**If it fails:**
+
+- A record without a verdict means that the gateway did not load the check. Ask the operator to read `guardrails.checks` in `GET /api/v1/admin/info`, and to restart the gateway after a change.
+- No record with your request ID: the gateway did not write the record yet. Read the activity again with the same request ID.
+- No record that ends in `-guardrail`: the `moderation` check is not on.
+- A `400` refusal for each request, with `check could not evaluate` in the message, means that the moderation model cannot run. Make sure that the moderation model is in the model list and that a provider credential can pay for it. Refer to [Moderation](embeddings-and-ranking.md#moderation) to call the model directly.
 
 **Related settings:** `STARPORT_GUARDRAILS_CHECKS`, `STARPORT_GUARDRAILS_PII_MODE`, `STARPORT_GUARDRAILS_MODERATION_MODEL`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLD`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLDS`.
 
