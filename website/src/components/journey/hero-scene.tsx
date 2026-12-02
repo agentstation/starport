@@ -21,8 +21,11 @@ const HERO_FRAME = { x: 1025, y: 60, w: 2480, h: 1780 };
 // A phone frame shows the host alone. Text keeps its screen-pixel floor, so
 // at the whole-world zoom (0.15) the labels overlap. This frame keeps the
 // zoom near 0.22, where each label fits its part; the app and the providers
-// sit past the edges, and the journey below shows them.
-const HERO_FRAME_COMPACT = { x: 1070, y: 120, w: 1600, h: 2000 };
+// sit past the edges, and the journey below shows them. The width sets the
+// zoom on a phone, and at that zoom the host chips take two rows. The frame
+// sits low enough to show both rows and ends above the server machine
+// (y 1160) from 360 px up.
+const HERO_FRAME_COMPACT = { x: 1070, y: 140, w: 1600, h: 2000 };
 const COMPACT_WIDTH = 520;
 
 // The camera for a still of the given size: the frame it shows and the zoom

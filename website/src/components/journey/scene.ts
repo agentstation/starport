@@ -502,8 +502,8 @@ export class Scene {
   chip(label: string, x: number, y: number, alpha: number, lit: number, color: Rgb, align: 'left' | 'center' | 'right' = 'left', maxW = this.px(290)) {
     if (alpha <= 0.01) return 0;
     const { ctx, palette } = this;
+    const w = this.chipWidth(label, maxW);
     const value = this.face(label, 10.5, 500);
-    const w = Math.max(this.px(24), Math.min(ctx.measureText(value).width + this.px(24), maxW));
     const h = this.px(22);
     const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     this.roundRect(left, y - h / 2, w, h, h / 2);
@@ -514,6 +514,12 @@ export class Scene {
     ctx.stroke();
     this.text(value, left + this.px(12), y, mixRgb(palette.muted, palette.ink, 0.4 + lit * 0.6), alpha);
     return w;
+  }
+
+  // The width a chip takes for its label, so a row can wrap before it.
+  chipWidth(label: string, maxW = this.px(290)) {
+    const value = this.face(label, 10.5, 500);
+    return Math.max(this.px(24), Math.min(this.ctx.measureText(value).width + this.px(24), maxW));
   }
 
   // Sets the font for a label and returns the label without its backticks:
