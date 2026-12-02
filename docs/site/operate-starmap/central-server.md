@@ -70,7 +70,7 @@ The health, readiness, and OpenAPI routes need no credential. A provider credent
 
 ## Publication to replicas
 
-Each replica holds one stream connection to the server. The server sends each new publication on that stream, so a push hop adds no poll interval to the freshness age. A stream that fails three times in a row falls back to a poll.
+A replica opens one stream connection to the server at its first source read. In a fleet, the replica that holds the catalog lease reads the source. The server sends each new publication on that stream, so a push hop adds no poll interval to the freshness age. A stream that fails three times in a row falls back to a poll.
 
 A `401` or a `403` from the server stops the subscription of the replica. Starport has no channel that tells the subscription about a new credential. Correct `STARPORT_CATALOG_SOURCE_API_KEY` as in step 5 of the procedure below, and then restart the replica.
 
