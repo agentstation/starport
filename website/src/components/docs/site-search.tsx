@@ -16,6 +16,7 @@ import {
 } from 'react';
 
 import { DocsSearch, SEARCH_INDEX_URL, type SearchIndex, type SearchText, searchTextUrl } from '@/lib/docs-search';
+import { type SearchOutcome, searchKey, searchView } from '@/lib/docs-search-view';
 
 // The search dialog. It is part of the page script, so a click or the hot
 // key shows it and focuses its input at once. The reader can type while the
@@ -78,14 +79,12 @@ async function find(query: string): Promise<Item[]> {
   });
 }
 
-type Outcome = { query: string; items: Item[] } | { query: string; failed: true };
-
 function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const [query, setQuery] = useState('');
-  const [outcome, setOutcome] = useState<Outcome>();
+  const [outcome, setOutcome] = useState<SearchOutcome<Item>>();
   const [activeId, setActiveId] = useState<string>();
 
   // A pointer or the focus on a search button starts the index load.
@@ -125,11 +124,8 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
     };
   }, [open, query, searching]);
 
-  // While a search runs, the list keeps the last results.
-  const loading = searching && outcome?.query !== query;
-  const items = searching && outcome && 'items' in outcome ? outcome.items : undefined;
-  const failed = searching && !loading && outcome !== undefined && 'failed' in outcome;
-  const active = items?.find((item) => item.id === activeId) ?? items?.[0];
+  const view = searchView(query, outcome, activeId);
+  const { loading, items, failed, active, status } = view;
   const optionId = (item: Item) => `${listId}-${items!.indexOf(item)}`;
 
   const select = (item: Item) => {
@@ -137,24 +133,20 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
     onOpenChange(false);
   };
 
+  // While a search runs, the list shows the results of the earlier text and
+  // the keys do nothing: Enter must not open a result for that text.
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (!items || items.length === 0 || event.nativeEvent.isComposing) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const index = active ? items.indexOf(active) : 0;
-      const next = items.at((index + (event.key === 'ArrowDown' ? 1 : -1)) % items.length)!;
-      setActiveId(next.id);
-      document.getElementById(optionId(next))?.scrollIntoView({ block: 'nearest' });
-      event.preventDefault();
-    } else if (event.key === 'Enter' && active) {
-      select(active);
-      event.preventDefault();
+    if (event.nativeEvent.isComposing) return;
+    const action = searchKey(view, event.key);
+    if (!action) return;
+    if ('move' in action) {
+      setActiveId(action.move.id);
+      document.getElementById(optionId(action.move))?.scrollIntoView({ block: 'nearest' });
+    } else {
+      select(action.open);
     }
+    event.preventDefault();
   };
-
-  let status = '';
-  if (loading) status = 'Searching';
-  else if (failed) status = 'Search is not available';
-  else if (items) status = items.length === 0 ? 'No results found' : `${items.length} results`;
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange} handle={dialogHandle}>
@@ -209,7 +201,13 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
             <p className="border-t py-12 text-center text-sm text-fd-muted-foreground">Search is not available. Try again.</p>
           ) : null}
           {items ? (
-            <div id={listId} role="listbox" aria-label="Results" className="flex max-h-[460px] w-full flex-col overflow-y-auto border-t p-1">
+            <div
+              id={listId}
+              role="listbox"
+              aria-label="Results"
+              aria-busy={loading}
+              className="flex max-h-[460px] w-full flex-col overflow-y-auto border-t p-1"
+            >
               {items.length === 0 ? (
                 <p role="presentation" className="py-12 text-center text-sm text-fd-muted-foreground">
                   No results found
