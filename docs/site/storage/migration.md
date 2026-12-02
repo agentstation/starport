@@ -30,7 +30,7 @@ Each row strands the previous data. The new store does not contain the old keys,
 | A backup set to stores of the same recipe | Coordinated recovery |
 | Local recipe data to the shared recipe | Coordinated recovery into empty shared stores. Refer to [Local data to the shared recipe](#local-data-to-the-shared-recipe). |
 | A shared deployment of v1.3.0 or later to this release | Stop every replica, and upgrade every replica together. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
-| A shared deployment of v1.2.1 or earlier to this release | Namespace migration into new, empty shared stores. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
+| A shared deployment of v1.2.1 or earlier to this release | Not supported. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
 
 ## Move the catalog runtime directory
 
@@ -106,7 +106,7 @@ A local gateway does not read the recovery approval at startup, so `starport bac
 - Provision Valkey, PostgreSQL, and an object store bucket for the shared recipe. Each store must be empty. The [fleet requirements](../operate-starport/fleet.md#fleet-requirements) apply.
 - Do not run `starport fleet init` on these stores. The activation approves them.
 - Write the target configuration. Use the same `STARPORT_DEPLOYMENT_ID` and the same master key as the local deployment. The `deployment_id` value of the `backup create` output gives the local deployment ID.
-- Set `STARPORT_CONFIG_MANAGEMENT=local` in the target configuration. The Valkey recipe selects shared configuration management by default. The restore writes no shared configuration revision, and a gateway under shared management without a revision refuses to start. To use shared management after the move, refer to **Switch to shared management** below.
+- Set `STARPORT_CONFIG_MANAGEMENT=local` in the target configuration. The Valkey recipe selects shared configuration management by default. The restore writes no shared configuration revision, and a gateway under shared management without a revision refuses to start. To use shared management after the move, refer to [Switch to shared management](#switch-to-shared-management).
 - Give each shared gateway a new, empty catalog state directory.
 
 **Steps:**
@@ -133,7 +133,25 @@ A local gateway does not read the recovery approval at startup, so `starport bac
 
 **Related settings:** `STARPORT_DEPLOYMENT_ID`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_CONFIG_MANAGEMENT`, `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_SQL_MODE`, `STARPORT_FILES_BACKEND`, and `STARPORT_CATALOG_STATE_DIR`.
 
-**Switch to shared management:** Do this step after the parity checks pass.
+**Join a second replica:** Use the same target configuration with a different `STARPORT_INSTANCE_ID` and a new, empty catalog state directory. Do not run `backup prepare`, `backup activate`, or `fleet init` again. The replica loads the catalog generation that the activation accepted and accepts the same keys. Run `starport auth rotate` on the replica to make its local admin token. Refer to [Add a replica](../operate-starport/fleet.md#add-a-replica).
+
+**Roll back:** You can roll back while the local stores are unchanged.
+
+1. Stop and fence every shared gateway.
+2. Remove the local fence, and start the local gateway with the local configuration.
+3. Check `/health/ready`.
+
+The local gateway serves the records of the capture. Records that the shared deployment wrote after activation stay in the shared stores. The local deployment does not receive them. Reconcile that usage and spend separately.
+
+**Limits:**
+
+- After the move, the shared catalog head has a recovery origin and no refresh lease. The first gateway that gets the lease publishes the same generation again at the next revision. A baseline promotion after the move completes only while a running gateway holds the refresh lease.
+- If you ran `starport migrate runtime prepare` on the local deployment, its receipt moves too. On the shared target, the same operation ID then refuses because the store identity is different. Use a new operation ID.
+- This release does not qualify this move for production.
+
+### Switch to shared management
+
+Do these steps after the parity checks pass.
 
 1. With the target configuration, write the first shared revision from the local catalog values:
 
@@ -151,25 +169,9 @@ A local gateway does not read the recovery approval at startup, so `starport bac
 
    The command prints `"shared"`. Refer to [Shared management](../configure/precedence.md#shared-management).
 
-**Join a second replica:** Use the same target configuration with a different `STARPORT_INSTANCE_ID` and a new, empty catalog state directory. Do not run `backup prepare`, `backup activate`, or `fleet init` again. The replica loads the catalog generation that the activation accepted and accepts the same keys. Run `starport auth rotate` on the replica to make its local admin token. Refer to [Add a replica](../operate-starport/fleet.md#add-a-replica).
-
-**Roll back:** You can roll back while the local stores are unchanged.
-
-1. Stop and fence every shared gateway.
-2. Remove the local fence, and start the local gateway with the local configuration.
-3. Check `/health/ready`.
-
-The local gateway serves the records of the capture. Records that the shared deployment wrote after activation stay in the shared stores. The local deployment does not receive them. Reconcile that usage and spend separately.
-
-**Limits:**
-
-- After the move, the shared catalog head has a recovery origin and no refresh lease. The first gateway that gets the lease publishes the same generation again at the next revision. A baseline promotion after the move completes only while a running gateway holds the refresh lease.
-- If you ran `starport migrate runtime prepare` on the local deployment, its receipt moves too. On the shared target, the same operation ID then refuses because the store identity is different. Use a new operation ID.
-- This release does not qualify this move for production.
-
 ## Shared deployments of earlier releases
 
-This section is the upgrade procedure for a shared deployment. Complete it before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release never reads unprefixed records, and it never copies them.
+This section is the upgrade procedure for a shared deployment. Complete it before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release does not read or copy unprefixed records.
 
 **A shared deployment of v1.3.0 or later.** It uses the namespace of this release. Upgrade every replica together:
 
@@ -180,28 +182,8 @@ This section is the upgrade procedure for a shared deployment. Complete it befor
 
 Do not run replicas of two releases in one fleet. A replica of an older release writes audit records without a chain position, and the audit chain then shows a break. After the migrations, an older release refuses to start, because startup rejects an unknown migration history.
 
-To keep a backup before the upgrade, follow [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment). The backup closes recovery approval, so a shared gateway then refuses to start. Before you close approval, keep a copy of the open approval record. After the upgrade, open the deployment with [Adopt a populated deployment in place](backup-and-restore.md#adopt-a-populated-deployment-in-place).
+To keep a backup before the upgrade, follow [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment). The backup closes recovery approval, so a shared gateway then refuses to start. After the upgrade, open the deployment with [Adopt a populated deployment in place](backup-and-restore.md#adopt-a-populated-deployment-in-place).
 
-**A shared deployment of v1.2.1 or earlier.** Do not start a gateway of this release on its stores. Move the data with a namespace migration:
+**A shared deployment of v1.2.1 or earlier.** This release does not support a direct upgrade. The backup commands need the current relational schema, and the PostgreSQL schema of v1.2.1 does not have the recovery approval table. Starport has no supported command that prepares that schema for a capture. Do not start a gateway of this release on these stores.
 
-1. Stop and fence every writer of the source deployment, and close recovery approval with this release.
-2. Capture the unprefixed records. Set `FENCE_REF` and `KEY_REF` as in [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment). The selected Valkey database must belong only to this deployment:
-
-   ```bash
-   starport backup create \
-     --destination "/private/backups/namespace-migration" \
-     --operation "namespace-migration" \
-     --fencing-evidence "$FENCE_REF" \
-     --key-reference "$KEY_REF" \
-     --unprefixed-valkey \
-     --json
-   ```
-
-3. Verify the set, and keep `manifest_sha256` outside it.
-4. Restore the set into new, empty shared stores. Run every step of [Restore a backup set](backup-and-restore.md#restore-a-backup-set). Preparation writes the records into the namespace of this release.
-
-**Expected result:** The capture reports the captured record count and the reference checks. The count of processed records in preparation is equal to the count in the manifest. An expired record stays expired.
-
-**If it fails:** The capture refuses a database that also holds namespaced records, a database with an import barrier, an unknown backend identity, and cluster mode. Invalid account, credential, budget, file, or catalog references also cause a refusal. The source stays unchanged and is the rollback path.
-
-The migration does not write to both stores, delete the old records, or switch running gateways. Keep both deployments fenced until the activation is complete. This release does not qualify this migration for production.
+Instead, keep the deployment on its release. To move to this release, initialize a new deployment on new, empty stores with [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). Then create the gateway API keys, accounts, provider credentials, and other records again in the new deployment.
