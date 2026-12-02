@@ -19,10 +19,10 @@ curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/ad
 | Field | Route | Meaning |
 | --- | --- | --- |
 | `runtime.usable` | catalog status | The runtime serves a catalog now. |
-| `runtime.fallback` | catalog status | The runtime serves the embedded baseline. |
+| `runtime.fallback` | catalog status | `true` while the runtime has no generation from its upstream source. `runtime.fallback_reason` is `awaiting_source` or `source_unavailable`. The flag does not name the generation that routes. |
 | `freshness.catalog` | catalog status | `current`, `warn`, `critical`, or `unknown`. |
 | `route_validation.state` | catalog status | `unknown`, `pending`, `accepted`, or `rejected`. |
-| `providers[].operator_credential.state` | provider status | `ready`, `not_configured`, `denied`, `invalid`, `unavailable`, or `refreshing`. |
+| `providers[].operator_credential.state` | provider status | The state of the environment credential of the provider: `ready`, `not_configured`, `denied`, `invalid`, `unavailable`, or `refreshing`. It does not report shared or BYOK credentials. |
 
 ## No usable provider credential
 
@@ -30,16 +30,29 @@ A model can be in the catalog while no provider can carry a request for it. Cata
 
 **Symptom.** `starport models search <name>` finds the model. A request to the model fails with a provider credential error.
 
-**Check.** In the provider status, find the provider of the model. The value `not_configured` with the reason `credential_not_configured` means that the gateway has no credential for that provider.
+**Check.** Each account uses its own credential sources. Find the account of the failed request and the provider of the model. Then read the strategy of the account and the shared credentials of the provider. The second command needs the `admin` scope.
 
-**Correction.** Set a credential that the Starmap profile of the provider declares, or use a secret reference. Refer to [Provider credentials](../configure/provider-credentials.md). Then refresh the provider credentials, or restart the gateway:
+```bash
+ACCOUNT_ID="<account-id>"
+PROVIDER_ID="<provider-id>"
+curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/accounts/$ACCOUNT_ID" | jq '{credential_strategy, byok_policy, access}'
+curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/providers/$PROVIDER_ID/credentials" | jq '.credentials[] | {id, access, grants}'
+```
+
+- `credential_strategy` gives the sources that the account tries, in order. `byok_only` uses only a BYOK credential of the account. Refer to [Order of the sources](../configure/provider-credentials.md#order-of-the-sources).
+- A shared credential serves the account only when its `access` is `open`, or its `access` is `granted` and its `grants` include the account.
+- If the strategy allows the environment credential, read the provider status. The value `not_configured` with the reason `credential_not_configured` means that the gateway has no environment credential for that provider.
+
+**Correction.** Give the account a credential in a source that its strategy allows: an environment credential, a shared credential with access for the account, or a BYOK credential. Refer to [Provider credentials](../configure/provider-credentials.md). For an environment credential, set a credential that the Starmap profile of the provider declares, or use a secret reference. Then refresh the provider credentials, or restart the gateway:
 
 ```bash
 curl -sS -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/providers/refresh" | jq '{failure_count, failures, configured_providers}'
 ```
 
-**Verification.** `failure_count` is `0`, and `configured_providers` names the provider. Each item in `failures` names a `provider_id` and a `reason` without the secret. Read the provider status again. The state of the provider is `ready`.
+**Verification.** For an environment credential, `failure_count` is `0`, and `configured_providers` names the provider. Each item in `failures` names a `provider_id` and a `reason` without the secret. Read the provider status again. The state of the provider is `ready`. For a shared or BYOK credential, send a request as the account. Refer to [Check a credential from an allowed account](../configure/provider-credentials.md#check-a-credential-from-an-allowed-account).
 
 ## Provider incident
 
@@ -71,7 +84,7 @@ The startup policy `require_authority` binds catalog permission to one Starmap a
 
 **Symptom.** `freshness.catalog` is `warn` or `critical`, or `freshness.source_check` is `critical`.
 
-**Check.** If `runtime.fallback` is `false`, the accepted head still routes and the source is late. If `runtime.fallback` is `true`, the gateway serves the embedded baseline.
+**Check.** If `runtime.fallback` is `false`, the runtime has a generation from its source, the accepted head still routes, and the source is late. If `runtime.fallback` is `true`, the runtime has no generation from its source. Read `runtime.fallback_reason` for the cause, and `route_validation.accepted.generation_id` for the generation that routes.
 
 **Correction.** Restore the source. Then start a refresh, and read the run at the `Location` header that the route returns:
 

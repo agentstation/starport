@@ -48,7 +48,7 @@ The console session uses a cookie. You do not paste a gateway API key into the b
 
 ## Logs and request IDs
 
-Starport writes logs to a stream. The default format is JSON and the default output is `stdout`. Each request log line has a `request_id` field. Find the request ID of a failed request, and then search the logs for that value.
+Starport writes logs as JSON lines to standard error (`stderr`), not to `stdout`. Each request log line has a `request_id` field. Find the request ID of a failed request, and then search the logs for that value.
 
 ```bash
 export REQUEST_ID="<request-id>"
@@ -56,7 +56,7 @@ export LOG_FILE="<log-file>"
 grep "\"request_id\":\"$REQUEST_ID\"" "$LOG_FILE"
 ```
 
-The log file is the file where your process manager keeps the gateway output.
+The log file is the file where your process manager keeps the standard error of the gateway. If you start the gateway in a shell, send standard error to a file, for example `starport serve 2>>starport.log`.
 
 ## Read these pages without a session
 
