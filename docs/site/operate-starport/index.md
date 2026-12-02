@@ -7,7 +7,7 @@ summary: Run a Starport gateway or fleet day to day, from authentication, identi
 
 This area is for operators who keep a Starport gateway or fleet in service. It starts after the first installation and the storage selection.
 
-## Topics in this area
+## Reading order
 
 1. [Authentication and the local admin token](authentication.md): the authentication mode, gateway API keys, the local admin token, and how to open the console.
 2. [Identity providers and account selection](identity.md): sign-in with an identity provider, roles, cross-origin clients, and SCIM provisioning.
