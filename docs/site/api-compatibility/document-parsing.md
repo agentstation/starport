@@ -46,7 +46,7 @@ The key needs only the `chat:write` scope. A recognition call uses the provider 
 - The file must be in the request as a `data:` URL or a stored file. Starport does not download a remote URL.
 - The request size limit of the chat request applies to an inline `data:` URL. A stored file does not count toward this limit.
 
-Starport keeps each reading in a gateway memory cache for one hour. The cache key is the account, the bytes, the engine, and the catalog generation. A repeated document does not pay for recognition again. The response has no cache header for the reading.
+Starport keeps each reading in a gateway memory cache for one hour. The cache key is the account, the bytes, the engine, and the catalog generation. A repeated document does not pay for recognition again. The response has no cache header for the reading. The extraction cache works only when `STARPORT_CACHE_ENABLED` and `STARPORT_CACHE_EXTRACTIONS_ENABLED` are both `true`, which are the defaults. Each gateway process has its own extraction cache. On a fleet, a repeated document that goes to another replica is read again, and recognition is paid again. Refer to [Optional caches](../storage/caches.md).
 
 ## Reading usage
 
@@ -66,44 +66,73 @@ The chat response does not show the parser result. The activity record of the re
 
 **Audience:** a developer who sends PDF files to a chat model.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `chat:write` and `activity:read` scopes. Have a PDF with a text layer, for example `report.pdf`.
+**Before you start:**
+
+- Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `chat:write` and `activity:read` scopes.
+- For the `native` engine, have a PDF with a text layer, for example `report.pdf`.
+- For the `recognition` engine, have a scanned PDF with no text layer, for example `scan.pdf`. The catalog must have a model with the `documents-recognition` operation, and a provider credential of the account must pay for it. A PDF in which each page has a text layer gets no recognition, also with the `recognition` engine.
+- To check reuse, keep the extraction cache on and send each request to the same gateway process.
 
 **Steps:**
 
-1. Encode the PDF and make the request body:
+1. Set the inputs. Define a function that sends one question with its own request ID, and then reads the activity record of that request ID:
 
    ```bash
-   base64 < report.pdf | tr -d '\n' > report.b64
-   jq -n --rawfile data report.b64 '{
-     model: "<provider>/<model>",
-     messages: [{role: "user", content: [
-       {type: "text", text: "Give the title of this document."},
-       {type: "file", file: {filename: "report.pdf", file_data: ("data:application/pdf;base64," + $data)}}
-     ]}],
-     plugins: [{id: "file-parser", pdf: {engine: "native"}}]
-   }' > request.json
+   MODEL="<provider>/<model>"
+   PDF=report.pdf
+   ENGINE=native
+   ask_pdf() {
+     REQUEST_ID="pdf-$(date +%s)-$RANDOM"
+     base64 < "$PDF" | tr -d '\n' > document.b64
+     jq -n --rawfile data document.b64 --arg model "$MODEL" --arg engine "$ENGINE" --arg question "$1" '{
+       model: $model,
+       messages: [{role: "user", content: [
+         {type: "text", text: $question},
+         {type: "file", file: {filename: "document.pdf", file_data: ("data:application/pdf;base64," + $data)}}
+       ]}],
+       plugins: [{id: "file-parser", pdf: {engine: $engine}}]
+     }' > request.json
+     curl --fail-with-body \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       -H "Content-Type: application/json" \
+       -H "X-Request-Id: $REQUEST_ID" \
+       -d @request.json \
+       "$STARPORT_URL/api/v1/chat/completions" | jq -r '.choices[0].message.content'
+     sleep 1
+     curl --fail-with-body \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" \
+       | jq '.data[] | {request_id, cache_status, parser_engine, document_pages, native_pages, recognized_pages, extraction_cached, extraction_cost}'
+   }
    ```
 
-2. Send the request:
+2. Ask about the PDF with the `native` engine:
 
    ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     -H "Content-Type: application/json" \
-     -d @request.json \
-     "$STARPORT_URL/api/v1/chat/completions" | jq -r '.choices[0].message.content'
+   ask_pdf "Give the title of this document."
    ```
 
-3. Read the parser fields of the newest activity record:
+3. Ask a different question about the same PDF. A different question makes sure that the response cache does not answer the request:
 
    ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/api/v1/activity?limit=1" \
-     | jq '.data[0] | {parser_engine, document_pages, native_pages, recognized_pages, extraction_cached}'
+   ask_pdf "How many pages does this document have?"
    ```
 
-**Expected result:** Step 2 gives the title of the document. Step 3 shows `"parser_engine": "native"`, `document_pages` equal to the page count of the PDF, `native_pages` equal to `document_pages`, and no `recognized_pages`. If you send the same request again, step 3 shows `"extraction_cached": true`. These results are derived from the code.
+4. Do steps 2 and 3 again with the scanned PDF and the `recognition` engine:
+
+   ```bash
+   PDF=scan.pdf
+   ENGINE=recognition
+   ask_pdf "Give the title of this document."
+   ask_pdf "How many pages does this document have?"
+   ```
+
+**Expected result:** Each command prints the reply and one activity record with the request ID of that command.
+
+- Step 2: `"parser_engine": "native"`, `document_pages` equal to the page count of the PDF, `native_pages` equal to `document_pages`, and `null` for `recognized_pages` and `extraction_cost`.
+- Step 3: `"extraction_cached": true` and the same `document_pages`. `native_pages` and `recognized_pages` are `null`, because a cached reading adds no read pages.
+- Step 4, first request: `"parser_engine": "recognition"` and `recognized_pages` equal to `document_pages`, because Starport sends the full document to the recognition model. `extraction_cost` shows the recognition cost when the catalog has a price for the recognition model.
+- Step 4, second request: `"extraction_cached": true`, and `null` for `recognized_pages` and `extraction_cost`. The second request did not pay for recognition.
 
 **If it fails:**
 
@@ -113,5 +142,9 @@ The chat response does not show the parser result. The activity record of the re
 - `400` with `names a remote reference` means that the file part has a URL, not a `data:` URL or a `file_id`.
 - `402` with `would pass this account's spend budget` means that the spend budget cannot pay for recognition.
 - `503` with `The recognition engine did not read` means that no recognition model read the full document.
+- The activity read shows no record: the gateway did not write the record yet. Read the activity again with the same request ID.
+- `cache_status` is `HIT`: the response cache answered, and the parser did not run. Ask a question that you did not send before.
+- The repeat shows no `"extraction_cached": true`: the extraction cache is off, the request went to another gateway process, the gateway restarted, or the catalog generation changed between the requests.
+- Step 4 shows `"parser_engine": "recognition"` but `native_pages` in place of `recognized_pages`: each page of the PDF has a text layer. Use a scanned PDF.
 
-**Related settings:** None. The recognition models and their prices come from the catalog.
+**Related settings:** `STARPORT_CACHE_ENABLED`, `STARPORT_CACHE_EXTRACTIONS_ENABLED`. The recognition models and their prices come from the catalog.
