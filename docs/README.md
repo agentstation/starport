@@ -12,8 +12,12 @@ Use this index to find current product, operator, and developer information.
 - [Deployment topologies](DEPLOYMENT-TOPOLOGIES.md): select a catalog source
   kind, a request budget, and a freshness age.
 - [Configuration example](../.env.example): copy common environment settings.
-  The [settings reference](site/generated/settings.md) lists every setting and
-  its default.
+  The [settings reference](site/generated/settings.md) lists the catalog and
+  gateway settings with their defaults. The loader reads some inputs
+  separately, such as the path roots, the permission clock, the OTLP
+  endpoints, and the provider credential names.
+  [Configuration precedence](site/configure/precedence.md#bootstrap-variables)
+  lists them.
 - [Vertex AI configuration](VERTEX_AI_CONFIG.md): configure the renewable
   Google Application Default Credentials profile that the catalog declares for
   Vertex AI inference.

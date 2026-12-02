@@ -7,8 +7,10 @@ request budget. This guide names five topologies and one replicated variant.
 Every setting name below carries the `STARPORT_CATALOG_` prefix. The
 [operator guide](OPERATOR-GUIDE.md#catalog-configuration) gives each name, its
 default, its valid values, and its interactions. The
-[settings reference](site/generated/settings.md) lists every name with its
-default. The [configuration example](../.env.example) shows common settings.
+[settings reference](site/generated/settings.md) lists each catalog setting
+with its default, except the permission clock settings, which the operator
+guide lists. The [configuration example](../.env.example) shows common
+settings.
 
 Starmap publishes to the `catalog/v2` channel every four hours at minute
 17. A gateway asks its source for a newer publication every hour. The
@@ -366,8 +368,8 @@ nothing. Give each replica a new empty state directory and its own
 
 - [Operator guide](OPERATOR-GUIDE.md): the catalog configuration reference, the
   workspace layout, the generation procedures, and the alert rules.
-- [Settings reference](site/generated/settings.md): every environment name
-  with its default.
+- [Settings reference](site/generated/settings.md): the catalog and gateway
+  settings with their defaults.
 - [Configuration example](../.env.example): common settings to copy.
 - [Architecture](ARCHITECTURE.md): the concept boundaries between Starport and
   Starmap.
