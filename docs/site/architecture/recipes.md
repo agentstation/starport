@@ -191,7 +191,7 @@ curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   | jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}'
 ```
 
-The first command prints `true`. The second command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. It stays `true` until the replica keeps a generation from its upstream source.
+The first command prints `true`. The second command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. With a source other than `embedded`, it stays `true` until the replica keeps a generation from its upstream source.
 
 A container test of this recipe runs two replicas against fresh stores. It replaces both gateway containers and reads the keys, the credentials, and the files again. It starts each replica on the `embedded` and `file` sources without a GitHub route. It also restores a backup into fresh targets, writes the history package, and activates the restored target.
 

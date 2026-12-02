@@ -98,7 +98,7 @@ curl -fsS "$STARPORT_URL/api/v1/admin/catalog/status" -H "Authorization: Bearer 
   | jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}'
 ```
 
-The first command prints `true`. The readiness check prints `"status":"ok"`. The last command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. It stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
+The first command prints `true`. The readiness check prints `"status":"ok"`. The last command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. With a source other than `embedded`, it stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
 
 **If it fails:** Correct the reported failure, and then run the same command with the same operation ID. A retry works only while SQL is empty and Valkey holds only the claim of that operation. A completed initialization refuses a second fresh initialization. An uncertain SQL response does not prove a failure, because the approval can exist.
 
