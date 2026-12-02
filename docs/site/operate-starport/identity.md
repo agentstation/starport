@@ -58,7 +58,7 @@ For WorkOS, add `<base>/console/identity/workos/callback` as a redirect address 
 
 - Register an OAuth application with Google or GitHub, get a WorkOS API key and client, or register a client at an OpenID Connect issuer.
 - Know the address that the browser uses to reach the gateway.
-- Keep the client secret and the API key in a secret store. Refer to [Secret references](../configure/secret-references.md).
+- Keep the client secret and the API key in a secret store. Refer to [Secret references and secret managers](../configure/secret-references.md).
 
 **Steps:**
 

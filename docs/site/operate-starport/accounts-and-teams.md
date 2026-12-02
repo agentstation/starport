@@ -107,7 +107,7 @@ When a budget is used up, the next request gets `402` with `permission_error` an
 Insufficient quota: <scope> <spend|token> budget exhausted for the current <interval> window
 ```
 
-Each refusal increases `starport_budget_refusals_total` with the labels `scope` and `dimension`, and emits a `budget.exhausted` event. Refer to [Observability](observability.md).
+Each refusal increases `starport_budget_refusals_total` with the labels `scope` and `dimension`, and emits a `budget.exhausted` event. Refer to [Diagnostics and observability](observability.md).
 
 ## Create a limited account and prove its rules
 
