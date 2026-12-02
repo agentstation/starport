@@ -12,6 +12,14 @@ with its default, except the permission clock settings, which the operator
 guide lists. The [configuration example](../.env.example) shows common
 settings.
 
+Each catalog setting that the topology sections set has deployment scope.
+Under shared management (the default for Valkey storage), one shared revision
+supplies these values to every replica, and a local value has no effect. Write
+the values with `starport config apply`, restart each replica, and check that
+each replica reports the new applied revision.
+[Change shared catalog settings](site/configure/precedence.md#change-shared-catalog-settings)
+gives the procedure. Under local management, set the values on every replica.
+
 Starmap publishes to the `catalog/v2` channel every four hours at minute
 17. A gateway asks its source for a newer publication every hour. The
 end-to-end freshness objective is six hours. A polling hop adds one poll
@@ -107,7 +115,7 @@ every 30 seconds and follow it. A shared fleet therefore puts the load of one
 poller on GitHub. Each separate deployment behind the same address adds one
 poller.
 
-**Settings.** Set `SOURCE_TOKEN` to one GitHub token on every replica. Any
+**Settings.** Set `SOURCE_TOKEN` to one GitHub token for the deployment. Any
 replica can take the lease, so each replica needs the token. The token raises
 the hourly ceiling from 60 requests for each address to 5,000 requests for each
 token. Keep `STARTUP_SPREAD` at `15m`, because the spread holds many pollers
@@ -216,7 +224,7 @@ flowchart LR
 ```
 
 **Settings.** Set `SOURCE=starmap` and `SOURCE_URL` as above. Set both of
-these values on every replica:
+these values for the deployment:
 
 ```dotenv
 STARPORT_CATALOG_ACQUISITION_ENABLED=false
@@ -271,8 +279,9 @@ flowchart LR
 ```
 
 **Settings.** Set `SOURCE=file` and set `SOURCE_URL` to the path of the
-transferred catalog file. Set `ACQUISITION_ENABLED=false` and an empty
-`ACQUISITION_SOURCES=` on every host, as in the restricted topology. Leave
+transferred catalog file. A shared revision needs an absolute path, and each
+host reads the file at that path. Set `ACQUISITION_ENABLED=false` and an empty
+`ACQUISITION_SOURCES=` for the deployment, as in the restricted topology. Leave
 `SOURCE_MAX_AGE` at the transfer cadence, so the grade follows the schedule
 that the operator controls.
 
@@ -293,12 +302,14 @@ boundary.
 
 **Failure behavior.** A missed transfer raises the catalog age. The freshness
 grade moves from `current` to `warn` and then to `critical`, and the accepted
-head keeps every route in place. A file that fails verification leaves the
+head keeps every route in place. A file that does not decode leaves the
 accepted head where it was.
 
 Verify the artifact and its bundle outside the boundary before the transfer.
-The Starmap central server runbook holds the verification procedure. Starport
-checks the payload checksum again when it reads the file.
+The Starmap central server runbook holds the verification procedure. After the
+transfer, compare the SHA-256 digest of the file with the verified digest.
+Starport has no trusted digest for a `file` source. It only refuses a file
+that does not decode.
 
 ## Replicated central Starmap servers
 

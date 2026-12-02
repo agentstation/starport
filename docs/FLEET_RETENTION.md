@@ -35,7 +35,10 @@ The adapter permits at most 256 claims, 96 retained publications, and 2 GiB of e
 It refuses another upload at those limits. Starport has no command that starts collection.
 Automatic collection runs when `STARPORT_CATALOG_RETENTION_ENABLED` is `true` (the default), once for each `STARPORT_CATALOG_RETENTION_INTERVAL` (default `1h`).
 Release protected generations. If automatic collection is on, wait for the next collection, and then retry.
-If it is off, set `STARPORT_CATALOG_RETENTION_ENABLED=true` first, because nothing else collects.
+If it is off, turn it on first, because nothing else collects.
+The switch has deployment scope. Under shared management (the Valkey default), a local value has no effect.
+Write `STARPORT_CATALOG_RETENTION_ENABLED=true` to the next shared revision, restart each gateway, and check its applied revision.
+Refer to [Change shared catalog settings](site/configure/precedence.md#change-shared-catalog-settings).
 Catalog recovery refuses while abandoned reader claims remain. The operator must resolve them explicitly.
 
 Collection removes an unprotected entry from the inventory before deleting its chunks.
