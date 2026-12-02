@@ -19,7 +19,7 @@ curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/ad
 | Field | Route | Meaning |
 | --- | --- | --- |
 | `runtime.usable` | catalog status | The runtime serves a catalog now. |
-| `runtime.fallback` | catalog status | `true` while the runtime has no generation from its upstream source. `runtime.fallback_reason` is `awaiting_source` or `source_unavailable`. The flag does not name the generation that routes. |
+| `runtime.fallback` | catalog status | `true` while the runtime has no generation from its upstream source. `runtime.fallback_reason` is `awaiting_source` or `source_unavailable`. With the `embedded` source, the flag is `false`. The flag does not name the generation that routes. |
 | `freshness.catalog` | catalog status | `current`, `warn`, `critical`, or `unknown`. |
 | `route_validation.state` | catalog status | `unknown`, `pending`, `accepted`, or `rejected`. |
 | `providers[].operator_credential.state` | provider status | The state of the environment credential of the provider: `ready`, `not_configured`, `denied`, `invalid`, `unavailable`, or `refreshing`. It does not report shared or BYOK credentials. |

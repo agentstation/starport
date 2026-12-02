@@ -32,7 +32,7 @@ Each Starport binary contains an embedded catalog baseline. The startup policy d
 | `require_authority` | Keep diagnostics. Refuse new inference until the configured authority permits it. |
 | `prefer_local` | Start from the retained catalog or the baseline. |
 
-`runtime.fallback` in the admin catalog status is `true` while the runtime has no generation from its upstream source, for example before the first successful read. The flag does not name the generation that routes. `route_validation.accepted.generation_id` names it. The accepted head is the newest generation that Starport validated and routes on. A restart starts from it. A gateway that cannot reach its source still routes on its last accepted head. With the `require_authority` startup policy, the gateway keeps that head but refuses new requests after the authority permission expires. Refer to [Authority](observations-and-authority.md#authority).
+`runtime.fallback` in the admin catalog status is `true` while the runtime has no generation from its upstream source, for example before the first successful read. With the `embedded` source, the embedded catalog is the selected source, and the flag is `false`. The flag does not name the generation that routes. `route_validation.accepted.generation_id` names it. The accepted head is the newest generation that Starport validated and routes on. A restart starts from it. A gateway that cannot reach its source still routes on its last accepted head. With the `require_authority` startup policy, the gateway keeps that head but refuses new requests after the authority permission expires. Refer to [Authority](observations-and-authority.md#authority).
 
 ## The publication channel
 
@@ -92,7 +92,7 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
 "lease_not_required"
 ```
 
-For the `embedded` source, the gateway reads no source, and `runtime.fallback` stays `true`.
+For the `embedded` source, the gateway reads no source. `source_health` is `ok`, and `runtime.fallback` is `false`, because the embedded catalog is the selected source.
 
 **If it fails:** An unknown source kind stops the start. A `starmap` or `file` source with no URL stops the start. For a stale source, read [Catalog failures](../troubleshoot/catalog-failures.md).
 

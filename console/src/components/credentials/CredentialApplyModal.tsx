@@ -13,11 +13,12 @@ import { errorText } from "@/lib/mutations";
 
 // CredentialApplyModal is the one flow that stores a provider credential:
 // apply, then immediately validate, then say what happened — in the modal,
-// before it closes. An operator who pastes a key wants to know whether it
-// works, not only that it saved, and the answer has to arrive while the
-// pasteboard still holds the correction. Both the gateway credential and an
-// account's own credential go through this flow; the caller supplies the
-// address (which route, which account) and any extra pickers as children.
+// before it closes. The validate route checks only that Starport holds the
+// stored credential. It does not send the credential to the provider, so the
+// text never says that the credential works or that the provider refused it.
+// Both the gateway credential and an account's own credential go through this
+// flow; the caller supplies the address (which route, which account) and any
+// extra pickers as children.
 
 type Outcome = {
   valid: boolean | undefined;
@@ -57,8 +58,8 @@ export function CredentialApplyModal({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   // submit applies, then validates. An apply failure stays in the dialog as a
-  // form error. A validation failure is an outcome: the credential was stored
-  // either way, and the operator needs to know it is in place but unproven.
+  // form error. A failed check is an outcome: the apply succeeded, and the
+  // operator needs to know that Starport did not confirm the stored record.
   const submit = useMutation({
     mutationFn: async (): Promise<Outcome> => {
       await apply(credentialBody(fields, values));
@@ -89,13 +90,13 @@ export function CredentialApplyModal({
           <DialogBody>
             {outcome.valid === true ? (
               <p className="text-sm text-success">
-                Applied and validated — the credential works.
+                Applied and validated — Starport has the stored credential.
+                This check does not send the credential to the provider.
               </p>
             ) : outcome.valid === false ? (
               <p className="text-sm text-warning">
-                Applied, but validation failed — the provider rejected the
-                credential. It is stored; replace it when you have the correct
-                value.
+                Applied, but validation failed — Starport did not confirm the
+                stored credential. Apply the credential again.
               </p>
             ) : (
               <p className="text-sm text-text-2">
