@@ -99,7 +99,7 @@ The output lists each configured provider name, for example `["github"]`. With n
 **Related settings:**
 
 - `STARPORT_SERVER_HOST` and `STARPORT_SERVER_PORT` set the default callback base.
-- `STARPORT_SECURITY_ENABLE_CORS` and `STARPORT_SECURITY_ALLOWED_ORIGINS` control cross-origin clients. Refer to [Cross-origin clients](#cross-origin-clients).
+- `STARPORT_SECURITY_ENABLE_CORS` and `STARPORT_SECURITY_ALLOWED_ORIGINS` control cross-origin clients. Refer to [Allow a browser application on another origin](../configure/tls-and-cors.md#allow-a-browser-application-on-another-origin).
 
 ## Identity account selection
 
@@ -142,10 +142,6 @@ STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS=grace@example.com
 An admin sets the role of an unmapped user on the console Members page, or with `PUT /api/v1/admin/users/{user_id}/role`. The console cannot change a mapped role. An open session gets a new role on its next request. The audit log records each change as `user_role.update` or `user_role.map`.
 
 To check the roles, open the console Members page. The Role column shows the role of each user, and marks a role that the mapping set as `mapped`. The console reads `GET /api/v1/auth/access` for its own session. The answer is `none`, `read`, or `write` in `admin_access`.
-
-## Cross-origin clients
-
-For a client on a different origin, set `STARPORT_SECURITY_ENABLE_CORS=true`. Name the console origin in `STARPORT_SECURITY_ALLOWED_ORIGINS`. The default allowed headers include `X-Starport-Account-ID`, so a cross-origin client can select an account.
 
 ## Directory provisioning with SCIM
 
