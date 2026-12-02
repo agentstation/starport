@@ -356,7 +356,7 @@ func (m *fleetMaintenance) capacity(encoded int) error {
 		total += int64(b.Record.Size)
 	}
 	if len(m.inventory.Entries) >= fleetRetentionMaxEntries || total > fleetRetentionMaxBytes {
-		return fmt.Errorf("fleet retention capacity reached: %d publications, %d bytes; run collection or release protected generations", len(m.inventory.Entries), total)
+		return fmt.Errorf("fleet retention capacity reached: %d publications, %d bytes; release protected generations, then wait for the next scheduled collection", len(m.inventory.Entries), total)
 	}
 	return nil
 }
