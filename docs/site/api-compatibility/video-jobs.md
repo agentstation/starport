@@ -77,7 +77,7 @@ A job object can also have these fields:
 
 ## Polling
 
-Starport has no background poll. It asks the provider about a job only when a caller reads, cancels, or reconciles it. A `GET /{video_id}` of a job that has not ended sends one status request to the provider. For a model that returns the video in one response, a `GET` does not ask the provider. It reads the provider answer that Starport kept. A `GET` of a job that has ended does not ask the provider for the status. But if a completed job has no stored video, the `GET` tries to download the video again. `GET /videos` reads only the stored jobs and does not call a provider. Wait some seconds between two reads.
+Starport has no background poll. It asks the provider about a job only when a caller reads, cancels, or reconciles it. A `GET /{video_id}` of a job that has not ended sends one status request to the provider. For a model that returns the video in one response, a `GET` does not ask the provider. It reads the provider answer that Starport kept. A `GET` of a job that has ended does not ask the provider for the status. But if a completed job has no stored video, the `GET` tries to download the video again. It stops trying `STARPORT_JOBS_ASSET_RETENTION` after the job completed, and the job then shows `"asset_status": "expired"`. `GET /videos` reads only the stored jobs and does not call a provider. Wait some seconds between two reads.
 
 One hour after `created_at`, a `GET` stops asking the provider. A job that has not ended then shows `"polling_status": "paused"`. Send `POST /{video_id}/reconcile` to ask the provider one more time. This call waits no more than 30 seconds.
 
@@ -138,7 +138,7 @@ A model that returns the video in one response works differently. Its submit cal
    5. `"asset_status": "expired"`: stop. The retention time of the video ended.
    6. `"asset_status": "blocked"`: stop. The operator did not approve the origin of the video in `STARPORT_JOBS_ASSET_DOWNLOAD_ORIGINS`.
    7. `"asset_status": "invalid"`: stop. The provider gave no usable video, or the video is larger than `STARPORT_JOBS_MAX_ASSET_BYTES`.
-   8. `completed` with no `asset_status`: each read tries the download again. After 10 reads with no change, tell the operator the job ID.
+   8. `completed` with no `asset_status`: each read tries the download again until the retention time ends. After 10 reads with no change, tell the operator the job ID.
    9. `queued` or `in_progress`, or `asset_status` `pending` or `retry`: read the job again.
 
 3. When the job shows `"status": "completed"` and `"asset_status": "stored"`, download the video:

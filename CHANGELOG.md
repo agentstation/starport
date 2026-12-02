@@ -29,6 +29,12 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A Valkey failover test measures budgets and rate limits across a primary promotion. Budgets had no overspend. A rate limit of 20 admitted 28 (#540).
 - Rate-limit counter writes are fenced across a Valkey promotion. After a promotion, a request that a rate limit meters gets 503 with `Retry-After: 1` until an operator approves the promoted node (#550).
 
+### Jobs
+
+- A provider-polled video job whose asset fetch does not succeed stops the fetch at the retention deadline. After the deadline, `asset_status` is `expired` and the content route answers 410 (#558).
+- The batch list returns the newest batches. Before, it could omit the newest batch of an account with more than 100 batches (#558).
+- The docs do not claim a backoff between provider polls. The caller sets the poll cadence, and the job lifetime limits automatic polls (#558).
+
 ### Console
 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).

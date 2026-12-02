@@ -370,9 +370,7 @@ func TestNewServiceRefusesAPolicyThatNeverTerminates(t *testing.T) {
 	t.Parallel()
 
 	records, _ := newRepository(t)
-	_, err := jobs.NewService(records, jobs.WithPollPolicy(jobs.PollPolicy{
-		First: 2 * time.Second, Max: time.Minute,
-	}))
+	_, err := jobs.NewService(records, jobs.WithPollPolicy(jobs.PollPolicy{}))
 	require.ErrorIs(t, err, jobs.ErrInvalidJob)
 
 	_, err = jobs.NewService(nil)
