@@ -92,8 +92,12 @@ catalog settings from the Starmap schema and the tagged `Config` fields. It
 does not list the inputs that the loader reads separately: the path and
 identity roots, the `STARPORT_CATALOG_PERMISSION_CLOCK_` settings, the
 unprefixed `OTEL_EXPORTER_OTLP_` endpoints, and the provider credential names.
-[Configuration precedence](../../docs/site/configure/precedence.md) lists
-those inputs. [`.env.example`](../../.env.example) is a short example. Starmap
+[Configuration precedence](../../docs/site/configure/precedence.md#bootstrap-variables)
+lists the bootstrap variables. The
+[operator guide](../../docs/OPERATOR-GUIDE.md#internal-authority-qualification)
+lists the permission clock settings.
+[Provider credentials](../../docs/site/configure/provider-credentials.md#set-an-environment-credential)
+describes the credential names. [`.env.example`](../../.env.example) is a short example. Starmap
 acquisition credentials stay separate from Starport inference credentials.
 
 ## Budget admission

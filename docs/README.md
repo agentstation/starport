@@ -13,11 +13,13 @@ Use this index to find current product, operator, and developer information.
   kind, a request budget, and a freshness age.
 - [Configuration example](../.env.example): copy common environment settings.
   The [settings reference](site/generated/settings.md) lists the catalog and
-  gateway settings with their defaults. The loader reads some inputs
-  separately, such as the path roots, the permission clock, the OTLP
-  endpoints, and the provider credential names.
-  [Configuration precedence](site/configure/precedence.md#bootstrap-variables)
-  lists them.
+  gateway settings with their defaults. It omits the inputs that the loader
+  reads separately: the
+  [bootstrap variables](site/configure/precedence.md#bootstrap-variables)
+  (path roots and OTLP endpoints), the
+  [permission clock settings](OPERATOR-GUIDE.md#internal-authority-qualification),
+  and the
+  [provider credential names](site/configure/provider-credentials.md#set-an-environment-credential).
 - [Vertex AI configuration](VERTEX_AI_CONFIG.md): configure the renewable
   Google Application Default Credentials profile that the catalog declares for
   Vertex AI inference.
