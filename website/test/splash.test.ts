@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { Journey } from '../src/components/journey/journey';
-import { ConsoleDemo } from '../src/components/journey/console-demo';
+import { CONSOLE_TRANSCRIPT_URL, ConsoleDemo } from '../src/components/journey/console-demo';
 import { Mascot, type MascotProps, type MascotState } from '../src/components/mascot';
 import {
   ACT_GROUNDS,
@@ -493,7 +493,7 @@ describe('Console recording', () => {
     expect(markup).toContain('poster="/demo/console/poster.png"');
     expect(markup).toContain('type="video/mp4"');
     expect(markup).toContain('type="video/webm"');
-    expect(markup).toContain('href="/demo/console/TRANSCRIPT.md"');
+    expect(markup).toContain(`href="${CONSOLE_TRANSCRIPT_URL}"`);
     expect(markup).not.toMatch(/autoplay|loop=/i);
   });
 });

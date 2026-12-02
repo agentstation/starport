@@ -1,3 +1,9 @@
+import { GITHUB_URL } from '@/lib/layout.shared';
+
+// The transcript links to repository files that the site does not serve, so
+// the reader opens it in the repository.
+export const CONSOLE_TRANSCRIPT_URL = `${GITHUB_URL}/blob/main/docs/assets/console-demo/TRANSCRIPT.md`;
+
 export function ConsoleDemo() {
   return (
     <figure className="console-demo">
@@ -8,7 +14,7 @@ export function ConsoleDemo() {
       </video>
       <figcaption>
         Choose a model, inspect its offerings, and open provider credential setup.{' '}
-        <a href="/demo/console/TRANSCRIPT.md">Read the transcript</a> or{' '}
+        <a href={CONSOLE_TRANSCRIPT_URL}>Read the transcript</a> or{' '}
         <a href="/demo/console/console.mp4">open the video</a>.
       </figcaption>
     </figure>

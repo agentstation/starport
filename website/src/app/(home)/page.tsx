@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { preload } from 'react-dom';
 
@@ -9,6 +10,9 @@ import { InstallTabs } from '@/components/splash/install-tabs';
 import { BookIcon, GitHubIcon } from '@/components/splash/nav-icons';
 import { GITHUB_URL } from '@/lib/layout.shared';
 import { HEADLINE, INSTALL_METHODS, lede, posterSize, siteBuild } from '@/lib/splash';
+
+// The splash page names its canonical URL, as each docs page does.
+export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 export default function HomePage() {
   // The first paint uses the regular sans and mono faces, so the browser

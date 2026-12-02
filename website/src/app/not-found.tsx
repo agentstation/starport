@@ -1,7 +1,18 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 
 import { baseOptions } from '@/lib/layout.shared';
+
+// The 404 page names itself, and search engines leave it out of the index.
+// The host serves it at any missing path, so it has no URL of its own and
+// gives no social card.
+export const metadata: Metadata = {
+  title: 'Page not found',
+  robots: { index: false },
+  openGraph: null,
+  twitter: null,
+};
 
 export default function NotFound() {
   return (

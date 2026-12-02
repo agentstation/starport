@@ -38,12 +38,13 @@ beforeAll(() => {
 });
 
 describe('site build', () => {
-  it('exports the exact Console media and transcript referenced by the splash', () => {
-    for (const file of ['console.mp4', 'console.webm', 'console.gif', 'poster.png', 'title-preview.png', 'record.json', 'TRANSCRIPT.md']) {
+  it('exports the exact Console media referenced by the splash and no other demo file', () => {
+    for (const file of ['console.mp4', 'console.webm', 'poster.png']) {
       const source = readFileSync(path.join(repoRoot, 'docs/assets/console-demo', file));
       const exported = readFileSync(path.join(outDir, 'demo/console', file));
       expect(exported.equals(source), file).toBe(true);
     }
+    expect(readdirSync(path.join(outDir, 'demo/console')).sort()).toEqual(['console.mp4', 'console.webm', 'poster.png']);
   });
 
   it('exports the exact security contact at the RFC 9116 path', () => {
