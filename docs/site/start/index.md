@@ -5,16 +5,17 @@ order: 0
 summary: Run a first Starport gateway, issue gateway API keys, and inspect the catalog.
 ---
 
-This area is for a developer or an operator who runs Starport for the first time. The topics follow one path: inspect the catalog, run a gateway, issue keys, and prepare a team deployment.
+This area is for a developer or an operator who runs Starport for the first time. The topics follow one path: install Starport, inspect the catalog, run a gateway, issue keys, and prepare a team deployment.
 
 ## The first path
 
 Read the pages in this order:
 
-1. [Inspect the catalog](first-catalog-inspection.md): read the embedded catalog without a credential.
-2. [Run a persistent local gateway](local-persistent.md): run `starport dev`. The gateway keeps its keys, usage records, and uploaded files on one machine between runs.
-3. [Keys and roles](keys-and-roles.md): issue a gateway API key for each client.
-4. [Run a scratch development gateway](temporary-development.md): run a gateway that keeps nothing after it stops.
+1. [Install Starport](local-persistent.md#install-starport): install the binary. Each later topic needs it.
+2. [Inspect the catalog](first-catalog-inspection.md): read the embedded catalog without a credential.
+3. [Run a persistent local gateway](local-persistent.md): run `starport dev`. The gateway keeps its keys, usage records, and uploaded files on one machine between runs.
+4. [Keys and roles](keys-and-roles.md): issue a gateway API key for each client.
+5. [Run a scratch development gateway](temporary-development.md): run a gateway that keeps nothing after it stops.
 
 For a team, create the first key in configured storage with `starport auth bootstrap --name "<key-name>"`. Refer to [Production form of initialization](local-persistent.md#production-form-of-initialization).
 

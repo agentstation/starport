@@ -19,7 +19,7 @@ A model can be in the catalog and still fail at the provider. Some causes are a 
 
 **Audience:** a developer who wants to find a model ID before a gateway runs.
 
-**Before you start:** Install Starport. You do not need a provider credential or network access.
+**Before you start:** [Install Starport](local-persistent.md#install-starport). You do not need a provider credential or network access.
 
 **Steps:**
 
@@ -58,7 +58,7 @@ The value `unknown` is correct for an embedded catalog. The command sends no pro
 
 **Audience:** a developer who uses a coding agent that reads skills from a shared skills root.
 
-**Before you start:** Install Starport. You do not need a provider credential or network access.
+**Before you start:** [Install Starport](local-persistent.md#install-starport). You do not need a provider credential or network access.
 
 **Steps:**
 
