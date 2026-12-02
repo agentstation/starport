@@ -71,10 +71,11 @@ Each architecture target has a usual policy:
 | Catalog critical | `freshness.catalog` is `critical` | Page an operator. |
 | Channel stale | `freshness.channel` is `warn` or worse for 30 minutes | Examine the upstream publication chain. |
 | Source check stale | `freshness.source_check` is `critical` | Examine the network path to the source. |
-| Fallback active | `runtime.fallback` is `true` 15 minutes after start | Restore the source. |
+| Fallback active | `runtime.fallback` is `true` 15 minutes after start, on a single gateway with a source other than `embedded` | Restore the source. |
+| Gateway not ready | `GET /health/ready` returns `503`, or `route_validation.accepted.generation_id` has no value | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 | New generation refused | `route_validation.state` is `rejected` | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 
-A `critical` grade with `runtime.fallback` as `false` means that the accepted head still routes. With `runtime.fallback` as `true`, the runtime has no generation from its source. `runtime.fallback_reason` gives the cause: `awaiting_source` or `source_unavailable`.
+A `critical` grade with `runtime.fallback` as `false` means that the accepted head still routes. With `runtime.fallback` as `true`, the runtime has no generation from its source. `runtime.fallback_reason` gives the cause: `awaiting_source` or `source_unavailable`. With the `embedded` source, `runtime.fallback` is `true` during normal operation. In a fleet, only the replica that holds the catalog lease reads the source, so another replica can show `true` while it serves the fleet catalog. For a fleet, use the readiness alert on each replica.
 
 One exception applies to the startup policy `require_authority`, which you set with `STARPORT_CATALOG_SOURCE_STARTUP_POLICY`. With this policy, the gateway keeps its accepted catalog, but it refuses each new attempt after the authority permission expires. The refusal says `Catalog permission is unavailable.` A stream that started before the expiry continues to its end.
 

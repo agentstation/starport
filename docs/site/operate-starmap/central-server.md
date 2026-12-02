@@ -62,7 +62,7 @@ Keep these credential groups in separate secrets.
 | Credential | Name | Purpose |
 | --- | --- | --- |
 | Administrator credential | `STARMAP_ADMIN_TOKEN` for the `starmap admin` commands | Creates, rotates, and revokes identities |
-| Subscriber credential or server API key | `STARPORT_CATALOG_SOURCE_API_KEY` on each replica | The value that a replica sends |
+| Subscriber credential or server API key | `STARPORT_CATALOG_SOURCE_API_KEY` for the replicas | The value that a replica sends |
 | Source token | `STARMAP_CATALOG_SOURCE_TOKEN` | Reads the GitHub channel |
 | Provider credentials | The provider names, for example `OPENAI_API_KEY` | Acquisition inputs of the server |
 
@@ -72,7 +72,7 @@ The health, readiness, and OpenAPI routes need no credential. A provider credent
 
 Each replica holds one stream connection to the server. The server sends each new publication on that stream, so a push hop adds no poll interval to the freshness age. A stream that fails three times in a row falls back to a poll.
 
-A `401` or a `403` from the server stops the subscription of the replica. Starport has no channel that tells the subscription about a new credential. Correct `STARPORT_CATALOG_SOURCE_API_KEY`, and then restart the replica.
+A `401` or a `403` from the server stops the subscription of the replica. Starport has no channel that tells the subscription about a new credential. Correct `STARPORT_CATALOG_SOURCE_API_KEY` as in step 5 of the procedure below, and then restart the replica.
 
 | Route | Reports |
 | --- | --- |
@@ -80,7 +80,7 @@ A `401` or a `403` from the server stops the subscription of the replica. Starpo
 | `GET /api/v1/ready` | Catalog readiness and the connected runtime fields |
 | `GET /api/v1/catalog/source-chain` | The hop list from the server to the origin |
 
-Alert on `channel_freshness`, `source_check_freshness`, and `fallback` in the readiness response.
+On the server, alert on `channel_freshness`, `source_check_freshness`, and `fallback` in the readiness response. On a replica, alert on `/health/ready` and on the accepted generation. Refer to [Freshness alerts](../operate-starport/catalog-updates.md#freshness-alerts).
 
 ## Connect replicas to a central server
 
@@ -120,7 +120,7 @@ Alert on `channel_freshness`, `source_check_freshness`, and `fallback` in the re
    ```
 
 4. Configure the proxy to send `https://starmap.internal.example` to `http://127.0.0.1:8080`.
-5. On each replica, set the source settings. Supply the subscriber credential or the server API key from the secret store as `STARPORT_CATALOG_SOURCE_API_KEY`.
+5. Set the source settings. Supply the subscriber credential or the server API key from the secret store as `STARPORT_CATALOG_SOURCE_API_KEY`. These settings have deployment scope. Under shared management, the default of the Valkey recipe, set them where you run `starport config apply`, and write them as the next shared revision. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). Under local management, set them on each replica.
 
    ```dotenv
    STARPORT_CATALOG_SOURCE=starmap
@@ -128,20 +128,16 @@ Alert on `channel_freshness`, `source_check_freshness`, and `fallback` in the re
    ```
 
 6. Restart each replica.
-7. Read the server readiness and the source of each replica. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
+7. Read the server readiness, and then the readiness and the catalog of each replica. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
    ```bash
    curl -fsS https://starmap.internal.example/api/v1/ready
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
-     | jq '.runtime.source_kind, .runtime.fallback'
+   curl -fsS "$STARPORT_URL/health/ready"
+   curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
+     | jq '{source: .runtime.source_kind, accepted: .route_validation.accepted.generation_id}'
    ```
 
-**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. The readiness request succeeds. The last command prints this for each replica:
-
-```text
-"starmap"
-false
-```
+**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. Do not expect `runtime.fallback` to be `false` on each replica. In a fleet, only the replica that holds the catalog lease reads the source, and the first read can come later.
 
 **If it fails:**
 
@@ -153,5 +149,5 @@ false
 **Related settings:**
 
 - `STARPORT_CATALOG_SOURCE_MAX_HOPS` limits the publication chain. The default is `8`.
-- `STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops scheduled provider observations on a replica. To keep a replica off the provider APIs, also set `STARPORT_CATALOG_ACQUISITION_SOURCES=` with an empty value.
+- `STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops scheduled provider observations. To keep the replicas off the provider APIs, also set `STARPORT_CATALOG_ACQUISITION_SOURCES=` with an empty value. Both settings have deployment scope, as in step 5.
 - Refer to [Catalog source topologies](../architecture/topologies.md).
