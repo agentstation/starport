@@ -298,6 +298,84 @@ func planningRefusal(err error) error {
 	return &ValidationError{Field: fieldMessages, Message: err.Error()}
 }
 
+// chatRoutingRequest is the routing request both chat paths send. The route
+// admission below plans the same request, so its answer is the answer the
+// routed request would get.
+func chatRoutingRequest(
+	req *ChatCompletionRequest,
+	connReq *connectors.ChatRequest,
+	keyConfig *router.APIKeyConfig,
+	metadata *router.RequestMetadata,
+) *router.Request {
+	return &router.Request{
+		ChatRequest:         connReq,
+		Models:              req.Request.FallbackModels,
+		ProviderPreferences: transformProviderPreferences(req.Provider),
+		APIKeyConfig:        keyConfig,
+		Metadata:            metadata,
+		AccountID:           req.AccountID,
+		RequestID:           req.RequestID,
+	}
+}
+
+// admitChatRoute plans the chat route from the caller's own request before the
+// document parser runs. Recognition is paid, and a parse that the planner then
+// refuses charges the caller for a document no model can read. It returns
+// only a planning refusal. Every other error is left for the routed request,
+// which plans again after the parse against the availability of that moment.
+func (p *proxy) admitChatRoute(
+	ctx context.Context,
+	req *ChatCompletionRequest,
+	keyConfig *router.APIKeyConfig,
+	metadata *router.RequestMetadata,
+) error {
+	if !req.Request.DocumentParser.Requested() || !carriesDocument(req.Request.Messages) {
+		return nil
+	}
+	connReq, err := TransformChatRequest(req)
+	if err != nil {
+		// The parsed request is transformed again below and reports its own error.
+		return nil
+	}
+	_, _, err = p.router.SelectModel(ctx, chatRoutingRequest(req, connReq, keyConfig, metadata))
+	if errors.Is(err, runtimecatalog.ErrModelNotCatalogued) ||
+		errors.Is(err, router.ErrNoModelsAvailable) ||
+		planningRefusal(err) != nil {
+		return err
+	}
+	return nil
+}
+
+// chatRouteFailure maps a completion routing error to the caller error.
+func chatRouteFailure(req *ChatCompletionRequest, err error) error {
+	if errors.Is(err, runtimecatalog.ErrModelNotCatalogued) {
+		return err
+	}
+	if errors.Is(err, router.ErrNoModelsAvailable) {
+		return &RoutingError{Model: req.Request.Model, Reason: "no models available for routing", Err: err}
+	}
+	if refusal := planningRefusal(err); refusal != nil {
+		return refusal
+	}
+	return &RoutingError{
+		Model:  req.Request.Model,
+		Reason: "failed to route request",
+		Err:    connectors.NormalizeFailure("", err),
+	}
+}
+
+// streamRouteFailure maps a stream routing error to the caller error.
+func streamRouteFailure(req *ChatCompletionRequest, err error) error {
+	if refusal := planningRefusal(err); refusal != nil {
+		return refusal
+	}
+	return &RoutingError{
+		Model:  req.Request.Model,
+		Reason: "failed to execute stream route",
+		Err:    err,
+	}
+}
+
 // proxy implements the Proxy interface
 type proxy struct {
 	registry  connectors.LeasingRegistry
@@ -347,6 +425,9 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	// rewrite would land on a text-only model the caller never asked for.
 	keyConfig := transformAPIKeyConfig(req.APIKeyConfig)
 	metadata := p.buildRequestMetadata(req)
+	if err := p.admitChatRoute(ctx, req, keyConfig, metadata); err != nil {
+		return nil, chatRouteFailure(req, err)
+	}
 
 	parsed, parsing, err := p.parseDocuments(ctx, req, keyConfig)
 	if err != nil {
@@ -369,15 +450,7 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	}
 
 	// Create routing request
-	routingReq := &router.Request{
-		ChatRequest:         connReq,
-		Models:              req.Request.FallbackModels,
-		ProviderPreferences: transformProviderPreferences(req.Provider),
-		APIKeyConfig:        keyConfig,
-		Metadata:            metadata,
-		AccountID:           req.AccountID,
-		RequestID:           req.RequestID,
-	}
+	routingReq := chatRoutingRequest(req, connReq, keyConfig, metadata)
 	if hasCacheControl {
 		routingReq.PrepareAttempt = func(route routing.Route, attempt *connectors.ChatRequest) *connectors.ChatRequest {
 			if route.PromptCacheKnown && route.PromptCache {
@@ -393,20 +466,7 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	// Route the request with fallback
 	result, err := p.router.RouteWithFallback(ctx, routingReq)
 	if err != nil {
-		if errors.Is(err, runtimecatalog.ErrModelNotCatalogued) {
-			return nil, err
-		}
-		if errors.Is(err, router.ErrNoModelsAvailable) {
-			return nil, &RoutingError{Model: req.Request.Model, Reason: "no models available for routing", Err: err}
-		}
-		if refusal := planningRefusal(err); refusal != nil {
-			return nil, refusal
-		}
-		return nil, &RoutingError{
-			Model:  req.Request.Model,
-			Reason: "failed to route request",
-			Err:    connectors.NormalizeFailure("", err),
-		}
+		return nil, chatRouteFailure(req, err)
 	}
 
 	// Transform response
@@ -467,6 +527,9 @@ func (p *proxy) ProcessChatCompletionStream(ctx context.Context, req *ChatComple
 	// reason a completion does. See ProcessChatCompletion above.
 	keyConfig := transformAPIKeyConfig(req.APIKeyConfig)
 	metadata := p.buildRequestMetadata(req)
+	if err := p.admitChatRoute(ctx, req, keyConfig, metadata); err != nil {
+		return nil, streamRouteFailure(req, err)
+	}
 
 	// Request capture retains parser accounting through stream completion or failure.
 	parsed, _, err := p.parseDocuments(ctx, req, keyConfig)
@@ -495,15 +558,7 @@ func (p *proxy) ProcessChatCompletionStream(ctx context.Context, req *ChatComple
 	}
 
 	// Create routing request
-	routingReq := &router.Request{
-		ChatRequest:         connReq,
-		Models:              req.Request.FallbackModels,
-		ProviderPreferences: transformProviderPreferences(req.Provider),
-		APIKeyConfig:        keyConfig,
-		Metadata:            metadata,
-		AccountID:           req.AccountID,
-		RequestID:           req.RequestID,
-	}
+	routingReq := chatRoutingRequest(req, connReq, keyConfig, metadata)
 	if hasCacheControl {
 		routingReq.PrepareAttempt = func(route routing.Route, attempt *connectors.ChatRequest) *connectors.ChatRequest {
 			if route.PromptCacheKnown && route.PromptCache {
@@ -517,14 +572,7 @@ func (p *proxy) ProcessChatCompletionStream(ctx context.Context, req *ChatComple
 
 	stream, err := p.router.RouteStream(ctx, routingReq)
 	if err != nil {
-		if refusal := planningRefusal(err); refusal != nil {
-			return nil, refusal
-		}
-		return nil, &RoutingError{
-			Model:  req.Request.Model,
-			Reason: "failed to execute stream route",
-			Err:    err,
-		}
+		return nil, streamRouteFailure(req, err)
 	}
 	normalized := newUsageNormalizingStream(stream, req.Request.Messages, p.estimator)
 	if owned {

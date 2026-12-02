@@ -94,3 +94,46 @@ func TestPriceCapRefusalNamesTheCap(t *testing.T) {
 	require.ErrorAs(t, err, &validation)
 	require.Equal(t, fieldProviderMaxPrice, validation.Field)
 }
+
+// countingRecognizer is the real router with a recognizer that counts the
+// paid reads it is asked for.
+type countingRecognizer struct {
+	routepkg.ModelRouter
+	calls int
+}
+
+func (r *countingRecognizer) RouteDocumentRecognition(
+	context.Context,
+	*routepkg.RecognitionRequest,
+) (*routepkg.RecognitionResponse, error) {
+	r.calls++
+	return &routepkg.RecognitionResponse{Response: inference.RecognitionResponse{
+		Pages: []inference.RecognizedPage{{Number: 1, Text: "INVOICE 4471"}},
+	}}, nil
+}
+
+// TestARefusedChatRouteRunsNoRecognition holds the order of a parsed chat: the
+// route is admitted before the parser pays for a read. A request the planner
+// refuses would otherwise be charged for a document no model receives.
+func TestARefusedChatRouteRunsNoRecognition(t *testing.T) {
+	planned, ctx := plannedRouting(t)
+	recognizer := &countingRecognizer{ModelRouter: planned}
+	service := &proxy{router: recognizer}
+
+	refused := func() *ChatCompletionRequest {
+		request := parsedRequest(t, "scanned.pdf", inference.ParserEngineRecognition)
+		request.Provider = &ProviderPreferences{MaxPromptPricePer1M: 0.000001}
+		return request
+	}
+
+	_, err := service.ProcessChatCompletion(ctx, refused())
+	var validation *ValidationError
+	require.ErrorAs(t, err, &validation)
+	require.Zero(t, recognizer.calls, "a refused completion paid for recognition")
+
+	streaming := refused()
+	streaming.Request.Stream = true
+	_, err = service.ProcessChatCompletionStream(ctx, streaming)
+	require.ErrorAs(t, err, &validation)
+	require.Zero(t, recognizer.calls, "a refused stream paid for recognition")
+}
