@@ -171,13 +171,13 @@ Always check the exit status of the command:
 
    The list holds the models that have a route for this key. It does not check provider credentials, so a model with no provider credential stays in the list. Catalog policy, the runtime availability state, and the key and account permissions select the models. Refer to [Model discovery and readiness](../catalog-lifecycle/discovery.md#discovery-compared-with-the-model-lists) for the full rule.
 
-2. Send one small request with a model ID from the list. Use a new prompt, so that the gateway cannot answer from its response cache:
+2. Send one small request with a model ID from the list. The prompt holds the current time, so the gateway response cache cannot answer it:
 
    ```bash
    curl --fail-with-body --include \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
-     -d '{"model":"openai/gpt-4o-mini","max_tokens":16,"messages":[{"role":"user","content":"Name one prime number."}]}' \
+     -d "{\"model\":\"openai/gpt-4o-mini\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Name one prime number. Run $(date +%s).\"}]}" \
      "$STARPORT_URL/api/v1/chat/completions"
    ```
 

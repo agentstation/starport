@@ -77,7 +77,7 @@ A job object can also have these fields:
 
 ## Polling
 
-Starport asks the provider about a job only when a caller reads it. A `GET /{video_id}` of a job that has not ended sends one status request to the provider. For a model that returns the video in one response, a `GET` does not ask the provider. It reads the provider answer that Starport kept. A `GET` of a job that has ended does not ask the provider for the status. But if a completed job has no stored video, the `GET` tries to download the video again. `GET /videos` reads only the stored jobs and does not call a provider. Wait some seconds between two reads.
+Starport has no background poll. It asks the provider about a job only when a caller reads, cancels, or reconciles it. A `GET /{video_id}` of a job that has not ended sends one status request to the provider. For a model that returns the video in one response, a `GET` does not ask the provider. It reads the provider answer that Starport kept. A `GET` of a job that has ended does not ask the provider for the status. But if a completed job has no stored video, the `GET` tries to download the video again. `GET /videos` reads only the stored jobs and does not call a provider. Wait some seconds between two reads.
 
 One hour after `created_at`, a `GET` stops asking the provider. A job that has not ended then shows `"polling_status": "paused"`. Send `POST /{video_id}/reconcile` to ask the provider one more time. This call waits no more than 30 seconds.
 

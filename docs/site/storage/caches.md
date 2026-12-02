@@ -169,7 +169,7 @@ Starport writes each usage record in the background after the response. The func
 
 **If it fails:**
 
-- No cost headers: the catalog does not mark the offering as prompt-cache capable, or it has no cache token price.
+- No cost headers: the catalog does not mark the offering as prompt-cache capable, it has no cache token price, or the provider reported no prompt tokens.
 - `X-Cache: HIT`: the Starport response cache answered. Make sure that the question contains the request ID.
 - `cache_read` is `null` or `0` on the second record: the provider did not reuse the prefix. A provider can require a minimum prompt length, and a provider cache entry expires after some minutes. Send the second request again at once.
 - No usage record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
