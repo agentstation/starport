@@ -125,7 +125,7 @@ Starport writes rate-limit counters to Valkey. After a Valkey restart or a promo
 2. Close the approval with `starport backup close`, and capture the live deployment with `starport backup create`. Refer to [Back up and restore](../storage/backup-and-restore.md).
 3. Write the history package of the capture with `starport backup write-history`. Supply the identity of the current Valkey process with `--valkey-incarnation`.
 4. Set `STARPORT_CATALOG_STATE_DIR` to a new empty directory. Adoption refuses the earlier directory.
-5. Write the adoption request file, and run `starport backup adopt prepare`, then `starport backup adopt activate`, then `starport backup adopt inspect`. The full request file is in [the recovery document](../../RECOVERY.md#populated-adoption-in-place).
+5. Write the adoption request file, and run `starport backup adopt prepare`, then `starport backup adopt activate`, then `starport backup adopt inspect`. The full request file is in [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place).
 6. Start a fresh gateway with the same configuration and the new state directory.
 7. Remove the external fences only after the checks in **Verification** pass.
 

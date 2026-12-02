@@ -271,6 +271,9 @@ does not require these credentials for the CLI cask. On macOS, the cask
 removes `com.apple.quarantine` only from its staged Starport binary. It does
 not change other user paths or run this hook on Linux.
 
+To cut a release, publish the documentation site, or sync the bundled
+catalog, refer to [RELEASING.md](RELEASING.md).
+
 ## Required pull-request gates
 
 Run these commands before a pull request:

@@ -32,7 +32,7 @@ An older retry whose receipt has left retention returns a conflict and cannot mo
 
 A generation reader retains its bytes until explicit release. Reader claims do not expire with a host clock.
 The adapter permits at most 256 claims, 96 retained publications, and 2 GiB of encoded retained and staged bytes.
-It refuses another upload at those limits. Run explicit collection or release protected generations before retrying.
+It refuses another upload at those limits. Collection runs each hour, and Starport has no command that starts it. Release protected generations, wait for the next collection, and then retry.
 Catalog recovery refuses while abandoned reader claims remain. The operator must resolve them explicitly.
 
 Collection removes an unprotected entry from the inventory before deleting its chunks.

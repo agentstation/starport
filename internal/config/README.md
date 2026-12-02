@@ -79,9 +79,9 @@ STARPORT_STORAGE_MODE=badger
 STARPORT_LOGGING_LEVEL=info
 ```
 
-Use [the configuration reference](../../.env.example) for the complete field
-list. Starmap acquisition credentials stay separate from Starport inference
-credentials.
+Use [the settings reference](../../docs/site/generated/settings.md) for the complete
+field list. [`.env.example`](../../.env.example) is a short example. Starmap
+acquisition credentials stay separate from Starport inference credentials.
 
 ## Budget admission
 

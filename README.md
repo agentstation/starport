@@ -512,7 +512,8 @@ and recovery. [Deployment topologies](docs/DEPLOYMENT-TOPOLOGIES.md) gives the
 five topologies, their request budgets, and the thresholds that move a fleet to
 a central Starmap server.
 
-See the [configuration reference](.env.example) and
+See the [settings reference](docs/site/generated/settings.md), the
+[example environment file](.env.example), and the
 [operator guide](docs/OPERATOR-GUIDE.md) for production settings.
 
 ### Cloud credentials

@@ -86,4 +86,4 @@ The value `unknown` is correct for an embedded catalog. The command sends no pro
 
 - Start a gateway and send a first request. Refer to [Run a persistent local gateway](local-persistent.md).
 - Read which offerings a gateway can route. Refer to [Membership and routability](../catalog-lifecycle/routability.md).
-- Read what the model lists and the discovery route include. Refer to [Model discovery and readiness](../catalog-lifecycle/discovery.md).
+- Read what the model lists and the discovery route include. Refer to [Discovery compared with the model lists](../catalog-lifecycle/discovery.md#discovery-compared-with-the-model-lists).
