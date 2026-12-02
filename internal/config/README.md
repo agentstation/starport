@@ -33,30 +33,38 @@ locations:
 | Platform | File |
 |---|---|
 | Linux and other Unix systems | `$XDG_CONFIG_HOME/starport/config.env`, or `$HOME/.config/starport/config.env` when `XDG_CONFIG_HOME` is empty |
-| macOS | `$HOME/Library/Application Support/starport/config.env` |
+| macOS | `$HOME/Library/Application Support/starport/config/config.env` |
 | Windows | `%AppData%\starport\config.env` |
 
-`os.UserConfigDir` supplies the platform root. Tests can inject a different
+The Starmap `productpaths` package supplies the platform roots. The
+[path reference](../../docs/site/configure/paths.md) gives the configuration,
+data, state, and cache roots of each platform. Tests can inject a different
 root and environment map without changing global process state.
 
 ## Managed paths
 
-The platform configuration directory owns these defaults:
+Each managed path has its own root:
 
-| Concept | Relative path |
+| Concept | Default path |
 |---|---|
-| Environment file | `config.env` |
-| Badger data | `data/badger` |
-| Rate-limit rules | `rate_limits.yaml` |
+| Environment file | `<config>/config.env` |
+| Badger data | `<data>/badger` |
+| SQLite database | `<data>/sqlite/starport.db` |
+| Catalog runtime state | `<state>/catalog/runtime/<instance>` |
 
-Starport resolves a configured relative path from the platform configuration
-directory. An absolute path remains unchanged. This rule makes file behavior
-independent of the directory that starts the process.
+`STARPORT_HOME` puts the four roots under one directory. `STARPORT_CONFIG_DIR`,
+`STARPORT_DATA_DIR`, `STARPORT_STATE_ROOT`, and `STARPORT_CACHE_DIR` move one
+root each.
+
+A configured path value must be absolute. The loader refuses a relative value
+unless `STARPORT_RELATIVE_PATH_BASE=config` is set. With that value, Starport
+resolves a relative path from the configuration root. This rule makes file
+behavior independent of the directory that starts the process.
 
 ## Secure local defaults
 
-The HTTP server listens on `127.0.0.1:7827`. CORS and rate-limit hot reload are
-off until an operator enables them. A supplied credential master key must
+The HTTP server listens on `127.0.0.1:7827`. CORS is off until an operator
+enables it. A supplied credential master key must
 contain at least 32 bytes.
 
 On an empty local root, the first run of `starport dev` or `starport serve`
@@ -65,9 +73,9 @@ credential master key and the first named identity. It does not replace an
 existing file or identity store.
 
 The container image explicitly listens on `0.0.0.0` because publishing a
-container port is an operator action. It also stores Badger data under
-`/var/lib/starport/data/badger`. Its writable configuration root is
-`/var/lib/starport/config`.
+container port is an operator action. It sets `STARPORT_CONFIG_DIR` to
+`/var/lib/starport/config/starport`, which is its writable configuration root.
+It stores Badger data under `/var/lib/starport/data/badger`.
 
 ## Environment variables
 
@@ -79,8 +87,13 @@ STARPORT_STORAGE_MODE=badger
 STARPORT_LOGGING_LEVEL=info
 ```
 
-Use [the settings reference](../../docs/site/generated/settings.md) for the complete
-field list. [`.env.example`](../../.env.example) is a short example. Starmap
+[The settings reference](../../docs/site/generated/settings.md) lists the
+catalog settings from the Starmap schema and the tagged `Config` fields. It
+does not list the inputs that the loader reads separately: the path and
+identity roots, the `STARPORT_CATALOG_PERMISSION_CLOCK_` settings, the
+unprefixed `OTEL_EXPORTER_OTLP_` endpoints, and the provider credential names.
+[Configuration precedence](../../docs/site/configure/precedence.md) lists
+those inputs. [`.env.example`](../../.env.example) is a short example. Starmap
 acquisition credentials stay separate from Starport inference credentials.
 
 ## Budget admission
@@ -97,8 +110,9 @@ Memory caches for authorization and catalog routing remain independent of budget
 ## Provider credential references
 
 The active Starmap catalog defines each provider field. Without an explicit
-reference, Starport checks its conventional environment names first. It then
-checks the derived `STARPORT_<PROVIDER>_<FIELD>` value.
+reference, Starport checks the derived `STARPORT_<PROVIDER>_<FIELD>` value
+first. It then checks each conventional environment name of the field, in
+catalog order.
 
 Set `STARPORT_<PROVIDER>_<FIELD>_REFERENCE` to select an explicit `env:`,
 `file:`, Google Cloud Secret Manager, Azure Key Vault, AWS Secrets Manager,
@@ -140,15 +154,18 @@ writable recovery, the probe skips storage inspection and gives recovery
 instructions. It also skips this inspection on platforms where Badger does not
 support read-only mode.
 
-## Rate-limit reload
+## Request limits
 
-To enable rule reload, set both values:
+The configuration holds only the global default request window:
 
-```bash
-STARPORT_RATE_LIMITING_ENABLE_HOT_RELOAD=true
-STARPORT_RATE_LIMITING_CONFIG_PATH=/absolute/path/to/rate_limits.yaml
-```
+| Variable | Default |
+|---|---|
+| `STARPORT_SECURITY_ENABLE_RATE_LIMITING` | `true` |
+| `STARPORT_RATE_LIMITING_DEFAULT_REQUESTS_PER_MINUTE` | `60` |
+| `STARPORT_RATE_LIMITING_WINDOW_SIZE` | `1m` |
 
-Starport requires the rules file after an operator enables reload. The hot
-reloader watches its directory and also checks the file at the configured
-interval.
+There is no rules file. Request limits for a gateway API key or an account are
+part of the identity record. A key that has its own request limit uses it
+instead of the default. An account limit applies to all keys of the account.
+Refer to
+[Rate limits](../../docs/site/api-compatibility/errors-and-limits.md#rate-limits).
