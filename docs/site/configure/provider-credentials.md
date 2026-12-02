@@ -187,39 +187,65 @@ The validate routes only check that Starport stores a credential. They do not se
 
 **Audience:** An operator who added or changed a credential.
 
-**Before you start:** Get a gateway API key for an account that the credential serves. To issue one, add `"account_id":"team-a"` to the body of the key request in [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key). The key needs `chat:write` and `activity:read`.
+**Before you start:**
+
+- Get a gateway API key for an account that the credential serves. To issue one, add `"account_id":"team-a"` to the body of the key request in [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key). The key needs `chat:write` and `activity:read`.
+- Make sure that no earlier source in the order can pay. Otherwise the earlier source pays, and the check does not prove your credential:
+  - To check a shared credential, the gateway must have no environment credential for the provider. An environment credential comes before each shared credential in each order.
+  - To check a BYOK credential, set the `credential_strategy` of the account to `byok_first` or `byok_only`.
+- The usage record names the source that paid, not the credential. When a provider has more than one shared credential that the account can use, Starport uses the first one in the list.
 
 **Steps:**
 
-1. Set the key of the account:
+1. Set the key of the account, the model, and the source that must pay: `environment`, `shared`, or `byok`.
 
    ```bash
    export TEAM_A_KEY="<gateway-api-key-of-the-account>"
+   MODEL="openai/gpt-4o-mini"
+   EXPECTED_SOURCE=shared
    ```
 
-2. Send one small request to a model of the provider:
+2. Define a function that sends one small request with its own request ID and a new prompt text, and then reads the usage record of that request. The new prompt text makes sure that the response cache does not answer:
 
    ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $TEAM_A_KEY" \
-     -H "Content-Type: application/json" \
-     -d '{"model":"openai/gpt-4o-mini","messages":[{"role":"user","content":"Reply with one word."}]}' \
-     "$STARPORT_URL/api/v1/chat/completions"
+   check_source() {
+     REQUEST_ID="credential-$(date +%s)-$RANDOM"
+     curl -sS -o /dev/null -w 'HTTP %{http_code}\n' \
+       -H "Authorization: Bearer $1" \
+       -H "Content-Type: application/json" \
+       -H "X-Request-Id: $REQUEST_ID" \
+       -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}" \
+       "$STARPORT_URL/api/v1/chat/completions"
+     sleep 1
+     curl --fail-with-body -sS -H "Authorization: Bearer $1" \
+       "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" \
+       | jq -c '.data[] | {request_id, status_code, credential_source, cache_status}'
+   }
    ```
 
-3. Read the newest activity record of the key:
+3. Send the request as the account, and compare the source with the expected source:
 
    ```bash
-   curl -sS -H "Authorization: Bearer $TEAM_A_KEY" \
-     "$STARPORT_URL/api/v1/activity?limit=1" | jq '.data[0].credential_source'
+   check_source "$TEAM_A_KEY" | jq -c --arg want "$EXPECTED_SOURCE" '. + {expected: ($want == .credential_source)}'
    ```
 
-**Expected result:** The request returns `200`. The activity record names the source that paid: `environment`, `shared`, or `byok`.
+4. For a shared credential with **Only granted accounts**, also send the request as an account without a grant. Use a key of that account with the same scopes:
+
+   ```bash
+   export OTHER_ACCOUNT_KEY="<gateway-api-key-of-an-account-without-a-grant>"
+   check_source "$OTHER_ACCOUNT_KEY"
+   ```
+
+**Expected result:**
+
+- Step 3 prints `HTTP 200` and one record with your request ID, `"status_code": 200`, `"credential_source"` equal to `EXPECTED_SOURCE`, `"cache_status": "MISS"` or `null`, and `"expected": true`.
+- Step 4 prints `HTTP 401` and a record with `"status_code": 401`, when no other source can pay for that account. If another source can pay, step 4 prints `HTTP 200` and a `credential_source` other than `shared`. The account without a grant never spends the granted credential.
 
 **If it fails:**
 
-- `401` with `Provider credentials are not configured.`: no source that the account can use holds a credential. Check the access of the shared credential, the strategy, and the BYOK policy.
+- `401` with `Provider credentials are not configured.` in step 3: no source that the account can use holds a credential. Check the access of the shared credential, the strategy, and the BYOK policy.
 - A provider authentication or permission failure: the provider refused the stored value. Replace the credential.
-- The wrong source paid: check the `credential_strategy` order. An environment credential comes before a shared credential in each order.
+- `"expected": false`: another source paid. An earlier source in the order has a credential, or the provider refused your credential and Starport tried the next source. Check the `credential_strategy` order and the provider status.
+- No record: read the activity again with the same request ID.
 
 **Related settings:** `credential_strategy`, `byok_policy`.
