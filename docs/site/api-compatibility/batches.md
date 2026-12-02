@@ -39,7 +39,7 @@ Starport ignores an empty line. A line can be no longer than 4 MiB. A longer lin
 | `GET /v1/batches/{batch_id}` | None | A batch object |
 | `POST /v1/batches/{batch_id}/cancel` | None | A batch object with the status `cancelled` |
 
-The batch object has `id`, `object` (`batch`), `endpoint`, `input_file_id`, `completion_window`, `status`, `created_at`, and `request_counts` (`total`, `completed`, `failed`). When the batch ends, it also has `output_file_id`, `error_file_id`, and one of `completed_at`, `failed_at`, or `cancelled_at`. A failed batch has `errors.data[].message`.
+The batch object has `id`, `object` (`batch`), `endpoint`, `input_file_id`, `completion_window`, `status`, `created_at`, and `request_counts` (`total`, `completed`, `failed`). When the batch ends, it has one of `completed_at`, `failed_at`, or `cancelled_at`. It has `output_file_id` only when at least one line succeeded, and `error_file_id` only when at least one line failed. A batch that stopped before any line had a result has neither ID. A failed batch has `errors.data[].message`.
 
 | Status | Meaning |
 | --- | --- |
@@ -99,19 +99,27 @@ A failed line has the same shape. Its `status_code` is the error status, and its
      "$STARPORT_URL/v1/batches/$BATCH_ID" | jq '{status, request_counts, output_file_id, error_file_id}'
    ```
 
-4. Read the output file:
+4. Read each result file that the batch has. A missing ID means that no line has that result:
 
    ```bash
-   OUTPUT_ID=$(curl --fail-with-body \
+   BATCH=$(curl --fail-with-body \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/batches/$BATCH_ID" | jq -r '.output_file_id')
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/files/$OUTPUT_ID/content" \
-     | jq -c '{custom_id, status: .response.status_code}'
+     "$STARPORT_URL/v1/batches/$BATCH_ID")
+   for FIELD in output_file_id error_file_id; do
+     RESULT_ID=$(jq -r --arg field "$FIELD" '.[$field] // empty' <<<"$BATCH")
+     if [ -z "$RESULT_ID" ]; then
+       echo "$FIELD: none"
+       continue
+     fi
+     echo "$FIELD: $RESULT_ID"
+     curl --fail-with-body \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       "$STARPORT_URL/v1/files/$RESULT_ID/content" \
+       | jq -c '{custom_id, status: .response.status_code}'
+   done
    ```
 
-**Expected result:** Step 2 returns an ID that starts with `batch-`. Step 3 shows `"status": "completed"` and `"request_counts": {"total": 2, "completed": 2, "failed": 0}`. Step 4 shows one line for `request-1` and one line for `request-2`, each with the status `200`. The results are derived from the code.
+**Expected result:** Step 2 returns an ID that starts with `batch-`. Step 3 shows `"status": "completed"` and `"request_counts": {"total": 2, "completed": 2, "failed": 0}`. Step 4 shows `error_file_id: none`, and the output file has one line for `request-1` and one line for `request-2`, each with the status `200`. When a line fails, step 4 shows that line in the error file with its error status. The results are derived from the code.
 
 **If it fails:**
 
