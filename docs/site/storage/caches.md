@@ -136,15 +136,15 @@ To mark a point, add `cache_control` with the type `ephemeral` to a text content
 }
 ```
 
-Starport adds estimated cost headers to a response when all of these conditions are true: the request has a `cache_control` marker, the request does not stream, the response came from the provider and not from the Starport response cache, the provider reported more than zero prompt tokens, and the catalog marks the offering as prompt-cache capable with a cache token price. The values are in USD:
+Starport can add cache cost headers to a response when all of these conditions are true: the request has a `cache_control` marker, the request does not stream, the response came from the provider and not from the Starport response cache, and the catalog marks the selected offering as prompt-cache capable with a cache token price. Starport calculates each value from the token counts that the provider reported and the prices of the selected offering. When Starport cannot calculate a value, the response does not have that header. The values are in USD:
 
 | Header | Value |
 | --- | --- |
-| `X-Cache-Write-Cost` | All prompt tokens of the request at the cache write price. This is an estimate. It is not the cache write that the provider reports. |
-| `X-Cache-Read-Cost` | Always `0.000000`. Starport does not estimate a cache read cost in the response. |
-| `X-Cache-Total-Cost` | The sum of the two values. It is present only when the sum is more than zero. |
+| `X-Cache-Write-Cost` | The cache write tokens that the provider reported, at the cache write price. It is present only when the catalog has a cache write price and the provider reported more than zero cache write tokens. |
+| `X-Cache-Read-Cost` | The cached prompt tokens that the provider reported, at the cache read price. It is present only when the catalog has a cache read price and the provider reported a cached token count. |
+| `X-Cache-Total-Cost` | The sum of the two values. It is present only when both of the other headers are present. |
 
-The headers do not show that the provider reused the prompt. The usage record of the request shows it: `tokens.cache_read` is the count of prompt tokens that the provider read from its cache, and `tokens.cache_write` is the count that it wrote. The usage cost uses these counts.
+The usage record of the request also shows the counts: `tokens.cache_read` is the count of prompt tokens that the provider read from its cache, and `tokens.cache_write` is the count that it wrote. The usage cost uses these counts.
 
 **Check provider reuse.** Set `MODEL` to a model that the catalog marks as prompt-cache capable. The gateway API key needs the `chat:write` and `activity:read` scopes. Send two requests with the same marked prefix and a different question. Each question also contains the request ID. The exact response cache keys on the full request, so a request with a new question never gets a cached response, also when you run the check again. The check does not send `X-Semantic-Cache`, so the semantic cache does not answer. Read the minimum cacheable prompt length of the model in the documentation of your provider. The reference text has 600 lines, about 6,000 tokens. If the minimum is larger, increase the line count:
 
@@ -182,11 +182,11 @@ ask_cached "Give the number of the last reference line."
 
 Starport writes each usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
 
-**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. When the catalog has a cache token price, each response has `X-Cache-Write-Cost`, and `X-Cache-Read-Cost: 0.000000`. They also have `X-Cache-Total-Cost` when the cache write price is more than zero. The second usage record shows `cache_read` more than zero when the provider reused the prefix. Some providers also show `cache_write` on the first record.
+**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. The second usage record shows `cache_read` more than zero when the provider reused the prefix. When the catalog has a cache read price, the second response then has `X-Cache-Read-Cost` with a value more than zero. Some providers also show `cache_write` on the first record. When the catalog has a cache write price, that response then has `X-Cache-Write-Cost`. A response has `X-Cache-Total-Cost` only when it has both of the other headers.
 
 **If it fails:**
 
-- No cost headers: the catalog does not mark the offering as prompt-cache capable, it has no cache token price, or the provider reported no prompt tokens.
+- No cost headers: the catalog does not mark the offering as prompt-cache capable, it has no cache token price, or the provider reported no cache token counts.
 - `X-Cache: HIT`: the Starport response cache answered. Make sure that the question contains the request ID.
 - `cache_read` is `null` or `0` on the second record: the provider did not reuse the prefix. A provider can require a minimum prompt length, and a provider cache entry expires after some minutes. Send the second request again at once.
 - `curl` prints `The requested URL returned error`: the request failed. Correct the request first.

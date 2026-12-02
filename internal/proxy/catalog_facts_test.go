@@ -36,20 +36,31 @@ func TestOfferingCacheCapability(t *testing.T) {
 	route, found := plane.Current().ResolveRoute(routeID)
 	require.True(t, found)
 	require.True(t, route.SupportsPromptCache())
-	write, read, ok := cacheTokenPrices(plane.Current(), routeID)
-	require.True(t, ok)
-	require.Equal(t, modelTokenPrice(offering.Pricing.Tokens.CacheWrite), write)
-	require.Equal(t, modelTokenPrice(offering.Pricing.Tokens.CacheRead), read)
+	write, read := cacheTokenPrices(plane.Current(), routeID)
+	require.Equal(t, statedTokenPrice(offering.Pricing.Tokens.CacheWrite), write)
+	require.Equal(t, statedTokenPrice(offering.Pricing.Tokens.CacheRead), read)
 
-	_, _, ok = cacheTokenPrices(nil, routeID)
-	require.False(t, ok)
-	_, _, ok = cacheTokenPrices(plane.Current(), "missing/model")
-	require.False(t, ok)
+	write, read = cacheTokenPrices(nil, routeID)
+	require.Nil(t, write)
+	require.Nil(t, read)
+	write, read = cacheTokenPrices(plane.Current(), "missing/model")
+	require.Nil(t, write)
+	require.Nil(t, read)
+}
+
+// statedTokenPrice is the price for one token that a catalog cost states, or
+// nil when the catalog states none.
+func statedTokenPrice(cost *catalogs.ModelTokenCost) *float64 {
+	if cost == nil {
+		return nil
+	}
+	return new(modelTokenPrice(cost))
 }
 
 func TestOfferingPriceHasNoFallback(t *testing.T) {
-	_, _, ok := cacheTokenPrices(nil, "provider/model")
-	require.False(t, ok)
+	write, read := cacheTokenPrices(nil, "provider/model")
+	require.Nil(t, write)
+	require.Nil(t, read)
 
 	client, err := starmap.New()
 	require.NoError(t, err)
@@ -66,8 +77,9 @@ func TestOfferingPriceHasNoFallback(t *testing.T) {
 	}))
 	_, found := plane.Current().ResolveRoute(string(providerID) + "/" + string(offering.ProviderModelID))
 	require.True(t, found)
-	_, _, ok = cacheTokenPrices(plane.Current(), string(providerID)+"/"+string(offering.ProviderModelID))
-	require.False(t, ok)
+	write, read = cacheTokenPrices(plane.Current(), string(providerID)+"/"+string(offering.ProviderModelID))
+	require.Nil(t, write)
+	require.Nil(t, read)
 }
 
 func TestSnapshotOnlyDiscovery(t *testing.T) {

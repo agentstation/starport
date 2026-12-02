@@ -427,17 +427,8 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	}
 
 	// Calculate cache costs if cache control was used
-	if hasCacheControl && result.ChatResponse != nil && result.Usage.PromptTokens > 0 {
-		if writeRate, _, ok := cacheTokenPrices(result.CatalogSnapshot, result.ModelUsed); ok {
-			promptTokens := float64(result.Usage.PromptTokens)
-			writeCost := promptTokens * writeRate
-			readCost := 0.0
-			proxyResp.CacheCost = &CacheCost{
-				WriteTokens: writeCost,
-				ReadTokens:  readCost,
-				TotalCost:   writeCost + readCost,
-			}
-		}
+	if hasCacheControl && result.ChatResponse != nil {
+		proxyResp.CacheCost = cacheCost(result.CatalogSnapshot, result.ModelUsed, result.Usage)
 	}
 
 	return proxyResp, nil
@@ -735,25 +726,56 @@ func (p *proxy) acquireSnapshot(ctx context.Context) (*runtimecatalog.RoutableSn
 	return snapshot, release, nil
 }
 
-func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string) (float64, float64, bool) {
+// cacheCost prices the cache use that one response reports at the selected
+// offering's rates. A part is nil when its rate or its token count is
+// unknown, so a header never reports a zero that Starport did not measure.
+// The total is nil unless both parts are known. The result is nil when no
+// part is known.
+func cacheCost(snapshot *runtimecatalog.RoutableSnapshot, modelID string, usage connectors.Usage) *CacheCost {
+	writeRate, readRate := cacheTokenPrices(snapshot, modelID)
+	cost := &CacheCost{}
+	// The cache write count has no presence marker, so only a nonzero count
+	// is a measurement.
+	if writeRate != nil && usage.CacheWriteTokens > 0 {
+		cost.WriteTokens = new(float64(usage.CacheWriteTokens) * *writeRate)
+	}
+	if cached, known := usage.PromptTokensDetails.ReportedCachedTokens(); readRate != nil && known {
+		cost.ReadTokens = new(float64(cached) * *readRate)
+	}
+	switch {
+	case cost.WriteTokens != nil && cost.ReadTokens != nil:
+		cost.TotalCost = new(*cost.WriteTokens + *cost.ReadTokens)
+	case cost.WriteTokens == nil && cost.ReadTokens == nil:
+		return nil
+	}
+	return cost
+}
+
+// cacheTokenPrices returns the cache write and read prices for one token of
+// the offering that serves modelID. A nil price is one the catalog does not
+// state, or the offering does not cache prompts.
+func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string) (write, read *float64) {
 	if snapshot == nil {
-		return 0, 0, false
+		return nil, nil
 	}
 	route, ok := snapshot.ResolveRoute(modelID)
 	if !ok {
-		return 0, 0, false
+		return nil, nil
 	}
 	offering, err := snapshot.Offering(route)
 	if err != nil || !offering.Supports(starmapcatalogs.ProviderOperationChatCompletions) ||
 		offering.Service.PromptCache == nil || !*offering.Service.PromptCache ||
 		offering.Pricing == nil || offering.Pricing.Tokens == nil {
-		return 0, 0, false
+		return nil, nil
 	}
 	tokens := offering.Pricing.Tokens
-	if tokens.CacheWrite == nil && tokens.CacheRead == nil {
-		return 0, 0, false
+	if tokens.CacheWrite != nil {
+		write = new(modelTokenPrice(tokens.CacheWrite))
 	}
-	return modelTokenPrice(tokens.CacheWrite), modelTokenPrice(tokens.CacheRead), true
+	if tokens.CacheRead != nil {
+		read = new(modelTokenPrice(tokens.CacheRead))
+	}
+	return write, read
 }
 
 func modelTokenPrice(cost *starmapcatalogs.ModelTokenCost) float64 {
