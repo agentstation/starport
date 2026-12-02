@@ -19,9 +19,10 @@ var (
 	// answer with it, because none of them has an asset to serve.
 	ErrAssetNotFound = errors.New("jobs: no stored asset")
 	// ErrAssetExpired reports a completed job whose bytes passed their retention
-	// window. It is separate from ErrAssetNotFound because the two are different
-	// facts for a caller: one job never produced an asset, and the other
-	// produced one that this gateway no longer keeps.
+	// window, or whose retrieval window ended before the bytes reached storage.
+	// It is separate from ErrAssetNotFound because the two are different facts
+	// for a caller: one job never produced an asset, and the other produced one
+	// that this gateway no longer keeps or no longer tries to get.
 	ErrAssetExpired = errors.New("jobs: the stored asset expired")
 	// ErrAssetTooLarge reports a provider asset above the bound this deployment
 	// stores.
@@ -59,7 +60,7 @@ type Asset struct {
 // complete, and reporting a failure would tell a caller its work failed when it
 // did not. The next read retries, so a provider that was briefly unreachable
 // costs a later fetch rather than the asset. HasAsset is what stops the retry
-// once the bytes land, and the retention window is what ends it if they never
+// once the bytes land, and the retrieval window is what ends it if they never
 // do.
 func (s *Service) collect(ctx context.Context, runner Runner, job Job) Job {
 	if job.Native {
@@ -72,6 +73,9 @@ func (s *Service) collect(ctx context.Context, runner Runner, job Job) Job {
 	if job.AssetExpired(s.now()) {
 		expired, _ := s.expire(ctx, job)
 		return expired
+	}
+	if s.retrievalEnded(job, s.now()) {
+		return job
 	}
 	if job.assetPending {
 		retained, found, err := s.recoverProviderAsset(ctx, job)
@@ -93,6 +97,30 @@ func (s *Service) collect(ctx context.Context, runner Runner, job Job) Job {
 	return s.storeProviderAsset(ctx, job, asset)
 }
 
+// retrievalEnded reports a completed provider-polled job whose asset never
+// reached storage and whose retrieval window ended.
+//
+// The window starts at the terminal time and lasts the current retention. A
+// record that stored no asset key holds no window of its own, so the end is
+// derived rather than stored, and a record written before this rule gets the
+// same bound. Without it, every read of such a job asks the provider again for
+// as long as the record exists.
+func (s *Service) retrievalEnded(job Job, now time.Time) bool {
+	return s.assets != nil && !job.Native && job.State == JobStateCompleted &&
+		job.AssetKey == "" && !now.Before(job.TerminalAt.Add(s.retention))
+}
+
+// AssetStatus reports the retrieval state a caller reads for one job. It adds
+// the end of retrieval for an asset that never reached storage, which the
+// record alone cannot state.
+func (s *Service) AssetStatus(job Job) string {
+	now := s.now()
+	if s.retrievalEnded(job, now) {
+		return assetRecoveryExpired
+	}
+	return job.AssetStatus(now)
+}
+
 // Open returns one job and a reader over its stored asset.
 //
 // Expiry is decided on the read rather than by the sweep. The sweep runs on an
@@ -109,6 +137,9 @@ func (s *Service) Open(ctx context.Context, account, id string) (Job, io.ReadClo
 			return Job{}, nil, err
 		}
 		return expired, nil, ErrAssetExpired
+	}
+	if s.retrievalEnded(job, s.now()) {
+		return job, nil, ErrAssetExpired
 	}
 	if !job.HasAsset() {
 		return job, nil, ErrAssetNotFound

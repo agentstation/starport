@@ -1610,7 +1610,7 @@ limit of the submission. `asset_status` reports the retrieval state:
 | `retry` | A later read or sweep can try the failed transfer again. |
 | `invalid` | The content, the size, or changed bytes failed validation. |
 | `stored` | Starport holds the asset. |
-| `expired` | The retention window ended. |
+| `expired` | The retention window ended. For a provider-polled job that stored no asset, the window starts when the job completes, and Starport stops the download attempts. |
 
 Recovery never starts another generation request and cannot extend the
 retention window. An asset failure does not discard measured usage or block
