@@ -109,33 +109,60 @@ func (h *ResponsesController) handleStream(w http.ResponseWriter, r *http.Reques
 		flusher.Flush()
 	}
 
+	// The status line is committed now, so a failure from here on ends the
+	// stream with one terminal failure event rather than an HTTP error.
 	encoder := &openai.ResponsesStreamEncoder{}
 	for {
 		event, err := stream.Read()
 		if err == io.EOF {
 			events, err := encoder.Finish()
+			// The events before a marshal failure keep their sequence
+			// numbers, so they go out before the failure event.
+			writeResponsesEvents(w, events)
 			if err != nil {
 				h.logError(r.Context(), err, "failed to close the responses stream")
-				break
+				h.failResponsesStream(w, r, encoder, responsesGatewayFailure)
 			}
-			writeResponsesEvents(w, events)
-			break
+			return
 		}
 		if err != nil {
 			h.logError(r.Context(), err, "stream read error")
-			break
+			h.failResponsesStream(w, r, encoder, responsesProviderFailure)
+			return
 		}
 		if event == nil {
 			h.logError(r.Context(), io.ErrUnexpectedEOF, "stream returned an empty event")
-			break
+			h.failResponsesStream(w, r, encoder, responsesProviderFailure)
+			return
 		}
 		events, err := encoder.Encode(*event)
+		writeResponsesEvents(w, events)
 		if err != nil {
 			h.logError(r.Context(), err, "failed to encode a responses event")
-			break
+			h.failResponsesStream(w, r, encoder, responsesGatewayFailure)
+			return
 		}
-		writeResponsesEvents(w, events)
 	}
+}
+
+// The messages a failed Responses stream carries. They name the failing
+// side alone, because the provider error text can hold provider details.
+const (
+	responsesProviderFailure = "Provider stream failed"
+	responsesGatewayFailure  = "Gateway failed to encode the response stream"
+)
+
+// failResponsesStream writes the terminal failure event of a committed
+// Responses stream.
+func (h *ResponsesController) failResponsesStream(
+	w http.ResponseWriter, r *http.Request, encoder *openai.ResponsesStreamEncoder, message string,
+) {
+	events, err := encoder.Fail(message)
+	if err != nil {
+		h.logError(r.Context(), err, "failed to encode the responses failure event")
+		return
+	}
+	writeResponsesEvents(w, events)
 }
 
 func writeResponsesEvents(w http.ResponseWriter, events []openai.ResponsesStreamEvent) {

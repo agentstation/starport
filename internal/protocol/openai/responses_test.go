@@ -346,3 +346,49 @@ func TestTheResponsesStreamEncoderStreamsAFunctionCall(t *testing.T) {
 	require.Equal(t, "lookup", completed.Response.Output[0].Name)
 	require.Equal(t, `{"q":1}`, *completed.Response.Output[0].Arguments)
 }
+
+func TestTheResponsesStreamEncoderFailsAStartedStream(t *testing.T) {
+	encoder := &ResponsesStreamEncoder{}
+	var events []ResponsesStreamEvent
+	for _, event := range []inference.StreamEvent{
+		{Kind: inference.StreamStart, ID: "resp_5", Model: "m",
+			Deltas: []inference.ChoiceDelta{{Role: inference.RoleAssistant}}},
+		{Kind: inference.StreamDelta, ID: "resp_5",
+			Deltas: []inference.ChoiceDelta{{Text: "Hel"}}},
+	} {
+		batch, err := encoder.Encode(event)
+		require.NoError(t, err)
+		events = append(events, batch...)
+	}
+	batch, err := encoder.Fail("Provider stream failed")
+	require.NoError(t, err)
+	require.Len(t, batch, 1)
+	events = append(events, batch...)
+
+	failed := events[len(events)-1]
+	require.Equal(t, "response.failed", failed.Type)
+	var payload struct {
+		Type           string            `json:"type"`
+		SequenceNumber int               `json:"sequence_number"`
+		Response       ResponsesResponse `json:"response"`
+	}
+	require.NoError(t, json.Unmarshal(failed.Data, &payload))
+	require.Equal(t, "response.failed", payload.Type)
+	require.Equal(t, len(events)-1, payload.SequenceNumber,
+		"the failure event takes the next sequence number")
+	require.Equal(t, "resp_5", payload.Response.ID)
+	require.Equal(t, "failed", payload.Response.Status)
+	require.Equal(t, &ResponsesError{Code: "server_error", Message: "Provider stream failed"}, payload.Response.Error)
+}
+
+func TestTheResponsesStreamEncoderFailsAStreamBeforeItStarts(t *testing.T) {
+	encoder := &ResponsesStreamEncoder{}
+	batch, err := encoder.Fail("Provider stream failed")
+	require.NoError(t, err)
+	require.Len(t, batch, 1)
+	require.Equal(t, "error", batch[0].Type,
+		"no response exists to snapshot before the stream starts")
+	require.JSONEq(t,
+		`{"type":"error","sequence_number":0,"code":"server_error","message":"Provider stream failed","param":null}`,
+		string(batch[0].Data))
+}

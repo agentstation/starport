@@ -112,7 +112,7 @@ func TestOpenRouterProtocolContract(t *testing.T) {
 		request, err := DecodeEmbedding(strings.NewReader(`{"model":"openai/text-embedding-3-small","input":["one","two"]}`))
 		require.NoError(t, err)
 		require.Equal(t, []string{"one", "two"}, request.Input.Texts)
-		response := EncodeEmbedding(inference.EmbeddingResponse{Model: request.Model})
+		response := EncodeEmbedding(inference.EmbeddingResponse{Model: request.Model}, request.EncodingFormat)
 		require.Equal(t, "openai", response.Provider)
 	})
 }

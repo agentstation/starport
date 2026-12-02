@@ -4,6 +4,11 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 ## Unreleased
 
+### API compatibility
+
+- `encoding_format: "base64"` embeddings return a base64 string from each provider. Starport asks the provider for floats and encodes the vector at the response boundary, for fresh, cached, and batch results (#556).
+- A `/v1/responses` stream that fails after it starts ends with a `response.failed` event. A failure before the stream starts sends an `error` event (#556).
+
 ### Identity and access
 
 - Identity users get one of three roles: member, auditor, or admin. An auditor gets the new `admin:read` scope, which allows only GET and HEAD on admin routes. Map groups and verified emails to roles with `STARPORT_IDENTITY_ROLES_{ADMIN,AUDITOR}_{GROUPS,EMAILS}`. An admin can set the role of an unmapped user (#539).
@@ -41,6 +46,13 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - An advanced CodeQL workflow replaces the default setup. A `codeql[<query-id>]` comment above a line removes that result before upload. Each run lists the removed results in its step summary (#547).
 - Reviewed comments close eight CodeQL false positives (#552).
 - The security posture document matches the code. A budget storage error refuses the request (#536).
+
+### Routing and billing
+
+- A chat request that routing refuses does not pay for document recognition first (#555).
+- When a `max_price` cap refuses each route, the API answers 400 `invalid_request_error` with `param=provider.max_price`. Before, it answered 503 (#555).
+- `X-Cache-Write-Cost` and `X-Cache-Read-Cost` use the cache rates of the offering and the measured cache tokens. A header whose input is unknown is not sent (#555).
+- `GET /v1/models/{id}` resolves an exact provider offering name that the disclosure policy permits (#555).
 
 ### Build and CI
 

@@ -38,7 +38,7 @@ Both families serve embeddings. The key needs the `embeddings:write` or the `cha
 | `encoding_format` | Optional. `float` or `base64`. |
 | `user` | Optional. |
 
-Starport writes each vector as a list of numbers. It sends `encoding_format` to the provider, and it reads each vector in the provider response as a list of numbers. A provider response with a Base64 vector string fails. Use `float`, or omit the field.
+Starport always asks the provider for each vector as a list of numbers. With `encoding_format` set to `base64`, Starport writes each vector as a Base64 string of little-endian 32-bit floats, as the OpenAI API does. Otherwise, it writes each vector as a list of numbers. This rule also applies to a response from the cache and to a batch output line.
 
 The embeddings cache is on by default. A repeated request can come from the cache. The response then has `X-Cache: HIT`. Refer to [Caches](../storage/caches.md).
 

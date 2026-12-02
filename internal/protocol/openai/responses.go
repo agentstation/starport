@@ -27,6 +27,11 @@ const (
 	responsesStatusInProgress = "in_progress"
 	responsesStatusCompleted  = "completed"
 	responsesStatusIncomplete = "incomplete"
+	responsesStatusFailed     = "failed"
+
+	// responsesErrorServer is the Responses error code for a failure on the
+	// server side of the stream.
+	responsesErrorServer = "server_error"
 
 	// Payload keys the stream encoder writes on more than one event.
 	responsesKeyResponse     = "response"
@@ -416,7 +421,7 @@ type ResponsesResponse struct {
 
 // ResponsesError mirrors the response-level error object. The gateway
 // reports request errors through the error envelope instead, so this
-// field stays null and exists for shape fidelity.
+// field is null except in the snapshot of a response.failed stream event.
 type ResponsesError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -527,8 +532,8 @@ func responsesMessageID(responseID string) string { return "msg_" + responseID }
 func responsesCallItemID(callID string) string    { return "fc_" + callID }
 
 // ResponsesStreamEvent is one named server-sent event: the event name and
-// its JSON payload. The Responses stream ends with response.completed and
-// carries no [DONE] terminator.
+// its JSON payload. The Responses stream ends with response.completed,
+// response.incomplete, or a failure event, and carries no [DONE] terminator.
 type ResponsesStreamEvent struct {
 	Type string
 	Data json.RawMessage
@@ -537,7 +542,8 @@ type ResponsesStreamEvent struct {
 // ResponsesStreamEncoder folds the canonical stream into the named
 // Responses event sequence. It is stateful: it numbers every event,
 // accumulates the output items, and closes them in order. Call Encode for
-// each canonical event and Finish after the stream ends.
+// each canonical event and Finish after the stream ends, or Fail when the
+// stream cannot finish.
 type ResponsesStreamEncoder struct {
 	sequence int
 	started  bool
@@ -611,6 +617,29 @@ func (e *ResponsesStreamEncoder) Finish() ([]ResponsesStreamEvent, error) {
 		status, eventType = responsesStatusIncomplete, "response.incomplete"
 	}
 	e.push(&out, eventType, map[string]any{responsesKeyResponse: e.snapshot(status)})
+	return out, e.err
+}
+
+// Fail ends a stream that cannot finish with one terminal failure event.
+// After the stream started, it emits response.failed with a snapshot whose
+// status is failed and whose error carries the message. Before the stream
+// started, no response exists to snapshot, so it emits an error event. The
+// event takes the next sequence number. Fail clears a recorded marshal
+// failure first, because the failure event replaces the events that
+// failure dropped. message reaches the caller, so it must carry no
+// provider or internal detail.
+func (e *ResponsesStreamEncoder) Fail(message string) ([]ResponsesStreamEvent, error) {
+	var out []ResponsesStreamEvent
+	e.err = nil
+	if !e.started {
+		e.push(&out, "error", map[string]any{
+			"code": responsesErrorServer, "message": message, "param": nil,
+		})
+		return out, e.err
+	}
+	snapshot := e.snapshot(responsesStatusFailed)
+	snapshot.Error = &ResponsesError{Code: responsesErrorServer, Message: message}
+	e.push(&out, "response.failed", map[string]any{responsesKeyResponse: snapshot})
 	return out, e.err
 }
 
