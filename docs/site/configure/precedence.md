@@ -116,16 +116,28 @@ Under shared management, `starport config apply` writes the local catalog values
 
 3. Restart each gateway.
 
-4. Read the shared revision and the authority of each catalog setting:
+4. Read the stored shared revision and the authority of each catalog setting. This command reads the stored configuration, not a running gateway:
 
    ```bash
    starport config effective
    ```
 
-**Expected result:** The report starts with `Management: shared`. The revision line shows the same number for `desired` and `applied`. Each catalog setting with deployment scope shows `authority=shared`.
+5. Read the configuration that each restarted gateway serves. Set `REPLICA_URL` to the address of one gateway, and do this step again for each gateway. The request needs an admin gateway API key in `$STARPORT_ADMIN_KEY`. Refer to [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
+
+   ```bash
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$REPLICA_URL/api/v1/admin/config/effective" \
+     | jq '{management, revision: .revision.applied, settings: [.settings[] | select(.scope == "deployment") | {name, authority, applied_revision}]}'
+   ```
+
+**Expected result:**
+
+- Step 4: the report starts with `Management: shared`. The revision line shows the same number for `desired` and `applied`. Each catalog setting with deployment scope shows `authority=shared`.
+- Step 5, for each gateway: `"management": "shared"`, and `revision` is the revision that step 1 wrote. Each setting shows `"authority": "shared"` and the same revision in `applied_revision`.
 
 **If it fails:**
 
+- A gateway shows an older revision in step 5: the gateway did not restart after step 1. Restart it and read it again.
 - A replica cannot take the catalog lease: the replica serves another revision. Restart it.
 - A local value has no effect: `config effective` lists it as ignored with the reason `shared-authority`. Remove the local value, or write it to the shared revision with `config apply`.
 
