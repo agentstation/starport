@@ -102,7 +102,7 @@ starport dev
 
 The next run reads the same configuration file, master key, and stores. It prints no gateway API key. The key from the first run still works.
 
-`starport serve` uses the same root, configuration, and keys. It binds only its configured port, and it opens no browser. When another process holds that port, serve stops with an error. Use it for a gateway that clients reach at one fixed port:
+`starport serve` uses the same root, configuration, and keys. It binds only its configured port, and it opens no browser. When another process holds that port, serve stops with an error. Use it for a gateway that clients reach at one fixed port. Press Ctrl+C to stop `dev`. Then start `serve`:
 
 ```bash
 starport serve

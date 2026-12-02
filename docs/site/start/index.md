@@ -40,9 +40,11 @@ The binary describes each command:
 | `starport man` | The `starport(1)` manual page |
 | `starport docs export "<directory>"` | This documentation as static files that open with no network |
 
-To load completion in each new zsh shell, add this line to `~/.zshrc`:
+To load completion in each new zsh shell, add these lines to `~/.zshrc`. The script needs the zsh completion system, so `compinit` must run first:
 
 ```bash
+autoload -Uz compinit
+compinit
 source <(starport completion zsh)
 ```
 
