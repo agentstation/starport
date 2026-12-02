@@ -8,8 +8,10 @@ through the private process in [SECURITY.md](../SECURITY.md).
 
 ## Set up a fork
 
-Install the Go version required by `go.mod`, Git, and Make. Docker is optional
-for Valkey integration tests.
+Install the Go version required by `go.mod`, Git, and Make. `make build` also
+builds the embedded console, so install Node.js and the pnpm version that
+`console/package.json` names. CI uses Node.js 24. Docker is optional for Valkey
+integration tests.
 
 ```bash
 export GITHUB_USER="replace-with-your-github-user"

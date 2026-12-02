@@ -6,8 +6,10 @@ It does not establish complete gateway latency or a production p99 limit.
 
 ## Definition
 
-The chat controller starts its timer after request decoding and routing-policy extraction.
-Authentication, rate limits, and budget checks precede that timer.
+The chat controller starts its timer after request decoding and routing-policy extraction, before routing.
+Authentication, rate limits, and the preflight budget middleware precede that timer.
+The router reserves budget for each selected attempt and settles it after the call.
+That reservation and settlement fall inside the timer, outside the connector interval that the router subtracts.
 The header samples the timer before final response encoding.
 
 The router subtracts complete connector calls, including local work around network I/O.
@@ -32,8 +34,9 @@ constant and context facade live in `internal/proxy`.
   `boundary` and `complete`. `latency.boundary` is `gateway_service`: from
   the start of the proxy service to the response or the stream end.
   `overhead.boundary` is `gateway_added`: that time minus the provider
-  waits. Authentication, limits, budgets, and request decoding are outside
-  both, so `complete` is `false`. `sample.truncated` is `true` when the
+  waits. Authentication, limits, preflight budget checks, and request
+  decoding are outside both, so `complete` is `false`. The per-attempt
+  budget reservation and settlement are inside both. `sample.truncated` is `true` when the
   sample holds only the newest records.
 - The console labels each timing from these fields: "Partial: gateway
   service", "Partial: gateway added", and ", partial sample" for a

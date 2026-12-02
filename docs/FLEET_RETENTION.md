@@ -1,7 +1,5 @@
 # Fleet catalog retention
 
-Status: local implementation pending final review and native CI.
-
 Starmap owns automatic collection through its canonical retention settings. Disabling automatic cleanup preserves committed publications until explicit collection.
 Publishing or accepting a catalog does not collect committed data. Recovery can still finish a prior deletion or remove an abandoned upload.
 The library collection API remains available when the operator disables automatic cleanup.
@@ -35,7 +33,7 @@ An older retry whose receipt has left retention returns a conflict and cannot mo
 A generation reader retains its bytes until explicit release. Reader claims do not expire with a host clock.
 The adapter permits at most 256 claims, 96 retained publications, and 2 GiB of encoded retained and staged bytes.
 It refuses another upload at those limits. Run explicit collection or release protected generations before retrying.
-CSP13 owns inspection and fenced recovery of abandoned reader claims.
+Catalog recovery refuses while abandoned reader claims remain. The operator must resolve them explicitly.
 
 Collection removes an unprotected entry from the inventory before deleting its chunks.
 The transaction compares the current and accepted heads. A changed acceptance forces a retry.

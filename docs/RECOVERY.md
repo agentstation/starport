@@ -4,7 +4,7 @@
 It replays accepted history, prepares the captured catalog, and releases native import guards in order.
 It does not start a gateway or submit provider requests.
 `starport backup adopt` reopens a closed populated deployment in place. See [Populated adoption in place](#populated-adoption-in-place).
-Production qualification remains open under CSP13 in the canonical production catalog plan.
+Production qualification remains open. See [production status](PRODUCTION-STATUS.md).
 
 Keep every writer externally fenced until activation and fresh gateway readiness succeed.
 This includes gateways, background workers, source acquisition, database writers, and the old primary.
@@ -218,7 +218,9 @@ The shared storage configuration refuses MySQL with Valkey, so adoption on MySQL
 
 - **Acknowledged data loss.**
   Starport cannot detect an acknowledged write that Valkey lost in a restart or a promotion.
-  The Valkey persistence setting controls the maximum loss.
+  After a restart, the Valkey persistence setting controls the maximum loss.
+  A promotion adds a second source of loss: a write that the old primary acknowledged but did not replicate before the promotion.
+  The promoted replica never receives that write.
   Adoption copies no record, so a lost write stays lost.
   The attestation must include the complete interval, which includes each lost write.
 
