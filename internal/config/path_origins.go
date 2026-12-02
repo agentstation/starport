@@ -8,6 +8,12 @@ import (
 	"github.com/agentstation/starmap/pkg/productpaths"
 )
 
+// The TLS file selectors. The file manifest and the path origins name them.
+const (
+	tlsCertificateEnvironment = "STARPORT_SECURITY_TLS_CERT_PATH"
+	tlsKeyEnvironment         = "STARPORT_SECURITY_TLS_KEY_PATH"
+)
+
 type pathSelection struct {
 	name, environment, canonical string
 	root                         productpaths.Root
@@ -20,10 +26,10 @@ func pathSelections(cfg *Config) []pathSelection {
 		{fileRoleWorkspace, "", catalogconfig.WorkspacePath, "", &cfg.Catalog.WorkspacePath, false},
 		{pathRoleRuntime, "", catalogconfig.StateDirectory, productpaths.State, &cfg.Catalog.StateDirectory, !cfg.Catalog.StateDirectoryIsScratch()},
 		{fileRoleLocalToken, "", "", productpaths.Data, &cfg.Security.LocalTokenPath, true},
-		{fileRoleTLSCertificate, "STARPORT_SECURITY_TLS_CERT_PATH", "", "", &cfg.Security.TLSCertPath, false},
+		{fileRoleTLSCertificate, tlsCertificateEnvironment, "", "", &cfg.Security.TLSCertPath, false},
 		{cacheCAFileRole, cacheCAFileEnvironment, "", "", &cfg.Cache.CAFile, false},
 		{valkeyCAFileRole, valkeyCAFileEnvironment, "", "", &cfg.Storage.Valkey.CAFile, false},
-		{fileRoleTLSKey, "STARPORT_SECURITY_TLS_KEY_PATH", "", "", &cfg.Security.TLSKeyPath, false},
+		{fileRoleTLSKey, tlsKeyEnvironment, "", "", &cfg.Security.TLSKeyPath, false},
 		{"logs", "STARPORT_LOGGING_FILE_PATH", "", "", &cfg.Logging.FilePath, false},
 	}
 	if cfg.Catalog.Source == CatalogSourceFile {
