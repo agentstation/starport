@@ -25,7 +25,7 @@ Each release of the `agentstation/starport` repository on GitHub has checksummed
 xattr -d com.apple.quarantine ./starport
 ```
 
-To build from source, install Go 1.27.4 and pnpm 11.22.0. Then run these commands:
+To build from source, install Go 1.27.4, Node.js 24, and pnpm 11.22.0. Then run these commands:
 
 ```bash
 git clone https://github.com/agentstation/starport.git
@@ -36,6 +36,8 @@ make build
 
 `make build` writes the binary to `./starport` in the repository. The other commands call `starport`, so copy the binary to a directory on your `PATH`, for example `sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also type `./starport` in place of `starport`.
 
+The commands on this page use Bash. For Windows, refer to [Run the gateway from Windows PowerShell](#run-the-gateway-from-windows-powershell).
+
 ## Initialize and start the gateway
 
 **Audience:** a developer or an operator who runs one gateway process on one machine.
@@ -43,13 +45,14 @@ make build
 **Before you start:**
 
 - Install Starport.
-- Set the provider inference credentials that you want the gateway to use, for example `OPENAI_API_KEY`.
+- Get a provider credential. The examples on this page use `openai/gpt-4o-mini`, so they need `OPENAI_API_KEY`. For another provider, set its credential and use one of its models in the requests.
 
 **Steps:**
 
-1. Start the gateway:
+1. Set the provider credential, and start the gateway in the same terminal:
 
    ```bash
+   export OPENAI_API_KEY="replace-with-provider-credential"
    starport dev
    ```
 
@@ -94,6 +97,55 @@ Both commands exit with status 0. `/health/live` answers when the process respon
 
 **Related settings:** `STARPORT_HOME`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_SERVER_PORT`.
 
+## Check the model list and a callable offering
+
+**Audience:** a client developer who has a gateway API key with the scopes `models:read` and `chat:write`. The first key of a local gateway has the `*` scope, which includes both.
+
+**Before you start:**
+
+- Start the gateway. Keep its terminal open.
+- In a second terminal, set the printed URL and the gateway API key:
+
+  ```bash
+  export STARPORT_URL="<printed-url>"
+  export STARPORT_API_KEY="<printed-gateway-api-key>"
+  ```
+
+**Steps:**
+
+1. Request the model list:
+
+   ```bash
+   curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     "$STARPORT_URL/api/v1/models"
+   ```
+
+   The list holds the models that have a route for this key. It does not check provider credentials, so a model with no provider credential stays in the list. Catalog policy, the runtime availability state, and the key and account permissions select the models. Refer to [Model discovery and readiness](../catalog-lifecycle/discovery.md#discovery-compared-with-the-model-lists) for the full rule.
+
+2. Send one small request with a model ID from the list. The prompt holds the current time. This reduces the chance that the gateway response cache answers it:
+
+   ```bash
+   curl --fail-with-body --include \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d "{\"model\":\"openai/gpt-4o-mini\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Name one prime number. Run $(date +%s).\"}]}" \
+     "$STARPORT_URL/api/v1/chat/completions"
+   ```
+
+**Expected result:** The model list is a JSON object with a `data` array that contains the model ID. The chat request returns `200` with a chat completion.
+
+A `200` response proves that the provider accepted the credential for this offering, unless the response has the header `X-Cache: HIT`. A cache hit comes from the gateway response cache and sends no provider request. Change the prompt and send the request again.
+
+**If it fails:**
+
+- `401` with `Missing API key` or `Invalid API key`: the request has no valid gateway API key. Check `STARPORT_API_KEY`.
+- `401` with `Provider credentials are not configured.`: the gateway has no provider credential for the model. Stop the gateway, export the provider credential, for example `OPENAI_API_KEY`, in the gateway terminal, and start the gateway again.
+- `403`: the gateway API key does not hold the scope for the route.
+- A listed model fails at the provider: Starport records authentication, quota, and billing failures in its provider state. Refer to [Catalog failures](../troubleshoot/catalog-failures.md).
+
+**Related settings:** `STARPORT_CACHE_MODELS_ENABLED`, `OPENAI_API_KEY`.
+
 ## Restart the gateway
 
 Press Ctrl+C to stop the gateway. Then start it again:
@@ -104,7 +156,7 @@ starport dev
 
 The next run reads the same configuration file, master key, and stores. It prints no gateway API key. The key from the first run still works.
 
-`starport serve` uses the same root, configuration, and keys. It binds only its configured port, and it opens no browser. When another process holds that port, serve stops with an error. Use it for a gateway that clients reach at one fixed port. Press Ctrl+C to stop `dev`. Then start `serve`:
+`starport serve` uses the same root, configuration, and keys. It binds only its configured port, and it opens no browser. The default port is 7827. When another process holds that port, serve stops with an error. If `dev` printed a fallback port, set `STARPORT_SERVER_PORT` to a free port before you start `serve`, and set `STARPORT_URL` to the new address. Use it for a gateway that clients reach at one fixed port. Press Ctrl+C to stop `dev`. Then start `serve`:
 
 ```bash
 starport serve
@@ -115,6 +167,49 @@ To open the console of a running `serve` process, run this command in a second t
 ```bash
 starport ui
 ```
+
+## Run the gateway from Windows PowerShell
+
+**Audience:** a developer who uses PowerShell on Windows on x86-64 or ARM64.
+
+**Steps:**
+
+1. Download `starport_<version>_windows_x86_64.zip`, or `starport_<version>_windows_arm64.zip` for ARM64, from GitHub Releases. Extract it, and add the folder to the `PATH` of the terminal:
+
+   ```powershell
+   Expand-Archive -Path ".\starport_<version>_windows_x86_64.zip" -DestinationPath "$env:LOCALAPPDATA\Programs\starport"
+   $env:Path = "$env:LOCALAPPDATA\Programs\starport;$env:Path"
+   starport --version
+   ```
+
+2. Set the provider credential, and start the gateway in the same terminal. Save the gateway API key and the `URL:` value that it prints:
+
+   ```powershell
+   $env:OPENAI_API_KEY = "replace-with-provider-credential"
+   starport dev
+   ```
+
+3. In a second terminal, check readiness and send one chat request:
+
+   ```powershell
+   $env:STARPORT_URL = "<printed-url>"
+   $env:STARPORT_API_KEY = "<printed-gateway-api-key>"
+   Invoke-RestMethod "$env:STARPORT_URL/health/ready"
+   $body = @{
+     model = "openai/gpt-4o-mini"
+     max_tokens = 16
+     messages = @(@{ role = "user"; content = "Name one prime number. Run $(Get-Random)." })
+   } | ConvertTo-Json -Depth 4
+   $response = Invoke-WebRequest -UseBasicParsing -Method Post `
+     -Uri "$env:STARPORT_URL/api/v1/chat/completions" `
+     -Headers @{ Authorization = "Bearer $env:STARPORT_API_KEY" } `
+     -ContentType "application/json" -Body $body
+   $response.StatusCode
+   $response.Headers["X-Cache"]
+   $response.Content
+   ```
+
+**Expected result:** The readiness check shows `ok`. The chat request shows `200` and a chat completion. A `200` with `X-Cache` `HIT` came from the gateway response cache. Send the request again with a new prompt. A failed request stops with an error that shows the status. Use [Check the model list and a callable offering](#check-the-model-list-and-a-callable-offering) to read the message.
 
 ## What initialization writes
 
@@ -144,55 +239,6 @@ Always check the exit status of the command:
 
 - If the command cannot print the key, it releases the first identity and its setup claim. You can run the command again.
 - If a remote write has an uncertain result, the command prints the key before it reports the storage error. Keep that key while you examine the store.
-
-## Check the model list and a callable offering
-
-**Audience:** a client developer who has a gateway API key with the scopes `models:read` and `chat:write`. The first key of a local gateway has the `*` scope, which includes both.
-
-**Before you start:**
-
-- Start the gateway. Keep its terminal open.
-- In a second terminal, set the printed URL and the gateway API key:
-
-  ```bash
-  export STARPORT_URL="<printed-url>"
-  export STARPORT_API_KEY="<printed-gateway-api-key>"
-  ```
-
-**Steps:**
-
-1. Request the model list:
-
-   ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/api/v1/models"
-   ```
-
-   The list holds the models that have a route for this key. It does not check provider credentials, so a model with no provider credential stays in the list. Catalog policy, the runtime availability state, and the key and account permissions select the models. Refer to [Model discovery and readiness](../catalog-lifecycle/discovery.md#discovery-compared-with-the-model-lists) for the full rule.
-
-2. Send one small request with a model ID from the list. The prompt holds the current time, so the gateway response cache cannot answer it:
-
-   ```bash
-   curl --fail-with-body --include \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     -H "Content-Type: application/json" \
-     -d "{\"model\":\"openai/gpt-4o-mini\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Name one prime number. Run $(date +%s).\"}]}" \
-     "$STARPORT_URL/api/v1/chat/completions"
-   ```
-
-**Expected result:** The model list is a JSON object with a `data` array that contains the model ID. The chat request returns `200` with a chat completion.
-
-A `200` response proves that the provider accepted the credential for this offering, unless the response has the header `X-Cache: HIT`. A cache hit comes from the gateway response cache and sends no provider request. Change the prompt and send the request again.
-
-**If it fails:**
-
-- `401` with `Missing API key` or `Invalid API key`: the request has no valid gateway API key. Check `STARPORT_API_KEY`.
-- `401` with `Provider credentials are not configured.`: the gateway has no provider credential for the model. Stop the gateway, export the provider credential, for example `OPENAI_API_KEY`, in the gateway terminal, and start the gateway again.
-- `403`: the gateway API key does not hold the scope for the route.
-- A listed model fails at the provider: Starport records authentication, quota, and billing failures in its provider state. Refer to [Catalog failures](../troubleshoot/catalog-failures.md).
-
-**Related settings:** `STARPORT_CACHE_MODELS_ENABLED`, `OPENAI_API_KEY`.
 
 ## Next steps
 
