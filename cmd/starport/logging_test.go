@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -55,6 +56,9 @@ func TestServeAppliesTheLoggingLevelAndFile(t *testing.T) {
 	}
 	if strings.Contains(string(contents), "info-marker") {
 		t.Errorf("log file has an info line below the error level:\n%s", contents)
+	}
+	if runtime.GOOS == "windows" {
+		return // Windows does not carry Unix file modes.
 	}
 	info, err := os.Stat(logFile)
 	if err != nil {
