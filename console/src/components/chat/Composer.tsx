@@ -432,8 +432,12 @@ export function Composer({
     (compareActive ? compareCount >= 2 : Boolean(model));
 
   return (
-    <div className="relative rounded-xl border border-border-2 bg-bg-raised">
+    <div
+      data-focus-ring="card"
+      className="relative rounded-xl border border-border-2 bg-bg-raised transition-colors duration-150 ease-standard"
+    >
       <textarea
+        data-focus-ring="field"
         ref={textareaRef}
         value={draft}
         onChange={(event) => onDraftChange(event.target.value)}
@@ -441,7 +445,7 @@ export function Composer({
         rows={1}
         placeholder={compareActive ? "Message every attached model…" : "Message the model…"}
         aria-label="Message"
-        className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base text-text-1 outline-none placeholder:text-text-4"
+        className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base text-text-1 outline-none placeholder:text-text-3"
       />
       {attachments.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 px-3 pb-1">

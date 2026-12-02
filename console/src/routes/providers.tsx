@@ -11,7 +11,7 @@ import {
 import { IconButton } from "@/components/ui/IconButton";
 import { Select } from "@/components/ui/Select";
 import { CardGridSkeleton } from "@/components/ui/skeleton";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -22,7 +22,7 @@ import {
 import { queries, settle } from "@/lib/queries";
 import { oneOf, optionalString } from "@/lib/search";
 import { providerLabel } from "@/lib/format";
-import { useGatewayAccess } from "@/lib/useGatewayAccess";
+import { useAdminReadOnly, useGatewayAccess } from "@/lib/useGatewayAccess";
 import { announce, errorText, report } from "@/lib/mutations";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +112,8 @@ function CatalogOnly({
 
 function ProvidersPage() {
   const keyUsable = useGatewayAccess();
+  // An auditor reads the provider state and starts no reconciliation.
+  const readOnly = useAdminReadOnly();
   const queryClient = useQueryClient();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -214,20 +216,23 @@ function ProvidersPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <Header />
-        <TitleActions>
-          <IconButton
-            label="Refresh provider status"
-            onClick={() => refresh.mutate()}
-            disabled={refresh.isPending}
-            variant="outline"
-            size="md"
-          >
-            <RefreshCw className={cn("size-3.5", refresh.isPending && "animate-spin")} />
-          </IconButton>
-        </TitleActions>
-      </div>
+      <PageHeader
+        title="Providers"
+        description="Upstream services this gateway can route to, and whether it can reach them."
+        actions={
+          !readOnly && (
+            <IconButton
+              label="Refresh provider status"
+              onClick={() => refresh.mutate()}
+              disabled={refresh.isPending}
+              variant="outline"
+              size="md"
+            >
+              <RefreshCw className={cn("size-3.5", refresh.isPending && "animate-spin")} />
+            </IconButton>
+          )
+        }
+      />
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex h-8 flex-1 basis-56 items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
           <Search className="size-3.5 shrink-0 text-text-4" />
@@ -237,7 +242,7 @@ function ProvidersPage() {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search providers"
             aria-label="Search providers"
-            className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-4"
+            className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3"
           />
         </label>
         <Select
@@ -256,14 +261,3 @@ function ProvidersPage() {
   );
 }
 
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">Providers</h1>
-      <p className="mt-1 text-sm text-text-3">
-        Upstream services this gateway can route to, and whether it can reach
-        them.
-      </p>
-    </div>
-  );
-}

@@ -23,12 +23,47 @@ import (
 type User struct {
 	ID string `json:"id"`
 	// Subject is the provider-qualified external identity subject, such as
-	// "google:114380...". It never changes for the life of the user.
-	Subject     string    `json:"subject"`
-	Email       string    `json:"email,omitempty"`
-	DisplayName string    `json:"display_name,omitempty"`
+	// "google:114380...". It never changes once set. A provisioned user holds
+	// a "directory:" placeholder until its first authentication links it.
+	Subject     string `json:"subject"`
+	Email       string `json:"email,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+	// Role is the stored role: absent for member, otherwise auditor or
+	// admin. Read it through EffectiveRole.
+	Role Role `json:"role,omitempty"`
+	// RoleSource names what set Role. It is absent exactly when Role is.
+	RoleSource RoleSource `json:"role_source,omitempty"`
+	// EmailVerified is true when the last acquisition path proved the
+	// provider verified Email.
+	EmailVerified bool `json:"email_verified,omitempty"`
+	// ProviderGroups are the provider groups the role mapping named at the
+	// last authentication. A directory change maps the role again from them.
+	ProviderGroups []string `json:"provider_groups,omitempty"`
+	// Directory is the profile a SCIM directory provisioned. It is nil for a
+	// user who arrived only through authentication.
+	Directory *DirectoryProfile `json:"directory,omitempty"`
+	// Deactivated withholds every session and grant while the record stays.
+	// Only the directory sets it.
+	Deactivated bool      `json:"deactivated,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// DirectoryProfile is what a SCIM directory states about a user. The
+// directory owns these fields; authentication never writes them.
+type DirectoryProfile struct {
+	UserName    string `json:"user_name"`
+	ExternalID  string `json:"external_id,omitempty"`
+	GivenName   string `json:"given_name,omitempty"`
+	FamilyName  string `json:"family_name,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+	Email       string `json:"email,omitempty"`
+}
+
+// DirectoryGroup marks a team that a SCIM directory manages. The team name
+// is the group display name.
+type DirectoryGroup struct {
+	ExternalID string `json:"external_id,omitempty"`
 }
 
 // Team is a named group of users. Access granted to a team reaches every
@@ -38,9 +73,12 @@ type Team struct {
 	Name string `json:"name"`
 	// Budget bounds the team's nano-USD spend inside one fixed UTC interval,
 	// across every key attributed to the team. Nil leaves the team unmetered.
-	Budget    *limits.TeamBudget `json:"budget,omitempty"`
-	CreatedAt time.Time          `json:"created_at"`
-	UpdatedAt time.Time          `json:"updated_at"`
+	Budget *limits.TeamBudget `json:"budget,omitempty"`
+	// Directory is set when a SCIM directory manages the team and its
+	// memberships.
+	Directory *DirectoryGroup `json:"directory,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 // Membership ties one user to one team. It carries no state of its own
@@ -72,6 +110,10 @@ const maxIDLength = 191
 
 // maxNameLength bounds the human-readable fields.
 const maxNameLength = 255
+
+// maxProviderGroups bounds the stored provider groups, so a user record
+// stays inside the policy record size.
+const maxProviderGroups = 32
 
 var (
 	// ErrMissingID reports an empty or oversized identifier.
@@ -131,6 +173,20 @@ func (u User) Validate() error {
 	if len(u.DisplayName) > maxNameLength {
 		return ErrInvalidName
 	}
+	if err := u.validateRole(); err != nil {
+		return err
+	}
+	if len(u.ProviderGroups) > maxProviderGroups {
+		return ErrInvalidName
+	}
+	for _, group := range u.ProviderGroups {
+		if group == "" || len(group) > maxNameLength {
+			return ErrInvalidName
+		}
+	}
+	if err := u.Directory.validate(); err != nil {
+		return err
+	}
 	if !u.UpdatedAt.IsZero() && u.UpdatedAt.Before(u.CreatedAt) {
 		return ErrInvalidTimestamps
 	}
@@ -148,8 +204,27 @@ func (t Team) Validate() error {
 	if err := t.Budget.Validate(); err != nil {
 		return err
 	}
+	if t.Directory != nil && len(t.Directory.ExternalID) > maxNameLength {
+		return ErrInvalidName
+	}
 	if !t.UpdatedAt.IsZero() && t.UpdatedAt.Before(t.CreatedAt) {
 		return ErrInvalidTimestamps
+	}
+	return nil
+}
+
+// validate checks the directory profile. A nil profile is valid.
+func (p *DirectoryProfile) validate() error {
+	if p == nil {
+		return nil
+	}
+	if p.UserName == "" {
+		return ErrInvalidName
+	}
+	for _, value := range []string{p.UserName, p.ExternalID, p.GivenName, p.FamilyName, p.DisplayName, p.Email} {
+		if len(value) > maxNameLength {
+			return ErrInvalidName
+		}
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package usage
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -399,5 +400,24 @@ func TestListFiltersByGuardrailVerdictAndKeepsCacheFields(t *testing.T) {
 		require.Equal(t, "HIT", semantic.Records[0].CacheStatus)
 		require.InDelta(t, 0.91, semantic.Records[0].CacheSimilarity, 1e-9)
 		require.True(t, semantic.Records[0].CacheSemantic)
+	})
+}
+
+// TestListBoundsTheCallerLimit holds the allocation bound. The activity route
+// passes any positive ?limit= value through, so the repository must size the
+// page from the clamped limit and never from the caller's number.
+func TestListBoundsTheCallerLimit(t *testing.T) {
+	repotest.Run(t, func(t *testing.T, store storage.KVStore) {
+		repository, err := Open(store, Options{})
+		require.NoError(t, err)
+		require.NoError(t, repository.Put(t.Context(), testRecord("key-a", "req-1", testBase)))
+
+		for _, limit := range []int{MaxListLimit + 1, math.MaxInt32, math.MaxInt} {
+			page, err := repository.List(t.Context(), Query{Limit: limit})
+			require.NoError(t, err)
+			require.Len(t, page.Records, 1)
+			require.LessOrEqual(t, cap(page.Records), MaxListLimit,
+				"a caller limit of %d must not size the page", limit)
+		}
 	})
 }

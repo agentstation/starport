@@ -2,13 +2,12 @@ package config
 
 import (
 	"path/filepath"
-	"slices"
 	"strconv"
 
 	catalogconfig "github.com/agentstation/starmap/pkg/catalogs/config"
 	"github.com/agentstation/starmap/pkg/productpaths"
 	"github.com/agentstation/starmap/pkg/productpaths/policy"
-	"github.com/agentstation/starmap/pkg/sources"
+	"github.com/agentstation/starport/internal/catalog/sourcecache"
 )
 
 // InferenceCredentialPolicyRole identifies the canonical inference selection policy tree.
@@ -210,31 +209,24 @@ func (c *Config) FileManifest(version string) (productpaths.FileManifest, error)
 		"The operator supplies durable KV trust roots.", "Replace the trust bundle and restart the gateway to apply it.", valkeyCAFileEnvironment)
 	add("logs", c.Logging.FilePath, fileKindRegular, filePlanned, policy.OwnerOnly,
 		"File logging has no implemented application writer.", "Current application logging uses streams.", "STARPORT_LOGGING_FILE_PATH")
-	selection := make(map[string]string)
-	if value, present := c.Catalog.canonicalValues[catalogconfig.AcquisitionSources]; present {
-		selection[catalogconfig.AcquisitionSources] = value
-	}
-	parsed, err := catalogconfig.Parse(selection)
+	selection, present := c.Catalog.canonicalValues[catalogconfig.AcquisitionSources]
+	layout, err := sourcecache.Plan(p.CacheDir, selection, present)
 	if err != nil {
 		return productpaths.FileManifest{}, err
 	}
-	ids, explicit := parsed.AcquisitionSourceSelection()
-	if !explicit {
-		ids = []sources.ID{sources.LocalCatalogID, sources.ModelsDevHTTPID}
-	}
 	for _, source := range []struct {
-		role, path string
-		id         sources.ID
+		role string
+		tree sourcecache.Tree
 	}{
-		{fileRoleSourceHTTP, childPath(p.CacheDir, "models.dev"), sources.ModelsDevHTTPID},
-		{fileRoleSourceCheckout, childPath(p.CacheDir, "sources", "models.dev-git"), sources.ModelsDevGitID},
+		{fileRoleSourceHTTP, layout.HTTP},
+		{fileRoleSourceCheckout, layout.Checkout},
 	} {
 		access, err := policy.ForRole(source.role)
 		if err != nil {
 			return productpaths.FileManifest{}, err
 		}
-		selected := p.CacheDir != "" && slices.Contains(ids, source.id) && c.Catalog.SourceStartupPolicy != CatalogStartupRequireAuthority
-		add(source.role, source.path, fileKindTree, selectedAvailability(selected), access,
+		selected := source.tree.Selected && c.Catalog.SourceStartupPolicy != CatalogStartupRequireAuthority
+		add(source.role, source.tree.Path, fileKindTree, selectedAvailability(selected), access,
 			"Permitted explicit or scheduled source acquisition creates this cache.", "Rebuild only through permitted source access. Preserve accepted catalog evidence in runtime state.", "STARPORT_CACHE_DIR", "STARPORT_CATALOG_ACQUISITION_SOURCES")
 	}
 	c.addExternalStorage(&report)

@@ -82,10 +82,10 @@ func beginAndCallback(t *testing.T, path *Authenticator, provider string) string
 		callback.AddCookie(cookie)
 	}
 	complete := httptest.NewRecorder()
-	claim, err := path.Complete(complete, callback, provider)
+	completion, err := path.Complete(complete, callback, provider)
 	require.NoError(t, err)
-	require.NotEmpty(t, claim)
-	return claim
+	require.NotEmpty(t, completion.Claim)
+	return completion.Claim
 }
 
 func newTestGothic(t *testing.T, provider *fakeProvider) *Authenticator {
@@ -297,7 +297,7 @@ func TestNewAuthenticatorValidatesItsConfig(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := NewAuthenticator(testCase.cfg, repositories.Users)
+			_, err := NewAuthenticator(testCase.cfg, repositories)
 			require.ErrorIs(t, err, testCase.want)
 		})
 	}
@@ -317,7 +317,7 @@ func TestNewAuthenticatorRegistersConfiguredProviders(t *testing.T) {
 		WorkOS: WorkOSConfig{
 			APIKey: "sk_test", ClientID: "client", Organization: "org_01H",
 		},
-	}, repositories.Users)
+	}, repositories)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		delete(goth.GetProviders(), "google")

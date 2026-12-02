@@ -178,6 +178,7 @@ func (h *SPAHandler) Docs(w http.ResponseWriter, r *http.Request) {
 		// #nosec G710 -- The destination is a directory of the embedded
 		// site under /docs/, and fs.ValidPath checked every segment. The
 		// query cannot change the host or the path.
+		// codeql[go/unvalidated-url-redirection] The target is a same-origin path under /docs/ that fs.ValidPath checked; the query cannot change the host or the path.
 		http.Redirect(w, r, target, http.StatusMovedPermanently)
 		return
 	}

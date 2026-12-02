@@ -55,6 +55,7 @@ type Controllers struct {
 	Launch               *LaunchController
 	ConsoleSession       *ConsoleSessionController
 	ConsoleIdentity      *ConsoleIdentityController
+	SCIM                 *SCIMController
 	Console              console.PageServer
 }
 
@@ -130,6 +131,11 @@ type Config struct {
 	// and account grants. Zero repositories degrade the members routes to
 	// 503, the way an absent template store degrades its surface.
 	Identity identity.Repositories
+	// Directory applies SCIM provisioning to the people plane. Nil degrades
+	// the SCIM routes to 503.
+	Directory *identity.Directory
+	// SCIMBaseURL is the absolute SCIM base a directory is configured with.
+	SCIMBaseURL string
 	// Audit records admin mutations and serves the trail back. A nil trail
 	// records nothing and degrades the listing route to 503, the way an
 	// absent preset store degrades its surface.
@@ -180,6 +186,7 @@ func NewControllers(cfg Config) *Controllers {
 		Launch:             NewLaunchController(cfg.LocalGate),
 		ConsoleSession:     NewConsoleSessionController(cfg.LocalGate),
 		ConsoleIdentity:    NewConsoleIdentityController(cfg.IdentityAuth, cfg.LocalGate),
+		SCIM:               NewSCIMController(cfg.Directory, cfg.SCIMBaseURL, cfg.APIKeys),
 		Console:            cfg.Console,
 	}
 
@@ -192,6 +199,8 @@ func NewControllers(cfg Config) *Controllers {
 	collections.Accounts.audit = cfg.Audit
 	collections.AccountTemplates.audit = cfg.Audit
 	collections.Members.audit = cfg.Audit
+	collections.ConsoleIdentity.audit = cfg.Audit
+	collections.SCIM.audit = cfg.Audit
 	collections.ProviderCredentials.audit = cfg.Audit
 	collections.Presets.audit = cfg.Audit
 	collections.Auth.audit = cfg.Audit

@@ -36,6 +36,7 @@ import {
 import { formatNanoUSD } from "@/lib/format";
 import { queries } from "@/lib/queries";
 import { report } from "@/lib/mutations";
+import { useAdminReadOnly } from "@/lib/useGatewayAccess";
 import { cn } from "@/lib/utils";
 
 // TeamDetailPanel governs one team: who is on the roster and which accounts
@@ -60,6 +61,9 @@ export function TeamDetailPanel({
     team.budget?.interval ?? "month",
   );
 
+  // An auditor reads the team and changes nothing, so every edit control
+  // stays out of the panel.
+  const readOnly = useAdminReadOnly();
   const roster = useQuery({
     ...queries.teamMembers(team.id),
   });
@@ -201,39 +205,41 @@ export function TeamDetailPanel({
               {team.budget && team.budgets?.spend && (
                 <BudgetLine usage={team.budgets.spend} render={formatNanoUSD} unit="spend" />
               )}
-              <div className="flex items-end gap-2">
-                <Field label="Budget (USD)">
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={draftBudget}
-                      onChange={(event) => setDraftBudget(event.target.value)}
-                      placeholder="unmetered"
-                      aria-label="Team spend budget (USD)"
-                      className={cn(INPUT_CLASS, "w-32")}
-                    />
-                    <Select
-                      value={draftInterval}
-                      onChange={(event) => setDraftInterval(event.target.value)}
-                      aria-label="Team budget interval"
-                    >
-                      <option value="day">per day</option>
-                      <option value="week">per week</option>
-                      <option value="month">per month</option>
-                    </Select>
-                  </div>
-                </Field>
-                <PrimaryButton
-                  onClick={submitBudget}
-                  disabled={saveBudget.isPending}
-                >
-                  Save budget
-                </PrimaryButton>
-              </div>
+              {!readOnly && (
+                <div className="flex items-end gap-2">
+                  <Field label="Budget (USD)">
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={draftBudget}
+                        onChange={(event) => setDraftBudget(event.target.value)}
+                        placeholder="unmetered"
+                        aria-label="Team spend budget (USD)"
+                        className={cn(INPUT_CLASS, "w-32")}
+                      />
+                      <Select
+                        value={draftInterval}
+                        onChange={(event) => setDraftInterval(event.target.value)}
+                        aria-label="Team budget interval"
+                      >
+                        <option value="day">per day</option>
+                        <option value="week">per week</option>
+                        <option value="month">per month</option>
+                      </Select>
+                    </div>
+                  </Field>
+                  <PrimaryButton
+                    onClick={submitBudget}
+                    disabled={saveBudget.isPending}
+                  >
+                    Save budget
+                  </PrimaryButton>
+                </div>
+              )}
               {budgetError && <p className="text-xs text-error">{budgetError}</p>}
-              {team.budget && (
+              {team.budget && !readOnly && (
                 <div>
                   <RowAction
                     onClick={() => setRemovingBudget(true)}
@@ -262,39 +268,43 @@ export function TeamDetailPanel({
                       <span className="truncate text-text-1">
                         {member?.display_name || member?.email || row.user_id}
                       </span>
-                      <RowAction
-                        onClick={() => setDropping(row.user_id)}
-                        aria-label={`Remove ${row.user_id} from the team`}
-                      >
-                        remove
-                      </RowAction>
+                      {!readOnly && (
+                        <RowAction
+                          onClick={() => setDropping(row.user_id)}
+                          aria-label={`Remove ${row.user_id} from the team`}
+                        >
+                          remove
+                        </RowAction>
+                      )}
                     </li>
                   );
                 })}
               </ul>
-              <div className="flex items-end gap-2">
-                <Field label="Add a member">
-                  <Select
-                    value={draftMember}
-                    onChange={(event) => setDraftMember(event.target.value)}
-                    aria-label="Member to add"
+              {!readOnly && (
+                <div className="flex items-end gap-2">
+                  <Field label="Add a member">
+                    <Select
+                      value={draftMember}
+                      onChange={(event) => setDraftMember(event.target.value)}
+                      aria-label="Member to add"
+                    >
+                      <option value="">Choose a member…</option>
+                      {addable.map((member) => (
+                        <option key={member.id} value={member.id}>
+                          {member.display_name || member.email || member.subject}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <PrimaryButton
+                    onClick={() => draftMember && add.mutate(draftMember)}
+                    disabled={!draftMember || add.isPending}
                   >
-                    <option value="">Choose a member…</option>
-                    {addable.map((member) => (
-                      <option key={member.id} value={member.id}>
-                        {member.display_name || member.email || member.subject}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <PrimaryButton
-                  onClick={() => draftMember && add.mutate(draftMember)}
-                  disabled={!draftMember || add.isPending}
-                >
-                  <Plus className="size-4" />
-                  Add
-                </PrimaryButton>
-              </div>
+                    <Plus className="size-4" />
+                    Add
+                  </PrimaryButton>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -316,41 +326,45 @@ export function TeamDetailPanel({
                     <span className="truncate font-mono text-xs text-text-1">
                       {row.account_id}
                     </span>
-                    <RowAction
-                      onClick={() => setRevoking(row.account_id)}
-                      aria-label={`Remove the ${row.account_id} grant`}
-                    >
-                      remove
-                    </RowAction>
+                    {!readOnly && (
+                      <RowAction
+                        onClick={() => setRevoking(row.account_id)}
+                        aria-label={`Remove the ${row.account_id} grant`}
+                      >
+                        remove
+                      </RowAction>
+                    )}
                   </li>
                 ))}
               </ul>
-              <div className="flex items-end gap-2">
-                <Field
-                  label="Grant an account"
-                  hint="Everyone on the roster reaches it, now and later."
-                >
-                  <Select
-                    value={draftAccount}
-                    onChange={(event) => setDraftAccount(event.target.value)}
-                    aria-label="Account to grant"
+              {!readOnly && (
+                <div className="flex items-end gap-2">
+                  <Field
+                    label="Grant an account"
+                    hint="Everyone on the roster reaches it, now and later."
                   >
-                    <option value="">Choose an account…</option>
-                    {grantable.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.name || account.id}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <PrimaryButton
-                  onClick={() => draftAccount && grant.mutate(draftAccount)}
-                  disabled={!draftAccount || grant.isPending}
-                >
-                  <Plus className="size-4" />
-                  Grant
-                </PrimaryButton>
-              </div>
+                    <Select
+                      value={draftAccount}
+                      onChange={(event) => setDraftAccount(event.target.value)}
+                      aria-label="Account to grant"
+                    >
+                      <option value="">Choose an account…</option>
+                      {grantable.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name || account.id}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <PrimaryButton
+                    onClick={() => draftAccount && grant.mutate(draftAccount)}
+                    disabled={!draftAccount || grant.isPending}
+                  >
+                    <Plus className="size-4" />
+                    Grant
+                  </PrimaryButton>
+                </div>
+              )}
             </div>
           </div>
         </SheetBody>

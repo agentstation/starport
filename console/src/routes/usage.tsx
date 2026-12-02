@@ -17,6 +17,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   AXIS_TICK,
   CHART,
@@ -27,6 +28,7 @@ import {
   endpointOf,
   useChartMotion,
 } from "@/components/ui/Chart";
+import { Empty } from "@/components/ui/Empty";
 import { GhostButton } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -468,16 +470,14 @@ function RequestDetail({
 // --- Page ---
 
 const INPUT_CLASS =
-  "h-8 rounded-sm border border-border-1 bg-bg-panel px-2 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-4 hover:border-border-2 focus-visible:border-accent";
+  "h-8 rounded-sm border border-border-1 bg-bg-panel px-2 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 hover:border-border-2 focus-visible:border-accent";
 
 function Header() {
   return (
-    <div>
-      <h1 className="text-xl font-semibold text-text-1">Usage</h1>
-      <p className="mt-1 text-base text-text-3">
-        Every request through the gateway: models, providers, tokens, latency, gateway overhead, and cost.
-      </p>
-    </div>
+    <PageHeader
+      title="Usage"
+      description="Every request through the gateway: models, providers, tokens, latency, gateway overhead, and cost."
+    />
   );
 }
 
@@ -833,7 +833,7 @@ function UsagePage() {
           onClick={() => void exportRows("ndjson")}
           title="Download the filtered rows as NDJSON, one JSON record per line"
         >
-          <Download className="mr-1.5 size-3.5" aria-hidden="true" />
+          <Download className="size-3.5" aria-hidden="true" />
           {exporting === "ndjson" ? "Exporting…" : "Export NDJSON"}
         </GhostButton>
         <GhostButton
@@ -841,7 +841,7 @@ function UsagePage() {
           onClick={() => void exportRows("csv")}
           title="Download the filtered rows as CSV"
         >
-          <Download className="mr-1.5 size-3.5" aria-hidden="true" />
+          <Download className="size-3.5" aria-hidden="true" />
           {exporting === "csv" ? "Exporting…" : "Export CSV"}
         </GhostButton>
         </div>
@@ -859,22 +859,21 @@ function UsagePage() {
       ) : loading ? (
         <TableSkeleton columns={6} rows={8} />
       ) : records.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-md border border-border-1 bg-bg-panel px-6 py-14 text-center">
-          <BarChart3 className="size-6 text-text-4" aria-hidden="true" />
-          <p className="text-base text-text-3">
-            {hasFilters
-              ? "No requests match these filters."
-              : "No traffic in this window yet. Send a request through the gateway:"}
-          </p>
-          {!hasFilters && (
-            <pre className="mt-1 max-w-full overflow-x-auto rounded-sm border border-border-1 bg-bg-raised px-4 py-3 text-left font-mono text-xs leading-5 text-text-2">
-              {`curl ${window.location.origin}/v1/chat/completions \\
+        <Empty
+          icon={BarChart3}
+          snippet={
+            hasFilters
+              ? undefined
+              : `curl ${window.location.origin}/v1/chat/completions \\
   -H "Authorization: Bearer $STARPORT_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"model":"<model id from /models>","messages":[{"role":"user","content":"hello"}]}'`}
-            </pre>
-          )}
-        </div>
+  -d '{"model":"<model id from /models>","messages":[{"role":"user","content":"hello"}]}'`
+          }
+        >
+          {hasFilters
+            ? "No requests match these filters."
+            : "No traffic in this window yet. Send a request through the gateway:"}
+        </Empty>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-4">

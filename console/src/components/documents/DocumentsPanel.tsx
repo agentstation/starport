@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ScanText } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -16,6 +17,7 @@ import {
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
 import { DataTableFooter } from "@/components/ui/DataTable";
+import { Empty } from "@/components/ui/Empty";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 
@@ -283,10 +285,10 @@ export function DocumentsPanel() {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
     body = (
-      <p className="text-base text-text-3">
+      <Empty icon={ScanText}>
         No request in this window attached a document. A chat request carries
         one by naming the file-parser plugin.
-      </p>
+      </Empty>
     );
   } else {
     body = (

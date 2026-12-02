@@ -64,7 +64,7 @@ export function StatusHero() {
   return (
     <div className="mb-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="text-xl font-semibold text-text-1">
+        <h1 className="text-lg font-semibold text-text-1">
           {TITLES[readiness]}
         </h1>
         <span

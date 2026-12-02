@@ -1,13 +1,16 @@
 # Starport Task Management & Status
 
 **Single Source of Truth for Task Status**  
-Last Updated: 2026-10-15
+Last Updated: 2026-12-01
 
 ## 🚀 Current Sprint: Starport v1
 
 ### Active Work
 
 The [launch readiness plan](plans/launch-readiness-plan.html) is the only active plan.
+Releases v1.4.0, v1.4.1, and v1.4.2 shipped on 2026-11-26 and 2026-11-27.
+The live site still shows v1.3.0: each tag-triggered Site deploy failed, because the `starport-site` environment has no Cloudflare secrets (LR9).
+The next release needs a Starmap tag first, because `scripts/verify-starmap-pin.sh` fails on the current pin.
 The product demos plan completed on 2026-10-09 through #435, #436, and #439.
 The developer experience plan completed on 2026-10-11 through #441 to #449.
 
@@ -103,6 +106,7 @@ it up; no plan file exists yet.
 
 | Task | Team | PR | Completion Date | Notes |
 |------|------|-----|-----------------|-------|
+| Enterprise hardening | Identity, Audit, Storage, Console, CI | #536–#545, #547–#550, #552 | 2026-12-02 | Closed the gaps of a production-readiness review. Identity users get member, auditor, and admin roles (#539), sign in through any OpenID Connect issuer with a verified ID token (#543), and come from a directory over SCIM 2.0 with store-owned `userName` uniqueness, SQL filters, and a request limit (#544, #549). The audit log is a SHA-256 hash chain with verify and NDJSON export (#542). A Valkey failover test measured budgets and rate limits across a promotion (#540), and a recovery fence now protects rate-limit counters there (#550). Starmap facts stay behind `internal/catalog`, and releases are gated on the Starmap pin (#541). The console has a first-run path and focus, contrast, and phone-layout fixes (#538). An advanced CodeQL workflow removes results that a reviewed `codeql[<query-id>]` comment marks (#547, #552), and the console cookie Secure rule lives in `internal/localauth` (#548). The security posture matches the code (#536), and native CI fails with evidence instead of stalling (#537, #545). |
 | Usage test fixture retention | Usage | #381 | 2026-09-21 | Repaired eight `internal/usage` tests that failed on every backend from 2026-09-20 with no code change, the eighth arriving with #377. An aggregate counter expires at its window end plus the retention, an absolute instant, and the fixture pinned every record to 2026-08-20, so the counters were born expired once that date was a month old. The fixture is now noon today in UTC, inside one day, week, and month window and inside retention on any date the suite runs. |
 | shadcn lint and skill adoption | Console | #380 | 2026-09-21 | Made the DESIGN.md ownership rule enforceable. `@shadcn/lint` 0.1.5 runs under oxlint 1.85.0 as `pnpm lint`, the first step of `pnpm check`, with all six rules at error level: a component under `components/ui` owns its color, typography, spacing, shape, effects, and motion; a call site adds layout alone; every value is a token; a dynamic value is a CSS custom property that a static utility reads. The baseline reported 306 findings (217 restyles, 47 arbitrary values, 36 inline styles, 4 dynamic classes, 1 raw color, 1 array construction); the tree now reports none. The fixes surfaced five design drifts and closed each at the source: a 10 px step that the scale never named is now `2xs` (10/14), micro-labels that borrowed the wordmark's 0.08 em now use `tracking-caps` (0.04 em) and the wordmark alone uses `tracking-wordmark`, twenty titles restated a tracking the `lg`, `xl`, and `2xl` steps already carry, the model picker and the chart tooltip drew their own shadows instead of `shadow-overlay`, and one panel named a `bg-bg-base` token that never existed. `IconButton` and `ExternalLink` became variant-owned (`cva`) primitives so no call site paints a button or a link, `TabsList` gained a `sm` size, and every meter, virtual list, data-table row, skeleton grid, chart swatch, and entity logo moved its inline style to a custom property. `cn` comes from the `cn` package (shadcn `migrate cn`), every template-literal className in the tree (71 sites in 35 files) now composes through it, shadcn is at 4.21.0 on Base UI 1.8.0, lucide-react moved to 1.47.0, and `.github/dependabot.yml` gained an `npm` ecosystem for `console/` so the console packages get the same weekly grouped bumps as the Go modules and the actions. The shadcn skill is installed project-local at `.agents/skills/shadcn`, pinned by `skills-lock.json`, with `.claude/skills/shadcn` a symlink. DESIGN.md gained an Ownership section, the `2xs` step, the tracking tokens, the `IconButton` and `ExternalLink` variants, and the lint and skill mapping; `console/README.md` and `AGENTS.md` record the command and the rule. |
 | Catalog distribution | CAT | #360–#362, starmap#116–#123 | 2026-09-04 | Made the published Starmap catalog the default catalog source, and made Starport a connected consumer of it. Starmap publishes an immutable `catalog-<digest>` release for every generation, attests each archive with Sigstore, and points a mutable channel document on the protected Git branch `catalog/v1` at the current release. The connected runtime in `github.com/agentstation/starmap/runtime` verifies the attestation before activation, and a generation identity survives a container restart. Starport #360 replaced the local refresh loop with that runtime. It reads the channel, activates a verified generation, and shows the catalog state in the console through one shell chip and its panel. The operator guide gained the catalog configuration reference and the topology guide, and the environment example names every canonical variable. Starport #361 pinned `v0.16.3`, and #362 pinned `v0.16.5` and reads the `catalog/v1` branch. The Starmap campaign verifier `scripts/verify-catalog-distribution.sh` is terminal at 68 conditions (`CAT-V01`–`CAT-V68`) and runs the Starport conditions against this tree. The proof root moved out of this repository at close. |
@@ -164,7 +168,7 @@ blocks the delete, and runtime authentication still fails closed.
 - Authentication uses hash-based identity lookup and fails closed.
 - Response caching uses account-safe canonical semantic keys.
 - HTTP middleware enforces rate limits through the concept repository.
-- Starmap v0.16.x owns provider, model, offering, endpoint, operation, and acquisition-auth facts.
+- Starmap v0.17.x owns provider, model, offering, endpoint, operation, and acquisition-auth facts.
 - Starport owns inference credentials, request policy, route planning, execution, and protocol adaptation.
 - OpenAI and OpenRouter raw protocol smoke tests pass.
 - The pinned official OpenRouter Python, TypeScript, and Go SDK gates pass.

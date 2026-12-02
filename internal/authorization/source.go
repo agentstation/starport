@@ -211,6 +211,10 @@ func (s *RepositorySource) callerKey(ctx context.Context, caller Identity) (apik
 	subject, session := strings.CutPrefix(caller.Subject, SessionSubjectPrefix)
 	if !session {
 		key, err := s.keys.GetByHash(ctx, caller.Subject)
+		// A SCIM token reaches only the SCIM routes, so it never gets a bundle.
+		if err == nil && key.APIKey.IsSCIM() {
+			return apikey.Record{}, nil, ErrDenied
+		}
 		return key, nil, err
 	}
 	if s.users == nil || s.grants == nil {
@@ -226,6 +230,10 @@ func (s *RepositorySource) callerKey(ctx context.Context, caller Identity) (apik
 	if principal.Revision == 0 || principal.User.Subject != subject || principal.User.ID == "" {
 		return apikey.Record{}, nil, ErrEvidence
 	}
+	// A deactivated user keeps the record and loses every session at once.
+	if principal.User.Deactivated {
+		return apikey.Record{}, nil, ErrDenied
+	}
 	accountID, err := s.grants.ResolveAccount(ctx, principal.User.ID, caller.Tenant)
 	if errors.Is(err, identity.ErrAccountGrantNotFound) {
 		return apikey.Record{}, nil, ErrDenied
@@ -236,6 +244,9 @@ func (s *RepositorySource) callerKey(ctx context.Context, caller Identity) (apik
 	if accountID == "" || (caller.Tenant != "" && accountID != caller.Tenant) {
 		return apikey.Record{}, nil, ErrEvidence
 	}
-	key := apikey.AccountSession(principal.User.ID, caller.Subject, accountID)
+	// The user's role decides the session's scopes. The policy is cached
+	// against the user's revision, so a role change reaches a live session
+	// on its next request.
+	key := apikey.AccountSession(principal.User.ID, caller.Subject, accountID, RoleScopes(principal.User.EffectiveRole()))
 	return apikey.Record{Revision: principal.Revision, APIKey: key}, &principal, nil
 }

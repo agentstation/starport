@@ -14,7 +14,9 @@ import {
   matches,
   operationsOf,
   outputModalitiesOf,
+  servableChatModels,
   servingProviderCounts,
+  usableProviderIDs,
 } from "./modelFilter";
 
 const model: Model = {
@@ -226,6 +228,21 @@ test("chat readiness states each case a chat action can meet", () => {
   expect(chatReadiness("openai/text-embedding-3-small", catalog, providers).state).toBe("unavailable");
   expect(chatReadiness("gone/model", catalog, providers).state).toBe("unavailable");
   expect(chatReadiness("openai/gpt-x", [], providers).text).toMatch(/serves no catalog models/);
+});
+
+test("a servable chat model has a chat offering from a usable provider", () => {
+  const providers = [
+    { provider_id: "anthropic", operator_credential: { usable: false } },
+    { provider_id: "openai", operator_credential: { usable: true } },
+  ];
+  // The embedding model is served by a usable provider but answers no chat
+  // turn, and Claude answers chat but its provider holds no usable credential.
+  expect(servableChatModels([embedding, claude, gpt], providers).map((m) => m.id)).toEqual([
+    "openai/gpt-x",
+  ]);
+  expect(servableChatModels([embedding, claude], providers)).toEqual([]);
+  expect(servableChatModels([embedding, claude, gpt], [])).toEqual([]);
+  expect(usableProviderIDs(providers)).toEqual(new Set(["openai"]));
 });
 
 test("provider counts use distinct offering providers per model", () => {

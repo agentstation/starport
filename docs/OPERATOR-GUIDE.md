@@ -227,9 +227,10 @@ the token above is the operator of the machine.
 ### Identity providers
 
 An enterprise deployment lets people authenticate through an identity
-provider the operator registers with that provider. There are two
-acquisition paths — per-provider OAuth applications, and enterprise SSO
-through WorkOS — and either or both may be configured:
+provider the operator registers with that provider. There are three
+acquisition paths — per-provider OAuth applications, enterprise SSO
+through WorkOS, and a generic OpenID Connect issuer (see
+[OpenID Connect](#openid-connect)) — and any of them may be configured:
 
 ```bash
 # Where a provider sends the browser back, shared by every path. Defaults
@@ -277,6 +278,145 @@ when there is none — and the other identity routes answer 503 naming these
 settings, so a reader learns the deployment has no identity provider rather
 than guessing at an absent feature.
 
+### OpenID Connect
+
+Starport can use any OpenID Connect issuer as an identity provider. Okta,
+Microsoft Entra ID, and Keycloak are examples. Starport uses the
+authorization code flow with PKCE, a state value, and a nonce. It verifies
+the signature of each ID token against the issuer's published keys (JWKS).
+It also verifies the issuer, the audience, the expiry, and the nonce.
+
+Register Starport as a web application client at the issuer. Use this
+redirect URI:
+
+```text
+<base>/console/identity/oidc/callback
+```
+
+Then set these settings:
+
+```bash
+# The issuer URL. It must be the same as the "issuer" value in the
+# issuer's discovery document. Use https. Plain http is permitted only
+# for a loopback host, for local tests.
+STARPORT_IDENTITY_OIDC_ISSUER_URL=https://idp.example.com/oauth2/default
+
+STARPORT_IDENTITY_OIDC_CLIENT_ID=…
+
+# Set the client secret directly, or as a secret reference. Do not set
+# both.
+STARPORT_IDENTITY_OIDC_CLIENT_SECRET=…
+#STARPORT_IDENTITY_OIDC_CLIENT_SECRET_REFERENCE=env:OIDC_CLIENT_SECRET
+
+# Optional. Starport always requests openid, email, and profile. Add the
+# scopes that your issuer needs to put groups in the ID token.
+#STARPORT_IDENTITY_OIDC_EXTRA_SCOPES=groups
+
+# Optional. The ID token claim that holds the groups. The default is
+# "groups".
+#STARPORT_IDENTITY_OIDC_GROUPS_CLAIM=groups
+
+# Optional. The name the console shows for this provider. The default is
+# "OpenID Connect".
+#STARPORT_IDENTITY_OIDC_DISPLAY_NAME=Company SSO
+```
+
+The issuer URL has a different shape for each issuer type. These are
+examples. For the correct value, copy the `issuer` value from the discovery
+document at `<issuer>/.well-known/openid-configuration`.
+
+| Issuer type | Example issuer URL |
+| --- | --- |
+| Okta style | `https://idp.example.com/oauth2/default` |
+| Entra ID style | `https://<issuer-host>/<tenant-id>/v2.0` |
+| Keycloak style | `https://idp.example.com/realms/<realm>` |
+
+The client secret reference uses the same grammar as a provider credential
+reference, for example `env:NAME`, `file:/path`, or a secret manager
+reference. Refer to
+[secret references](site/configure/secret-references.md). Starport reads
+the reference one time, when the provider first becomes ready. Starport
+keeps the value in memory. After you rotate the secret, restart the
+gateway.
+
+Starport discovers the issuer at startup in the background, with a 10 second
+limit. If discovery fails, the gateway starts without the provider. The log
+shows a warning, and a request to the provider fails until discovery
+succeeds. Starport tries discovery again on a request, at most once every
+30 seconds.
+
+Starport records the subject as `oidc:<sub>`. It records the `email` claim
+only when the `email_verified` claim is the boolean `true`. Otherwise the
+user has no email. It reads the
+groups from the configured claim. The claim can be an array of strings or
+one string. The groups go to the role mapping in
+[Identity roles](#identity-roles).
+
+Each issuer type puts groups in the ID token in a different way:
+
+- Okta style: add a groups claim to the authorization server, and request
+  the scope that the claim needs.
+- Entra ID style: set the groups claim in the token configuration of the
+  application registration. The claim holds group object IDs, not names.
+  Use the IDs in the role settings.
+- Keycloak style: add a group membership mapper to the client, with the
+  token claim name `groups`. Turn off the full group path if the role
+  settings use plain names.
+
+### Identity roles
+
+Each identity user has one role. The role sets the scopes of the user's
+console session:
+
+| Role | Scopes | Admin plane |
+| --- | --- | --- |
+| `member` (default) | The account scopes | None |
+| `auditor` | The account scopes and `admin:read` | Reads the admin pages and routes. Changes nothing. |
+| `admin` | The account scopes and `admin` | Reads and changes the admin plane. |
+
+The `auditor` role does not read the shared provider credentials. The
+routes under `/api/v1/providers/{provider}/credentials` need `admin`.
+
+To give a role from the identity provider, set these settings. Each one is
+a comma-separated list:
+
+```bash
+STARPORT_IDENTITY_ROLES_ADMIN_GROUPS=gateway-admins
+STARPORT_IDENTITY_ROLES_ADMIN_EMAILS=ada@example.com
+STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS=security-review
+STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS=grace@example.com,alan@example.com
+```
+
+- A group matches exactly as the provider spells it. WorkOS and OpenID
+  Connect supply groups. For OpenID Connect, the groups come from the
+  configured groups claim.
+- An email matches without case, and only when the provider verified the
+  address. Google and GitHub supply a verified email. An OpenID Connect
+  email counts only when `email_verified` is `true`. Starport ignores an
+  unverified email.
+- A user who matches more than one rule gets the highest role.
+- A user who matches no rule is a `member`.
+
+Starport applies the mapping each time the user authenticates through the
+identity provider. A role that the mapping set belongs to the mapping. When
+the user no longer matches, the next authentication returns the user to
+`member`. The console shows a mapped role, but it cannot change it. Change
+the settings instead.
+
+An admin can set the role of an unmapped user on the console Members page,
+or with `PUT /api/v1/admin/users/{user_id}/role` and the body
+`{"role": "auditor"}`. A role that an admin set stays until an admin
+changes it or a mapping rule matches the user. An open session gets the
+new role on its next request.
+
+The audit log records each role change. The action is `user_role.update`
+for a change from the console or the admin route, and `user_role.map` for a
+change that the mapping made. `GET /api/v1/auth/access` returns the admin
+access of the caller as `none`, `read`, or `write`.
+
+The role field is in the user record. A user record from before roles
+existed reads as `member`, so an upgrade needs no migration.
+
 ### Identity account selection
 
 An identity session can use only accounts granted to its user or teams.
@@ -289,7 +429,7 @@ For cross-origin clients, set `STARPORT_SECURITY_ENABLE_CORS=true` and name the 
 When CORS is active, the server permits the account selection header.
 Session credentials require an explicit origin. The wildcard origin does not permit session credentials.
 
-Identity sessions receive account scopes, without deployment-admin access.
+Identity sessions receive account scopes. The [identity role](#identity-roles) of the user decides any admin access.
 Removing a user, grant, or team membership invalidates affected authorization.
 Each queued batch line checks current policy before execution. Its account and caller identity remain fixed.
 
@@ -332,6 +472,123 @@ A delayed writer cannot replace a retired identity. Full batch recovery qualific
 
 The console account picker remains incomplete in this candidate.
 API clients must supply the selection header when the grants name multiple accounts.
+
+### Directory provisioning (SCIM)
+
+An identity directory such as Okta or Microsoft Entra ID can add, change,
+and deactivate people and teams through SCIM 2.0. SCIM needs a configured
+[identity provider](#identity-providers). Without one, every SCIM route
+returns 503 after the token check.
+
+The SCIM base URL is the identity callback base URL with `/scim/v2` added:
+
+```text
+https://gateway.example.com/scim/v2
+```
+
+The directory sends one SCIM token. To issue it, open Settings, go to
+Directory provisioning, and select Create token. An admin can also send
+`POST /api/v1/admin/scim/token`. The response shows the secret one time.
+Starport keeps only a hash. To rotate the token, select Rotate token or send
+the same request again. Rotation issues a new token and removes the old
+tokens at once, so put the new token in the directory immediately.
+`GET /api/v1/admin/scim` shows the base URL and when the current token was
+issued. It never shows a secret.
+
+The SCIM token reaches only `/scim/v2`. It does not reach `/v1`, `/api/v1`,
+or the admin plane. No other key or console session reaches `/scim/v2`, and
+`STARPORT_SECURITY_AUTH_MODE=disabled` does not open it. A key with the
+`scim` scope comes only from the routes above. The key routes refuse the
+`scim` scope.
+
+Okta values, in the SCIM app integration:
+
+| Okta setting | Value |
+| --- | --- |
+| SCIM connector base URL | The SCIM base URL |
+| Unique identifier field for users | `userName` |
+| Supported provisioning actions | Push New Users, Push Profile Updates, Push Groups, Import New Users and Profile Updates |
+| Authentication Mode | HTTP Header |
+| Authorization | The SCIM token |
+
+Starport accepts the token with or without the `Bearer ` prefix. If the
+integration wizard offers Header and Bearer, select Bearer.
+
+Microsoft Entra ID values, in the enterprise application. On the
+Provisioning tab, select New configuration. An older page asks for
+Provisioning Mode, and the value is Automatic. Then, under Admin
+Credentials:
+
+| Entra setting | Value |
+| --- | --- |
+| Tenant URL | The SCIM base URL |
+| Secret Token | The SCIM token |
+
+Select Test Connection before you save.
+
+Keep the default Entra attribute mappings. `userName` takes the user
+principal name. Starport reads `emails[type eq "work"].value` and the
+`active` switch that Entra sends.
+
+The SCIM surface supports:
+
+- `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` on `/Users` and `/Groups`.
+- The filters `userName eq "…"` and `externalId eq "…"` on users, and
+  `displayName eq "…"` and `externalId eq "…"` on groups. Any other filter
+  returns 400 with `scimType` `invalidFilter`.
+- `startIndex` and `count` paging, at most 200 resources a page.
+- `excludedAttributes=members` on groups.
+- A weak `ETag` on each resource. A stale `If-Match` returns 412.
+- `/ServiceProviderConfig`, `/ResourceTypes`, and `/Schemas`.
+
+Each response is `application/scim+json`. Each error uses the SCIM error
+schema.
+
+A user `userName` is unique without case. The store enforces this rule, so
+two concurrent creates of one `userName` give one 201 and one 409 with
+`scimType` `uniqueness`. A rename to a held `userName` also returns 409. An
+`externalId` compares exactly and is not unique.
+
+The SCIM token has a request limit of its own.
+`STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` sets the requests that one
+SCIM token can send in a minute. The default is 600. Zero also selects
+600, and a negative value is refused. The limit applies when
+`ENABLE_RATE_LIMITING` is off. A request limit that is set on the token
+itself replaces this value. A request over the limit returns 429 with a
+`Retry-After` header and the `X-RateLimit-*` headers.
+
+A provisioned user has no session until the person authenticates through
+the identity provider. The first arrival with a verified email equal to the
+SCIM `userName` or primary email links that person to the user. The link is
+permanent. A later arrival with the same email and a different provider
+subject is refused. When SCIM creates a user whose email an existing
+identity user verified, Starport adopts that user. Starport refuses to
+adopt a user whose email is not verified.
+
+A SCIM group is a team. The console shows the team, but it cannot rename
+it, delete it, or change its members. The directory owns them. The console
+can still set the team budget and its account grants.
+
+The [identity role](#identity-roles) mapping also reads SCIM groups.
+`STARPORT_IDENTITY_ROLES_ADMIN_GROUPS` and
+`STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS` match the group `displayName`
+exactly, with case. A group change maps the role of each member at once,
+and the audit log records each change as `user_role.map`.
+
+Deprovisioning takes effect on the next request:
+
+- `active: false` stops each session of the user at once. The user keeps
+  its grants and teams, but no session can use them. `active: true` gives
+  them back.
+- `DELETE` removes the user with each team membership and account grant.
+  Usage records and the audit log stay. If the person authenticates again,
+  Starport makes a new user with no grants.
+
+The audit log records each SCIM change. The actor is `key:<id>` of the SCIM
+token. The actions are `scim_user.create`, `scim_user.update`,
+`scim_user.delete`, `scim_group.create`, `scim_group.update`,
+`scim_group.delete`, and `user_role.map`. Token issue and removal are
+`scim_token.issue` and `scim_token.revoke`, with the admin as the actor.
 
 ### Rotation
 
@@ -717,7 +974,7 @@ normal writable startup.
 
 ### Configuration operations
 
-The admin routes under `/api/v1/admin/config` read and save catalog settings. Each route requires the `admin` scope.
+The admin routes under `/api/v1/admin/config` read and save catalog settings. Each route requires the `admin` scope, except the three reads, which also accept `admin:read`.
 The catalog routes table lists them. Each response uses `Cache-Control: no-store`.
 
 The schema and effective routes read process memory only. They never open the store or a file.
@@ -789,7 +1046,7 @@ curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   http://127.0.0.1:7827/api/v1/admin/info
 ```
 
-The route needs the `admin` scope. Every value comes from the linker, the
+The route needs the `admin` or `admin:read` scope. Every value comes from the linker, the
 clock, or the loaded configuration. The gateway never guesses a fact it
 cannot know. Such a field reads `unavailable`.
 
@@ -1576,16 +1833,16 @@ receipt.
 | `GET /api/v1/catalog` | `models:read` | The allowlisted reader summary. |
 | `GET /api/v1/catalog/discovery` | `models:read` | Permitted model and offering membership, including entries without ready adapters. |
 | `GET /api/v1/catalog/changes` | `models:read` | Permitted changes between accepted generations. |
-| `GET /api/v1/admin/catalog/status` | `admin` | The complete operator view. |
+| `GET /api/v1/admin/catalog/status` | `admin` or `admin:read` | The complete operator view. |
 | `POST /api/v1/admin/catalog/refresh` | `admin` | Start one refresh run. |
-| `GET /api/v1/admin/catalog/refreshes/{run_id}` | `admin` | Read one run. |
+| `GET /api/v1/admin/catalog/refreshes/{run_id}` | `admin` or `admin:read` | Read one run. |
 | `DELETE /api/v1/admin/catalog/refreshes/{run_id}` | `admin` | Cancel one run. |
-| `GET /api/v1/admin/config/schema` | `admin` | The catalog setting descriptors, without values. |
-| `GET /api/v1/admin/config/effective` | `admin` | The redacted effective configuration of this process. |
+| `GET /api/v1/admin/config/schema` | `admin` or `admin:read` | The catalog setting descriptors, without values. |
+| `GET /api/v1/admin/config/effective` | `admin` or `admin:read` | The redacted effective configuration of this process. |
 | `POST /api/v1/admin/config/validate` | `admin` | Check a field save. It writes nothing. |
 | `POST /api/v1/admin/config/test-connection` | `admin` | Probe the catalog source with the edits applied. |
 | `POST /api/v1/admin/config/save` | `admin` | Save a field change and return its receipt. |
-| `GET /api/v1/admin/config/operations/{operation_id}` | `admin` | Read the receipt of one save. |
+| `GET /api/v1/admin/config/operations/{operation_id}` | `admin` or `admin:read` | Read the receipt of one save. |
 
 The safe summary is an allowlist and not a redaction. It carries the generation
 identity, the age, the usable verdict, and the freshness grade. It also carries
@@ -2602,6 +2859,13 @@ mutation. Pass it to the activity listing as `request_id` to reach the usage
 row for the same request. A write without a request context leaves the field
 empty.
 
+Each record also carries `source_ip` and `user_agent`. `source_ip` is the
+TCP peer address of the request. The gateway does not read
+`X-Forwarded-For` or `X-Real-IP`, because a client can set them. Behind a
+reverse proxy or a load balancer, `source_ip` is the address of the proxy.
+Use the proxy's own access log, joined by time and `request_id`, to find the
+client behind it. The gateway stores at most 512 bytes of the User-Agent.
+
 Read the trail with `GET /api/v1/admin/audit` under the admin scope. The
 listing serves the newest records first and takes `action`, `actor`, `since`,
 `until`, `limit`, and `cursor` filters:
@@ -2611,12 +2875,118 @@ curl -H "Authorization: Bearer $STARPORT_API_KEY" \
   "http://127.0.0.1:7827/api/v1/admin/audit?action=key.create&limit=50"
 ```
 
-The console renders the same trail on its Audit Log page.
+The console renders the same trail on its Audit Log page. The page also
+shows the chain status and has an Export NDJSON button.
 
-Records prune on write past the retention window.
-`STARPORT_AUDIT_RETENTION` sets the window, and the default `9600h` keeps 400
-days. A failed audit write lands in the log and never changes the caller's
+A failed audit write lands in the log and never changes the caller's
 response, because the mutation already happened.
+
+### Tamper-evident chain
+
+The trail is tamper-evident. It is not tamper-proof. Each record has a
+position `seq`, the hash of the record before it in `prev_hash`, and its own
+`hash`. The hash is the hex SHA-256 of a versioned, length-prefixed encoding
+of the tag `starport.audit.v1`, `seq`, `prev_hash`, the time, the actor, the
+action, the subject, the outcome, the `request_id`, `source_ip`, and
+`user_agent`. `chain_version` names the encoding, and it is `1`.
+
+All replicas append to one chain. Each append locks one head row in the
+same transaction as the insert, on SQLite, PostgreSQL, and MySQL. A
+verification finds these changes made directly in the database:
+
+- An edited field in a record.
+- A deleted record, including the newest one.
+- Two records that changed position.
+- A record inserted without a chain position.
+
+A database owner can rewrite every record and every hash, and the result
+verifies. The chain alone does not stop this. Send the hashes off the host
+(see the webhook below), so that a rewrite disagrees with a copy the
+database owner cannot change.
+
+### Verify the chain
+
+Run the command on a host that reads the same relational store:
+
+```bash
+starport audit verify
+starport audit verify --json
+```
+
+The command runs no migration and writes nothing, so it is safe beside a
+running gateway. It prints the result and exits with code 0 when the chain
+verifies. When the chain is broken, it prints the first broken `seq` and the
+reason, and exits with code 1.
+
+The same check is available under the `admin` or `admin:read` scope:
+
+```bash
+curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  http://127.0.0.1:7827/api/v1/admin/audit/verify
+```
+
+```json
+{"ok": false, "checked": 19, "first_seq": 12, "last_seq": 30, "broken_seq": 30, "reason": "hash does not match the record content", "anchor": {"seq": 11, "hash": "…", "row_count": 11, "reason": "prune", "recorded_at": "2026-11-30T09:00:00Z"}}
+```
+
+The route answers `200` for a broken chain too. Read `ok`. The walk stops
+at the first break, so `checked` and `last_seq` include the broken record.
+
+### Retention and anchors
+
+`STARPORT_AUDIT_RETENTION` sets the window, and the default `9600h` keeps 400
+days. After an audit write, each gateway prunes at most once an hour. A
+prune removes only the oldest records, as one run of `seq` values that
+starts at the oldest record. In the same transaction, it writes an anchor
+with the `seq` and the hash of the last record it removed. Verification
+starts after the newest anchor. Because a prune removes only that run, a
+record older than the window stays until every record before it is also
+older than the window.
+
+### Export the trail
+
+`GET /api/v1/admin/audit/export` streams the chained records as NDJSON,
+oldest first, under the `admin` or `admin:read` scope. Each line holds
+`seq`, `prev_hash`, `hash`, and `chain_version` with the record. `from`
+(inclusive) and `to` (exclusive) take RFC 3339 times. The export holds every
+record from the first `seq` in the window to the last one. Record times can
+be out of `seq` order, so a record from outside the window can appear
+between them:
+
+```bash
+curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "http://127.0.0.1:7827/api/v1/admin/audit/export?from=2026-11-01T00:00:00Z" \
+  > audit.ndjson
+```
+
+An export is one run of the chain, so it verifies without the gateway. The
+first record's `prev_hash` starts the walk. Each next record must link to
+the one before it and recompute to its `hash`.
+
+### Send the hashes off the host
+
+With a webhook receiver configured, the gateway emits one `audit.recorded`
+event for each record after its transaction commits. The event `data`
+holds the record fields with `seq`, `prev_hash`, `hash`, and
+`chain_version`. Store these events where the database owner cannot write.
+To find a rewrite, compare the stored hashes with an export or a verify.
+
+Delivery never blocks an audit write. A full queue drops an event. An
+event that fails every delivery attempt is also dropped. Both count in
+`starport_webhook_dead_letters_total`. A receiver finds a dropped event as a
+gap in `seq` and fills it from the export route.
+
+### Upgrade to the chain
+
+Migration `0014_audit_chain` adds the chain columns and tables. Records
+written before it keep their fields and take `seq` 0. At the first start
+after the migration, the gateway chains them once, in their original order.
+It then records an `adopt` anchor with their count. After that, a record
+with `seq` 0 is a verification failure.
+
+Upgrade every replica together. A replica that runs an older binary writes
+records without a chain position, and it prunes without an anchor. Both
+show as a broken chain.
 
 ## Webhooks
 
@@ -2628,7 +2998,7 @@ Set two environment variables:
 - `STARPORT_EVENTS_WEBHOOK_URLS` holds the receiver URLs, comma separated.
 - `STARPORT_EVENTS_WEBHOOK_SECRET` holds the signing secret.
 
-The gateway emits seven event types:
+The gateway emits eight event types:
 
 - `budget.exhausted` when a budget refusal writes a 402 answer.
 - `job.completed`, `job.failed`, and `job.cancelled` when an asynchronous
@@ -2636,6 +3006,7 @@ The gateway emits seven event types:
 - `provider.health.changed` when a provider's status page moves to a new
   indicator.
 - `key.created` and `key.deleted` when an admin mutation lands.
+- `audit.recorded` when an audit record commits, with its chain hashes.
 
 Every delivery is one JSON envelope:
 
@@ -2648,9 +3019,10 @@ Every delivery is one JSON envelope:
 }
 ```
 
-The `data` map carries identifiers, scopes, and states only. A payload
-never holds a provider credential, a gateway key token, or prompt or
-response content.
+The `data` map carries identifiers, scopes, and states only. An
+`audit.recorded` payload also carries the audit record, with its source
+address and User-Agent. A payload never holds a provider credential, a
+gateway key token, or prompt or response content.
 
 Each POST carries an `X-Starport-Signature` header: `sha256=` followed by
 the hex HMAC-SHA256 of the raw request body under your secret. Verify it
@@ -2689,7 +3061,7 @@ since the process started:
 {
   "configured": true,
   "endpoints": ["https://hooks.example.com/starport"],
-  "events": ["budget.exhausted", "job.completed", "job.failed", "job.cancelled", "provider.health.changed", "key.created", "key.deleted"],
+  "events": ["budget.exhausted", "job.completed", "job.failed", "job.cancelled", "provider.health.changed", "key.created", "key.deleted", "audit.recorded"],
   "queue": {"depth": 0, "capacity": 1000},
   "dead_letters": 0
 }

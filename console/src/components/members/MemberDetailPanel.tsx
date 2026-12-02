@@ -10,16 +10,31 @@ import { RelativeTime } from "@/components/ui/RelativeTime";
 import {
   createAccountGrant,
   deleteAccountGrant,
+  sessionIdentity,
+  setMemberRole,
   type Member,
+  type MemberRole,
 } from "@/lib/api";
 import { queries } from "@/lib/queries";
-import { report } from "@/lib/mutations";
+import { announce, report } from "@/lib/mutations";
+import { useAdminReadOnly } from "@/lib/useGatewayAccess";
 
 // MemberDetailPanel is the operator's view of one member: who the identity
 // provider resolved, which accounts this member holds directly, and which
 // accounts are reachable once every team grant folds in. The direct grants
 // are editable here; the reachable list is the gateway's computed answer and
 // is read-only on purpose — the way to change it is to change a grant.
+//
+// The role is editable here too, unless the operator's identity-provider
+// mapping owns it: the gateway refuses that change, because the member's
+// next authentication would put the mapped role back. An auditor reads the
+// panel and sees no edit control at all.
+
+const ROLES: { value: MemberRole; label: string }[] = [
+  { value: "member", label: "Member: the granted accounts" },
+  { value: "auditor", label: "Auditor: also reads the admin pages" },
+  { value: "admin", label: "Admin: also changes the deployment" },
+];
 
 export function MemberDetailPanel({
   member,
@@ -29,7 +44,27 @@ export function MemberDetailPanel({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const readOnly = useAdminReadOnly();
   const [draftAccount, setDraftAccount] = useState("");
+  const role = member.role ?? "member";
+  const mapped = member.role_source === "mapping";
+  const [draftRole, setDraftRole] = useState<MemberRole>(role);
+
+  // A role change reaches the member's open sessions on their next request.
+  // The members list and this browser's own admin answer both reread, since
+  // an admin can change their own role.
+  const changeRole = useMutation({
+    mutationFn: (next: MemberRole) => setMemberRole(member.id, next),
+    onSuccess: () => announce("Role updated"),
+    onError: (error) =>
+      report(`Role change failed: ${error instanceof Error ? error.message : error}`),
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queries.members().queryKey }),
+        queryClient.invalidateQueries({ queryKey: queries.adminAccess(sessionIdentity()).queryKey }),
+      ]);
+    },
+  });
 
   const grants = useQuery({
     ...queries.memberGrants(member.id),
@@ -104,6 +139,47 @@ export function MemberDetailPanel({
               </span>
             </div>
 
+            <div className="flex flex-col gap-1.5" data-testid="member-role">
+              {readOnly ? (
+                <>
+                  <span className="text-xs font-medium text-text-2">Role</span>
+                  <span className="text-sm text-text-1">{role}</span>
+                </>
+              ) : (
+                <div className="flex items-end gap-2">
+                  <Field
+                    label="Role"
+                    hint={
+                      mapped
+                        ? "The identity-provider role mapping manages this role. Change the STARPORT_IDENTITY_ROLES_* settings instead."
+                        : "Open sessions take a new role from their next request."
+                    }
+                  >
+                    <Select
+                      value={draftRole}
+                      onChange={(event) => setDraftRole(event.target.value as MemberRole)}
+                      disabled={mapped}
+                      aria-label="Member role"
+                    >
+                      {ROLES.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  {!mapped && (
+                    <PrimaryButton
+                      onClick={() => changeRole.mutate(draftRole)}
+                      disabled={draftRole === role || changeRole.isPending}
+                    >
+                      Save role
+                    </PrimaryButton>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-text-2">Direct grants</span>
               {grants.data?.length === 0 && (
@@ -121,38 +197,42 @@ export function MemberDetailPanel({
                     <span className="truncate font-mono text-xs text-text-1">
                       {row.account_id}
                     </span>
-                    <RowAction
-                      onClick={() => setRevoking(row.account_id)}
-                      aria-label={`Remove the ${row.account_id} grant`}
-                    >
-                      remove
-                    </RowAction>
+                    {!readOnly && (
+                      <RowAction
+                        onClick={() => setRevoking(row.account_id)}
+                        aria-label={`Remove the ${row.account_id} grant`}
+                      >
+                        remove
+                      </RowAction>
+                    )}
                   </li>
                 ))}
               </ul>
-              <div className="flex items-end gap-2">
-                <Field label="Grant an account">
-                  <Select
-                    value={draftAccount}
-                    onChange={(event) => setDraftAccount(event.target.value)}
-                    aria-label="Account to grant"
+              {!readOnly && (
+                <div className="flex items-end gap-2">
+                  <Field label="Grant an account">
+                    <Select
+                      value={draftAccount}
+                      onChange={(event) => setDraftAccount(event.target.value)}
+                      aria-label="Account to grant"
+                    >
+                      <option value="">Choose an account…</option>
+                      {grantable.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name || account.id}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <PrimaryButton
+                    onClick={() => draftAccount && grant.mutate(draftAccount)}
+                    disabled={!draftAccount || grant.isPending}
                   >
-                    <option value="">Choose an account…</option>
-                    {grantable.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.name || account.id}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <PrimaryButton
-                  onClick={() => draftAccount && grant.mutate(draftAccount)}
-                  disabled={!draftAccount || grant.isPending}
-                >
-                  <Plus className="size-4" />
-                  Grant
-                </PrimaryButton>
-              </div>
+                    <Plus className="size-4" />
+                    Grant
+                  </PrimaryButton>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">

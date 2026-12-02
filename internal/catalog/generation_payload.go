@@ -56,6 +56,7 @@ func encodeGenerationPayload(encoded []byte) (generationRecord, map[string][]byt
 		Digest:    payloadDigest(encoded),
 		ChunkSize: generationChunkSize,
 	}
+	// codeql[go/allocation-size-overflow] len(encoded)/generationChunkSize is at most len(encoded)/262144, so adding 1 cannot overflow int.
 	chunks := make(map[string][]byte, len(encoded)/generationChunkSize+1)
 	for start := 0; start < len(encoded); start += generationChunkSize {
 		end := min(start+generationChunkSize, len(encoded))
