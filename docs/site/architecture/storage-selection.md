@@ -52,7 +52,6 @@ Move from a local recipe to the shared recipe when one of these conditions occur
 
 - You need a second gateway process for capacity or for failover.
 - Two hosts must serve the same keys, budgets, or uploaded files.
-- You need a rolling upgrade without a full stop.
 
 Move from T7 to T2 when you want to keep keys or records after a restart.
 

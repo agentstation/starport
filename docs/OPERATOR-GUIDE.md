@@ -3061,7 +3061,7 @@ Every delivery is one JSON envelope:
 The `data` map carries identifiers, scopes, and states only. An
 `audit.recorded` payload also carries the audit record, with its source
 address and User-Agent. A payload never holds a provider credential, a
-gateway key token, or prompt or response content.
+gateway API key, or prompt or response content.
 
 Each POST carries an `X-Starport-Signature` header: `sha256=` followed by
 the hex HMAC-SHA256 of the raw request body under your secret. Verify it

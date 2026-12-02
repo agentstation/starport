@@ -1,6 +1,6 @@
 // Package config provides configuration management for Starport.
 // It supports loading configuration from environment variables and .env files,
-// with comprehensive validation and hot reload capabilities for rate limiting rules.
+// and validates the result.
 package config
 
 import (

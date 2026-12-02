@@ -260,8 +260,8 @@ Tests can replace factories through an explicit test-only builder.
 - Local acquisition or verified remote-catalog worker.
 - HTTP server.
 
-`App.Run` starts provider reconciliation, optional catalog refresh, hot reload
-work, and the HTTP listener. `App.Close` closes owned resources once in reverse
+`App.Run` starts provider reconciliation, optional catalog refresh, the file
+and job sweeps, the provider status poller, and the HTTP listener. `App.Close` closes owned resources once in reverse
 construction order. Constructor rollback uses the same ownership ledger.
 
 Concept ownership does not depend on process topology. In local mode,
