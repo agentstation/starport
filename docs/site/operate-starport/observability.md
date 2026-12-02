@@ -99,42 +99,52 @@ Delivery is asynchronous and never blocks a request. Each event gets three attem
 
 1. Run `starport doctor --probe --json` on the gateway host, and then start the gateway.
 2. Read the scrape and the webhook state.
-3. Send one chat request.
-4. Create a gateway API key to make a `key.created` event, and then delete it.
+3. Send one chat request with your own request ID and your own W3C `traceparent` header. The trace ID has 32 hex digits, and the parent span ID has 16 hex digits.
+4. Create a gateway API key with one narrow scope to make a `key.created` event. Make sure that the response has a key ID, and then delete the key.
 
 ```bash
 curl -fsS "$STARPORT_URL/metrics" | grep -c '^starport_'
 curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/webhooks" | jq '{configured, queue, dead_letters}'
 
-SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+REQUEST_ID="signals-$(date +%s)-$RANDOM"
+TRACE_ID=$(openssl rand -hex 16)
+PARENT_ID=$(openssl rand -hex 8)
 curl -sS "$STARPORT_URL/v1/chat/completions" \
   -H "Authorization: Bearer $STARPORT_API_KEY" -H "Content-Type: application/json" \
+  -H "X-Request-Id: $REQUEST_ID" \
+  -H "traceparent: 00-$TRACE_ID-$PARENT_ID-01" \
   -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}]}" | jq '.model'
+echo "request $REQUEST_ID trace $TRACE_ID"
 
-KEY_ID=$(curl -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
+KEY_ID=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-  -d '{"name":"webhook-check"}' | jq -r '.key.id')
-curl -sS -X DELETE "$STARPORT_URL/api/v1/admin/keys/$KEY_ID" -H "Authorization: Bearer $STARPORT_ADMIN_KEY"
+  -d '{"name":"webhook-check","scopes":["models:read"]}' | jq -r '.key.id // empty')
+if [ -n "$KEY_ID" ]; then
+  echo "created $KEY_ID"
+  curl --fail-with-body -sS -X DELETE "$STARPORT_URL/api/v1/admin/keys/$KEY_ID" \
+    -H "Authorization: Bearer $STARPORT_ADMIN_KEY"
+else
+  echo "no key was created"
+fi
 ```
 
-**Expected result:** The scrape count is more than zero. The webhook state shows `"configured": true` and `"dead_letters": 0`. The chat request returns a model.
+**Expected result:** The scrape count is more than zero. The webhook state shows `"configured": true` and `"dead_letters": 0`. The chat request returns a model. The key step shows `created` and a key ID. A key with no scope is not valid, and its request gets `400` and makes no `key.created` event.
 
 **Verification:**
 
-1. Wait 5 seconds for the usage sink. Then compare the newest line of the sink file with the activity export row of the same request:
+1. Wait 5 seconds for the usage sink. Then find the sink line and the activity export row of your request ID:
 
    ```bash
-   REQUEST_ID=$(tail -n 1 "$USAGE_FILE" | jq -r '.request_id')
-   tail -n 1 "$USAGE_FILE" | jq '{request_id, model_used, provider, status}'
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-     "$STARPORT_URL/api/v1/admin/activity/export?since=$SINCE&request_id=$REQUEST_ID" \
-     | jq '{request_id, model_used, provider, status}'
+   jq -c --arg id "$REQUEST_ID" 'select(.request_id == $id) | {request_id, model_used, provider, status}' "$USAGE_FILE"
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/activity/export?request_id=$REQUEST_ID" \
+     | jq -c '{request_id, model_used, provider, status}'
    ```
 
-   The two outputs are the same.
+   Each command prints one line with your request ID. The two lines are the same.
 
-2. In your trace backend, find the newest trace of the service `starport`. It has the span `starport.request`, with the spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` below it.
+2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`.
 
 3. At the receiver, find the `key.created` delivery. Its `data.key_id` is `$KEY_ID`. Save its raw body in `body.json` and its header value in `$SIGNATURE`. Then compute the signature:
 
@@ -155,8 +165,9 @@ curl -sS -X DELETE "$STARPORT_URL/api/v1/admin/keys/$KEY_ID" -H "Authorization: 
 **If it fails:**
 
 - A `401` from `/metrics` means that the mode is `admin`. Add the admin gateway API key as a bearer credential. A `404` means that the mode is `off`.
-- The sink file has no new line: read `starport_usage_export_dropped_total`, and make sure that the gateway account can write the file.
-- No trace arrives: make sure that the collector accepts OTLP HTTP at the endpoint, and that you set the endpoint before the gateway started.
+- The key step shows `no key was created`: send the key request again without `jq` to read the error body. A `401` or `403` means that `$STARPORT_ADMIN_KEY` is not an admin gateway API key.
+- The sink file has no line with your request ID: read `starport_usage_export_dropped_total`, and make sure that the gateway account can write the file.
+- No trace with your trace ID arrives: make sure that the collector accepts OTLP HTTP at the endpoint, and that you set the endpoint before the gateway started.
 - No delivery arrives, and `dead_letters` increased: the receiver did not answer with success in three attempts. Starport does not send the event again.
 - The signatures differ: the receiver changed the body before the check, or the secrets differ.
 
