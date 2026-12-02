@@ -200,8 +200,7 @@ func NewService(records Repository, options ...ServiceOption) (*Service, error) 
 	return service, nil
 }
 
-// PollPolicy reports the bounds this service applies. A caller that waits
-// between polls reads the interval from here rather than choosing its own.
+// PollPolicy reports the bounds this service applies.
 func (s *Service) PollPolicy() PollPolicy { return s.policy }
 
 // Retention reports how long this deployment keeps a finished asset. The
