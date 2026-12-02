@@ -206,7 +206,7 @@ These limits apply:
 
 **Status:** Source kind available. Server is Starmap.
 
-One internal Starmap server defines catalog membership for one or more Starport deployments. Each gateway sets `STARPORT_CATALOG_SOURCE=starmap`.
+One internal Starmap server defines catalog membership for one or more Starport deployments. Each gateway uses `STARPORT_CATALOG_SOURCE=starmap`.
 
 **Durable owners:** The Starmap server owns its generations as in [T1](#t1-standalone-starmap). Each gateway owns its records with the T2, T3, or T4 recipe. Each gateway keeps its own accepted catalog in its own catalog state.
 

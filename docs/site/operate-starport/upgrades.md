@@ -27,7 +27,7 @@ Thus stop each replica of the earlier release before the first replica of the ne
 
 ```bash
 starport audit verify
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/audit/verify" | jq '{ok, checked, broken_seq, reason}'
 ```
 
@@ -72,7 +72,7 @@ brew upgrade --cask agentstation/tap/starport
 ```bash
 starport version --json
 curl -fsS "$STARPORT_URL/health/ready" | jq '{status, version}'
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.route_validation.state'
 starport audit verify
 ```

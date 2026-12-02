@@ -79,14 +79,14 @@ The Starmap module `github.com/agentstation/starmap` reconciles provider observa
 1. Send a request to the discovery route.
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_API_KEY" "$STARPORT_URL/api/v1/catalog/discovery" \
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_API_KEY" "$STARPORT_URL/api/v1/catalog/discovery" \
      | jq '[.models[].offerings[].readiness] | unique'
    ```
 
 2. Read `generation_id`.
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_API_KEY" "$STARPORT_URL/api/v1/catalog/discovery" \
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_API_KEY" "$STARPORT_URL/api/v1/catalog/discovery" \
      | jq -r '.generation_id'
    ```
 

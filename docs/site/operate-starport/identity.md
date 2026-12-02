@@ -82,7 +82,7 @@ Starport sends the value of `STARPORT_IDENTITY_OAUTH_GITHUB_CLIENT_SECRET` to th
 **Verification:**
 
 ```bash
-curl -sS "$STARPORT_URL/console/identity/providers" | jq '.providers'
+curl --fail-with-body -sS "$STARPORT_URL/console/identity/providers" | jq '.providers'
 ```
 
 The output lists each configured provider name, for example `["github"]`. With no provider, the list is empty.
@@ -179,10 +179,10 @@ The directory owns what it provisions:
 4. Assign one test user to the Starport application in the directory.
 
 ```bash
-curl -sS "$STARPORT_URL/api/v1/admin/scim" \
+curl --fail-with-body -sS "$STARPORT_URL/api/v1/admin/scim" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '{configured, base_url}'
 
-SCIM_TOKEN=$(curl -sS -X POST "$STARPORT_URL/api/v1/admin/scim/token" \
+SCIM_TOKEN=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/scim/token" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq -r '.secret')
 ```
 
@@ -193,7 +193,7 @@ Each `POST` to `/api/v1/admin/scim/token` issues a new token and then deletes ea
 **Verification:**
 
 ```bash
-curl -sS -G "$STARPORT_URL/scim/v2/Users" \
+curl --fail-with-body -sS -G "$STARPORT_URL/scim/v2/Users" \
   -H "Authorization: Bearer $SCIM_TOKEN" \
   --data-urlencode 'filter=userName eq "ada@example.com"' \
   | jq '{totalResults, id: .Resources[0].id, active: .Resources[0].active}'
@@ -203,7 +203,7 @@ Use the `userName` of the test user. The output has `"totalResults": 1` and `"ac
 
 ```bash
 USER_ID="<id-from-the-users-read>"
-curl -sS -X PATCH "$STARPORT_URL/scim/v2/Users/$USER_ID" \
+curl --fail-with-body -sS -X PATCH "$STARPORT_URL/scim/v2/Users/$USER_ID" \
   -H "Authorization: Bearer $SCIM_TOKEN" \
   -H "Content-Type: application/scim+json" \
   -d '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}' \

@@ -63,7 +63,7 @@ Before you upgrade a shared deployment, read [Shared deployments of earlier rele
 
 ## T5 internal Starmap server
 
-One internal Starmap server defines catalog membership for one or more Starport deployments. Each gateway sets `STARPORT_CATALOG_SOURCE=starmap` and reads the server.
+One internal Starmap server defines catalog membership for one or more Starport deployments. Each gateway uses `STARPORT_CATALOG_SOURCE=starmap` and reads the server.
 
 ```text
  GitHub catalog/v2 ---> +----------------+
@@ -82,7 +82,7 @@ A gateway keeps its accepted catalog and continues to route when the server stop
 
 ## T6 restricted or air-gapped installation
 
-No host inside the boundary reaches GitHub. An operator moves a verified catalog file across the boundary. Each gateway sets `STARPORT_CATALOG_SOURCE=file` and `STARPORT_CATALOG_ACQUISITION_ENABLED=false`.
+No host inside the boundary reaches GitHub. An operator moves a verified catalog file across the boundary. Each gateway uses `STARPORT_CATALOG_SOURCE=file` and `STARPORT_CATALOG_ACQUISITION_ENABLED=false`.
 
 ```text
  outside            | boundary

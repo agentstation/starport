@@ -47,7 +47,7 @@ You can also start a comparison from a model page. Select **Compare** on the pag
 
 **Expected result:** Each model has one column. Each column shows the model, the serving provider as "via `<provider>`", tokens per second, the time to the first token, the latency, the token counts, the cost, and the cache status.
 
-**Verification:** Send the prompt `Say hi` to two models. Each column shows an answer, its speed, and its cost.
+**Verification:** Send the prompt `Say hi` to two models. Each column shows an answer and its speed. A column shows a cost only when the catalog has a price for the model and the response reports token counts.
 
 **If it fails:**
 

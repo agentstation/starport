@@ -138,7 +138,7 @@ curl -sS -X POST "$STARPORT_URL/api/v1/admin/account-templates" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
   -d "{\"id\":\"trial\",\"name\":\"Trial\",\"access\":[{\"provider\":\"$PROVIDER\",\"models\":[\"$ALLOWED_MODEL\"]}],\"limits\":{\"tokens\":{\"limit\":1,\"interval\":\"day\"}}}"
 
-curl -sS -X POST "$STARPORT_URL/api/v1/admin/accounts" \
+curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/accounts" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
   -d '{"id":"acme","name":"Acme","template":"trial"}' | jq '{id, access, limits}'
 
@@ -170,7 +170,7 @@ ask "$OTHER_MODEL"
 To see the attribution of the requests, read the activity of the key:
 
 ```bash
-curl -sS "$STARPORT_URL/api/v1/admin/activity?key_id=$KEY_ID" \
+curl --fail-with-body -sS "$STARPORT_URL/api/v1/admin/activity?key_id=$KEY_ID" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '.data[] | {request_id, account_id, key_id, status, status_code}'
 curl -sS "$STARPORT_URL/api/v1/accounts/acme/usage/providers" -H "Authorization: Bearer $STARPORT_ADMIN_KEY"
 ```

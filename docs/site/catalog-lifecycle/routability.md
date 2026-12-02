@@ -66,7 +66,7 @@ Starport has no removal targets. A removal target is a store, route, command, or
 1. Read the routing verdict of the offering.
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/providers" \
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/providers" \
      | jq --arg p "$PROVIDER" --arg m "$PROVIDER_MODEL" \
        '.providers[] | select(.provider_id == $p) | .offerings[] | select(.provider_model_id == $m) | .routing'
    ```
@@ -74,7 +74,7 @@ Starport has no removal targets. A removal target is a store, route, command, or
 2. Read `adapter.state` and `operator_credential.state` of the provider.
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/providers" \
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/providers" \
      | jq --arg p "$PROVIDER" '.providers[] | select(.provider_id == $p) | {adapter: .adapter.state, credential: .operator_credential.state}'
    ```
 

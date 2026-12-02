@@ -23,7 +23,7 @@ Each `curl` command on this page needs an admin gateway API key in `$STARPORT_AD
 | `STARPORT_CATALOG_SOURCE_MAX_AGE` | `6h` | The freshness threshold of the source. Starport grades an older source as degraded. |
 | `STARPORT_CATALOG_GENERATION_PIN` | Not set | Holds the catalog on one retained generation |
 
-`starport config effective` shows each value with its authority and origin. The command prints the shared Starmap names, for example `STARMAP_CATALOG_SOURCE_POLL_INTERVAL`. Starport reads the `STARPORT_CATALOG_` names first. For a deployment-scope setting, it also reads the `STARMAP_CATALOG_` name as a fallback.
+Each catalog setting on this page has deployment scope. Under shared management, change it as in [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). `starport config effective` shows each value with its authority and origin. The command prints the shared Starmap names, for example `STARMAP_CATALOG_SOURCE_POLL_INTERVAL`. Starport reads the `STARPORT_CATALOG_` names first. For a deployment-scope setting, it also reads the `STARMAP_CATALOG_` name as a fallback.
 
 The acquisition switch and the source refresh mode are independent. With `ACQUISITION_ENABLED=false`, the gateway still reads new source publications. To stop automatic changes from the source too, set `SOURCE_REFRESH_MODE=manual`.
 
@@ -94,9 +94,9 @@ One exception applies to the startup policy `require_authority`, which you set w
 2. Read the run until its state is `succeeded`, `failed`, or `canceled`.
 
 ```bash
-RUN_ID=$(curl -sS -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+RUN_ID=$(curl --fail-with-body -sS -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/refresh" | jq -r '.id')
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/refreshes/$RUN_ID" | jq '{state, changed, generation_id, reason}'
 ```
 
@@ -105,7 +105,7 @@ curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
 **Verification:**
 
 ```bash
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/status" | jq '{catalog: .freshness.catalog, validation: .route_validation.state}'
 ```
 
