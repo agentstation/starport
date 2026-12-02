@@ -9,20 +9,39 @@
 @source '../../node_modules/fumadocs-ui/dist';
 
 /*
- * The one accent is the beacon amber in DESIGN.md. The light theme uses the
- * deep fill so that white text on it keeps AA contrast. The dark theme uses
- * the bright fill with dark ink.
+ * The one accent is the beacon amber in DESIGN.md. The light theme uses a
+ * deep fill: the active sidebar link keeps AA contrast on the #f1f1f1 rail
+ * (5.1:1), and white text on the fill keeps 5.8:1. The dark
+ * theme uses the bright fill with dark ink.
  */
 :root {
-  --color-fd-primary: #b45309;
+  --color-fd-primary: #a64b08;
   --color-fd-primary-foreground: #ffffff;
-  --color-fd-ring: #b45309;
+  --color-fd-ring: #a64b08;
 }
 
 .dark {
   --color-fd-primary: #f0b23e;
   --color-fd-primary-foreground: #1a1204;
   --color-fd-ring: #f0b23e;
+}
+
+/*
+ * The light muted text (Fumadocs: hsl(0 0% 45.1%), #737373) is 4.2:1 on the
+ * sidebar rail and 4.35:1 on the page. #666666 keeps AA on both (5.1:1 and
+ * 5.3:1). The rule skips the dark theme, whose own muted value passes.
+ */
+:root:not(.dark) {
+  --color-fd-muted-foreground: #666666;
+}
+
+/*
+ * Fumadocs removes the outline from the mobile "On this page" trigger and
+ * puts no ring in its place. The inset ring stays inside the full-width bar.
+ */
+[data-toc-popover-trigger]:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
 }
 
 /*
