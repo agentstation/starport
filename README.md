@@ -212,12 +212,12 @@ Keep this terminal open.
 
 ### Terminal 2: send a request with the gateway API key
 
-Set the URL that `dev` printed and the gateway API key from the first run in
-a second terminal. This key authenticates the client to Starport. It is not
-the provider inference credential.
+Set the gateway API key from the first run in a second terminal. This key
+authenticates the client to Starport. It is not the provider inference
+credential. The commands in this README use `http://127.0.0.1:7827`. When
+`dev` printed another URL, use that URL in its place.
 
 ```bash
-export STARPORT_URL="replace-with-the-printed-url"
 export STARPORT_API_KEY="replace-with-generated-gateway-key"
 ```
 
@@ -226,10 +226,10 @@ the gateway can accept requests. The authenticated model response contains the
 current Starmap catalog view.
 
 ```bash
-curl --fail "$STARPORT_URL/health/ready"
+curl --fail http://127.0.0.1:7827/health/ready
 curl --fail-with-body \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
-  "$STARPORT_URL/api/v1/models"
+  http://127.0.0.1:7827/api/v1/models
 ```
 
 Send an OpenRouter-style chat request:
@@ -239,7 +239,7 @@ curl --no-buffer --fail-with-body \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"openai/gpt-4o-mini","max_tokens":32,"stream":true,"messages":[{"role":"user","content":"Hello"}]}' \
-  "$STARPORT_URL/api/v1/chat/completions"
+  http://127.0.0.1:7827/api/v1/chat/completions
 ```
 
 Starport streams the answer as server-sent events. Each `data:` line carries a
@@ -329,8 +329,7 @@ lists the removed items and the refused selectors.
 ## Connect a client
 
 Change the base URL of an existing client, and use a Starport gateway API key
-as its API key. When `dev` bound another port, use the printed URL in place of
-`http://127.0.0.1:7827`.
+as its API key.
 
 | Client contract | Base URL |
 | --- | --- |
@@ -468,7 +467,7 @@ change that interval. An administrator can also trigger the same shared work:
 curl --fail-with-body \
   -X POST \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
-  "$STARPORT_URL/api/v1/admin/providers/refresh"
+  http://127.0.0.1:7827/api/v1/admin/providers/refresh
 ```
 
 Another process cannot change Starport's process environment. Restart Starport
