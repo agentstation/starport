@@ -363,8 +363,9 @@ type SecurityConfig struct {
 	// LocalTokenPath is the file holding this machine's local admin token.
 	//
 	// It carries no environment tag on purpose. The gateway reads it from here
-	// and the CLI reads it from Paths, and both derive from one function, so
-	// the two cannot disagree about where the credential lives. A second knob
+	// and the CLI reads it from ConfiguredPaths. Both derive it from the same
+	// root layers, the process environment and the configuration file, so the
+	// two cannot disagree about where the credential lives. A second knob
 	// for this one file would make disagreeing possible, and a CLI that rotates
 	// a token the running gateway never reads is worse than no command at all.
 	// An operator who needs the file elsewhere moves everything with

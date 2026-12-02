@@ -276,9 +276,35 @@ func defaultConfig(paths Paths) *Config {
 	}
 }
 
+// configurationSources holds what each configuration source supplies, in
+// descending precedence: the process environment first, then each file.
+type configurationSources struct {
+	lookupers []envconfig.Lookuper
+	layers    []productpaths.Layer
+	inputs    []configurationFile
+}
+
 func (l *Loader) sourceLookuper(ctx context.Context, paths *Paths) (envconfig.Lookuper, error) {
-	if err := l.reuseLegacyConfiguration(paths); err != nil {
+	sources, err := l.readSources(ctx, paths)
+	if err != nil {
 		return nil, err
+	}
+	resolved, err := resolveCatalogLookuper(sources.lookupers)
+	if err != nil {
+		return nil, err
+	}
+	selected := resolved.(catalogSettingsLookuper)
+	selected.pathLayers, selected.sources = sources.layers, sources.lookupers
+	selected.fileInputs = sources.inputs
+	return selected, nil
+}
+
+// readSources reads the process environment and the selected configuration
+// files. It interprets no setting, so the path resolver and the full load
+// read the same files under the same access policy.
+func (l *Loader) readSources(ctx context.Context, paths *Paths) (configurationSources, error) {
+	if err := l.reuseLegacyConfiguration(paths); err != nil {
+		return configurationSources{}, err
 	}
 	files := l.envFiles
 	primary := files == nil
@@ -288,11 +314,11 @@ func (l *Loader) sourceLookuper(ctx context.Context, paths *Paths) (envconfig.Lo
 	access, _ := l.environment.Lookup("STARPORT_CONFIG_ACCESS")
 	checkedAccess, err := policy.Configuration(access, primary && paths.configExplicit)
 	if err != nil {
-		return nil, err
+		return configurationSources{}, err
 	}
 	base, err := relativeBase(l.environment)
 	if err != nil {
-		return nil, err
+		return configurationSources{}, err
 	}
 	lookupers := []envconfig.Lookuper{catalogClockLookuper{l.environment}}
 	layers := []productpaths.Layer{rootLayer("environment", l.environment)}
@@ -300,7 +326,7 @@ func (l *Loader) sourceLookuper(ctx context.Context, paths *Paths) (envconfig.Lo
 	for _, file := range files {
 		selected, err := selectedLeaf(paths.ConfigDir, file, "go-option", base)
 		if err != nil {
-			return nil, err
+			return configurationSources{}, err
 		}
 		input := configurationFile{location: selected, access: policy.OwnerOnly}
 		if primary {
@@ -321,25 +347,18 @@ func (l *Loader) sourceLookuper(ctx context.Context, paths *Paths) (envconfig.Lo
 			if primary && !paths.configExplicit && input.location.Origin != pathOriginLegacyDefault && errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return nil, fmt.Errorf("read configuration file %q: %w", selected.Path, err)
+			return configurationSources{}, fmt.Errorf("read configuration file %q: %w", selected.Path, err)
 		}
 		inputs[len(inputs)-1].digest = sha256.Sum256(data)
 		inputs[len(inputs)-1].loaded = true
 		values, err := godotenv.Unmarshal(string(data))
 		if err != nil {
-			return nil, fmt.Errorf("parse configuration file %q: %w", selected.Path, err)
+			return configurationSources{}, fmt.Errorf("parse configuration file %q: %w", selected.Path, err)
 		}
 		lookupers = append(lookupers, catalogClockLookuper{envconfig.MapLookuper(values)})
 		layers = append(layers, rootLayer("file:"+selected.Path, envconfig.MapLookuper(values)))
 	}
-	resolved, err := resolveCatalogLookuper(lookupers)
-	if err != nil {
-		return nil, err
-	}
-	selected := resolved.(catalogSettingsLookuper)
-	selected.pathLayers, selected.sources = layers, lookupers
-	selected.fileInputs = inputs
-	return selected, nil
+	return configurationSources{lookupers: lookupers, layers: layers, inputs: inputs}, nil
 }
 
 func resolveConfiguredPaths(ctx context.Context, cfg *Config, paths *Paths, base string, origins map[string]pathSelectionOrigin) error {

@@ -10,6 +10,7 @@ import (
 	urfavecli "github.com/urfave/cli/v3"
 
 	"github.com/agentstation/starport/internal/apikey"
+	"github.com/agentstation/starport/internal/config"
 	"github.com/agentstation/starport/internal/localauth"
 )
 
@@ -44,10 +45,14 @@ func newAuthCommand(deps Dependencies, usageError usageErrorHandler) *urfavecli.
 			Usage: jsonOutputUsage,
 		}
 	}
-	openStore := func() (*localauth.Store, error) {
-		paths, err := deps.ResolvePaths()
+	// openStore reads the roots that a serving gateway reads, the process
+	// environment and the configuration file, and no other setting. A data
+	// root set only in the file selects the same token as the gateway, and an
+	// invalid unrelated setting does not block token recovery.
+	openStore := func(ctx context.Context) (*localauth.Store, error) {
+		paths, err := deps.ResolvePaths(ctx)
 		if err != nil {
-			return nil, errors.New("resolve configuration paths: platform paths could not be resolved")
+			return nil, fmt.Errorf("resolve configuration paths: %w", config.OperatorError(err))
 		}
 		return localauth.NewStore(paths.LocalTokenFile)
 	}
@@ -76,7 +81,7 @@ func newAuthCommand(deps Dependencies, usageError usageErrorHandler) *urfavecli.
 					ExitCodeUsage,
 				)
 			}
-			store, err := openStore()
+			store, err := openStore(ctx)
 			if err != nil {
 				return runtimeFailure{cause: err}
 			}
@@ -104,7 +109,7 @@ func newAuthCommand(deps Dependencies, usageError usageErrorHandler) *urfavecli.
 			if err := rejectArguments(cmd); err != nil {
 				return err
 			}
-			store, err := openStore()
+			store, err := openStore(ctx)
 			if err != nil {
 				return runtimeFailure{cause: err}
 			}
@@ -140,7 +145,7 @@ func newAuthCommand(deps Dependencies, usageError usageErrorHandler) *urfavecli.
 			if err := rejectArguments(cmd); err != nil {
 				return err
 			}
-			store, err := openStore()
+			store, err := openStore(ctx)
 			if err != nil {
 				return runtimeFailure{cause: err}
 			}
