@@ -133,11 +133,11 @@ Set `"stream": true` to get the reply as server-sent events. Both families strea
 | Route | Event format | Last event |
 | --- | --- | --- |
 | `POST /v1/chat/completions` and `POST /api/v1/chat/completions` | `data: <chunk>` lines. Each chunk has `"object": "chat.completion.chunk"` and `choices[].delta`. | `data: [DONE]` |
-| `POST /v1/responses` | `event: <type>` and `data: <event>` line pairs, for example `response.output_text.delta` | `event: response.completed` or `event: response.incomplete`. There is no `[DONE]` line. |
+| `POST /v1/responses` | `event: <type>` and `data: <event>` line pairs, for example `response.output_text.delta` | `event: response.completed` or `event: response.incomplete`. A failure ends with `event: response.failed`. There is no `[DONE]` line. |
 
 For chat completions, Starport reads the first event from the provider before it writes the response headers. Thus an error before the first event keeps its HTTP status and error body.
 
-For `/v1/responses`, Starport writes the response headers when the provider stream opens, before the first event. Only an error before the provider stream opens keeps its HTTP status and error body. After that, a failure ends the stream with no error event, and without `response.completed` or `response.incomplete`. Treat a Responses stream that ends without one of these two events as failed.
+For `/v1/responses`, Starport writes the response headers when the provider stream opens, before the first event. Only an error before the provider stream opens keeps its HTTP status and error body. After that, a failure ends the stream with a `response.failed` event. Its `response.status` is `failed`, and its `response.error` has the code `server_error` and a message without provider details. If the failure occurs before the first event, the stream ends with an `error` event that has the same code and message. Each failure event has the next `sequence_number`. Treat a Responses stream that ends without `response.completed` or `response.incomplete` as failed.
 
 When the stream starts, `STARPORT_SERVER_REQUEST_TIMEOUT` stops. A long stream does not get a `504` error.
 
