@@ -104,3 +104,45 @@ func TestUnmatchedModelReportsRejection(t *testing.T) {
 	}
 	require.NotEmpty(t, plan.Rejections())
 }
+
+// TestPriceCapRefusalIsTyped holds the refusal a capped request gets when the
+// cap alone refused every route. Without the typed refusal the caller heard
+// the generic "no candidate" answer, which the gateway reports as a 503 and
+// which names neither the cap nor a fix.
+func TestPriceCapRefusalIsTyped(t *testing.T) {
+	planner := NewPlanner()
+
+	_, err := planner.Plan(Request{
+		Models:    []string{"author/primary"},
+		Providers: ProviderPolicy{MaxPromptPricePerToken: 0.5},
+	}, contractSnapshot())
+	require.ErrorIs(t, err, ErrNoCandidate)
+	require.ErrorIs(t, err, ErrPriceExceeded)
+	require.Contains(t, err.Error(), "max_price")
+	// The refusal names no offering: the caller may not see the routes the
+	// cap refused.
+	require.NotContains(t, err.Error(), "provider-a")
+	require.NotContains(t, err.Error(), "provider-b")
+
+	// A route that another check refused keeps the generic answer, because a
+	// higher cap does not change it.
+	unavailable := contractSnapshot()
+	for index := range unavailable.Candidates {
+		unavailable.Candidates[index].Unavailable = true
+	}
+	_, err = planner.Plan(Request{
+		Models:    []string{"author/primary"},
+		Providers: ProviderPolicy{MaxPromptPricePerToken: 0.5},
+	}, unavailable)
+	require.ErrorIs(t, err, ErrNoCandidate)
+	require.NotErrorIs(t, err, ErrPriceExceeded)
+
+	// The ":free" constraint is not a request cap, so it keeps the generic
+	// answer too.
+	_, err = planner.Plan(Request{
+		Models:          []string{"author/primary"},
+		ZeroPriceModels: []string{"author/primary"},
+	}, contractSnapshot())
+	require.ErrorIs(t, err, ErrNoCandidate)
+	require.NotErrorIs(t, err, ErrPriceExceeded)
+}

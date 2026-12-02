@@ -17,6 +17,10 @@ const fieldMessages = "messages"
 // the caller chose rather than what the caller sent it.
 const fieldModel = "model"
 
+// fieldProviderMaxPrice is the request field a refusal names when the price
+// cap the caller set refused every route that could serve the request.
+const fieldProviderMaxPrice = "provider.max_price"
+
 // ValidateChatCompletionRequest validates one canonical gateway chat request.
 func ValidateChatCompletionRequest(req *ChatCompletionRequest) error {
 	if req == nil {

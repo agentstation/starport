@@ -5,7 +5,7 @@ order: 7
 summary: Turn an attached PDF into text in the gateway with the file-parser plugin, before the chat model reads it.
 ---
 
-The `file-parser` plugin reads an attached PDF in the gateway and puts its text into the request. The chat model then gets text, not a file. The plugin does not change the route. Starport routes the request only to a chat model that reads documents: its `architecture.input_modalities` in `GET /api/v1/models` has `pdf`.
+The `file-parser` plugin reads an attached PDF in the gateway and puts its text into the request. The chat model then gets text, not a file. The plugin does not change the route. Starport routes the request only to a chat model that reads documents: its `architecture.input_modalities` in `GET /api/v1/models` has `pdf`. Starport plans the chat route before the parser reads the document. If no route accepts the request, Starport refuses it before recognition, and recognition does not charge for it.
 
 ## Turn on the parser
 

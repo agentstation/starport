@@ -94,6 +94,8 @@ Example: the catalog contains `<provider>/<model>`, but the catalog has no price
 
 `/v1/models` gives only `id`, `object`, `created`, and `owned_by`. `/api/v1/models` also gives `architecture.input_modalities`, `architecture.output_modalities`, `pricing`, and an `offerings` list. Each offering has an `operations` list, such as `chat-completions`, `embeddings`, `rerank`, or `images-generations`. Use the operations to find a model for a route.
 
+`GET /v1/models/{model}` and `GET /api/v1/models/{model}` accept a canonical model ID or an exact provider offering name, such as `<provider>/<provider-model>`. Encode each slash in the name as `%2F`. An offering name returns the canonical model that the offering serves, so the `id` in the response is the canonical ID. When the disclosure policy of the key and the account does not permit that offering, the route returns `404`, also when another offering makes the canonical model visible.
+
 `GET /api/v1/catalog/discovery` shows the wider catalog view. Its readiness value is always `unknown` in this release.
 
 The model, provider, author, `/catalog`, and `/catalog/changes` routes send `Cache-Control: no-store`. When the gateway has no usable catalog snapshot, these routes return `503` with `The catalog is not available.` and `Retry-After: 30`.
