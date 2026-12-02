@@ -476,6 +476,13 @@ describe('journey timeline', () => {
     expect(consoleBeat).toContain('aria-label="Starport Console tour"');
   });
 
+  it('lets the afterword take focus, so "Skip to the end" can move focus there', () => {
+    const markup = renderToStaticMarkup(
+      createElement(Journey, { poster: { width: 1280, height: 800 }, build: { release: 'v0.0.0', starmap: 'v0.0.0' } }),
+    );
+    expect(markup).toMatch(/<footer class="afterword" id="afterword" tabindex="-1">/);
+  });
+
   it('moves the request through its states in order', () => {
     expect(requestStates.map((state) => state.label)).toEqual(Object.values(REQUEST_STATES));
     for (let index = 1; index < requestStates.length; index += 1) {

@@ -232,6 +232,10 @@ function mountJourney(handles: JourneyHandles) {
   let lastProgress = -1;
   let lastProgressAt = 0;
   let gust = 0;
+  // The element that takes focus when a travel arrives, or null. It waits
+  // until the travel ends and its chapter is live, since an inert element
+  // cannot take focus.
+  let arrival: HTMLElement | null = null;
 
   const readScroll = () => {
     target = clamp((window.scrollY - sectionTop) / distance);
@@ -323,6 +327,15 @@ function mountJourney(handles: JourneyHandles) {
         }
       }
     });
+    settleArrival();
+  };
+
+  // The stage is sticky and on screen, so the focus moves without a scroll.
+  const settleArrival = () => {
+    if (!arrival || driving || arrival.closest('[inert]')) return;
+    const node = arrival;
+    arrival = null;
+    node.focus({ preventScroll: true });
   };
 
   // Each beat is placed in its band and, when its copy and code are taller
@@ -673,11 +686,13 @@ function mountJourney(handles: JourneyHandles) {
 
   // Chapter travel from the nav: it lands on the chapter's own stop, and takes
   // longer the further it goes.
-  const travel = (index: number) => {
+  const travel = (index: number, focus?: HTMLElement) => {
     const to = scrollFor(chapterStop(index));
     const duration = clamp(480 + (Math.abs(to - window.scrollY) / distance) * 1500, 520, 1400);
     locked = false;
     drive(to, duration);
+    arrival = focus ?? null;
+    settleArrival();
   };
 
   // The brand leaves the journey for the hero above it, with the same glide,
@@ -776,6 +791,7 @@ function mountJourney(handles: JourneyHandles) {
   // Any other input from the reader ends a glide or a travel in flight.
   const interrupt = () => {
     gliding = false;
+    arrival = null;
     stopTravel();
   };
 
@@ -913,15 +929,20 @@ function mountStoryboard(section: HTMLElement) {
   };
 }
 
-function travelStatic(index: number) {
+function travelStatic(index: number, focus?: HTMLElement) {
   const node = document.getElementById(`chapter-${chapters[index].id}`);
   if (!node) return;
   // The chapter nav is sticky above the storyboard.
   const top = node.getBoundingClientRect().top + window.scrollY - 88;
   window.scrollTo({ top, behavior: 'auto' });
+  focus?.focus({ preventScroll: true });
 }
 
-const travelRegistry: { current: (index: number) => void } = { current: travelStatic };
+// Chapter travel takes an optional element to focus on arrival, so a
+// keyboard reader continues from where the travel ends.
+type Travel = (index: number, focus?: HTMLElement) => void;
+
+const travelRegistry: { current: Travel } = { current: travelStatic };
 
 // The way back to the hero at the top of the page, where the journey began.
 function travelHomeStatic() {
@@ -938,7 +959,8 @@ export function travelTo(index: number) {
 
 // The second skip link: the afterword sits on the sticky stage, so an anchor
 // jump would land at the top of the stage. The link travels to the end card
-// instead.
+// instead, and the afterword takes focus when the travel arrives, so the next
+// Tab reaches the footer links and not the top of the page.
 export function SkipToEnd() {
   return (
     <a
@@ -946,7 +968,7 @@ export function SkipToEnd() {
       href="#afterword"
       onClick={(event) => {
         event.preventDefault();
-        travelRegistry.current(chapters.length - 1);
+        travelRegistry.current(chapters.length - 1, document.getElementById('afterword') ?? undefined);
       }}
     >
       Skip to the end
@@ -1216,7 +1238,7 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
             to make room for a footer below it. The driver fades it with the
             final beat; in the storyboard it is an ordinary footer after the
             last card. */}
-        <footer className="afterword" id="afterword">
+        <footer className="afterword" id="afterword" tabIndex={-1}>
           <nav aria-label="Footer">
             <Link href="/docs">Docs</Link>
             <a href={GITHUB_URL}>GitHub</a>

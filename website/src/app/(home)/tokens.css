@@ -255,7 +255,10 @@
   outline-offset: 2px;
 }
 
-.splash main:focus {
+/* The skip link targets take focus only so that the next Tab starts there.
+   They are not controls, so they draw no ring. */
+.splash main:focus,
+.splash .afterword:focus {
   outline: none;
 }
 
