@@ -40,11 +40,11 @@ Starport keeps catalog generations in Valkey for the fleet. Collection never rem
 | Reader claims | 256 |
 | Encoded retained and staged bytes | 2 GiB |
 
-At a limit, the store refuses another upload. Collection runs each hour on its own, and Starport has no command that starts it. No catalog chunk expires by time. Maintenance does not run on inference requests.
+At the publication limit or the byte limit, the store refuses another upload. At the reader claim limit, a replica cannot place a new reader claim, so it cannot load a generation from the fleet. Collection runs each hour on its own, and Starport has no command that starts it. No catalog chunk expires by time. Maintenance does not run on inference requests.
 
 To make space, release protected generations. Then wait for the next collection, and try again:
 
-- **Reader claims:** A replica with `STARPORT_CATALOG_GENERATION_PIN` holds a reader claim on the pinned generation. To release the claim, clear the pin or change it, and restart each replica with a graceful shutdown. Refer to [The generation pin](catalog-updates.md#the-generation-pin). The replica releases its claim when it stops. No claim expires. A replica that stops without a graceful shutdown keeps its claim, and Starport has no command that removes it.
+- **Reader claims:** A replica with `STARPORT_CATALOG_GENERATION_PIN` holds a reader claim on the pinned generation. To release the claim, clear the pin or change it, and restart each replica with a graceful shutdown. Refer to [The generation pin](catalog-updates.md#the-generation-pin). A graceful shutdown tries to release the claim. If the release fails, the shutdown reports an error, and the claim stays. No claim expires. A replica that stops without a graceful shutdown keeps its claim, and Starport has no command that removes it.
 - **Accepted history:** Accepted history keeps the 32 most recent accepted generations. When the fleet accepts a new generation, the oldest generation leaves the history.
 - **Publications:** The current publication and the accepted publication stay protected. The gateway that runs the collection also protects its active generation and its embedded generation.
 
@@ -92,11 +92,12 @@ Run `starport config init --shared` without `--yes` to preview the namespace and
 
 ```bash
 starport doctor --probe --json | jq '.ok'
+curl -fsS "$STARPORT_URL/health/ready"
 curl -fsS "$STARPORT_URL/api/v1/admin/catalog/status" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   | jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}'
 ```
 
-The first command prints `true`. The second command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. It stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
+The first command prints `true`. The readiness check prints `"status":"ok"`. The last command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. It stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
 
 **If it fails:** Correct the reported failure, and then run the same command with the same operation ID. A retry works only while SQL is empty and Valkey holds only the claim of that operation. A completed initialization refuses a second fresh initialization. An uncertain SQL response does not prove a failure, because the approval can exist.
 
@@ -123,16 +124,15 @@ Starport writes rate-limit counters to Valkey. After a Valkey restart or a promo
   - `GET /health/ready` returns `503` with `not_ready`.
   - A new gateway does not start.
 - Make sure that the fleet uses Valkey, PostgreSQL, and object storage. Other backends refuse adoption.
-- Keep the last open approval record outside the deployment. Adoption needs it as the prior approval.
+- Complete the **Before you start** list of [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place). It includes the private directories, a new catalog state directory, and the fencing proof.
 - Accept that Starport cannot find an acknowledged write that Valkey lost in the restart or the promotion. Adoption copies no record, so a lost write stays lost.
 
 **Steps:**
 
 1. Fence every writer externally: each gateway, each background worker, each source acquisition process, each database writer, and the old Valkey primary. `starport backup close` does not stop a process.
-2. Set `STARPORT_CATALOG_STATE_DIR` to a new empty directory. Adoption refuses the earlier directory.
-3. Do steps 2 through 9 of [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place). These steps close the approval, capture the live deployment, record the identity of the current Valkey process, write the history package, and prepare, activate, and inspect the adoption.
-4. Start a fresh gateway with the same configuration and the new state directory.
-5. Remove the external fences only after the checks in **Verification** pass.
+2. Do steps 2 through 9 of [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place). These steps close the approval, capture the live deployment, record the identity of the current Valkey process, write the history package, and prepare, activate, and inspect the adoption. Step 6 gets the prior approval from the output of `backup close`.
+3. Start a fresh gateway with the same configuration and the new state directory.
+4. Remove the external fences only after the checks in **Verification** pass.
 
 **Expected result:** The fresh gateway opens the adopted stores and serves requests again.
 

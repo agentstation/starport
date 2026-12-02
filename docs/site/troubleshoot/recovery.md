@@ -88,7 +88,7 @@ The gateway serves these pages at `<gateway-url>/docs/`. The pages need no sessi
 
 ## Coordinated recovery
 
-To restore a deployment or to adopt a populated deployment, use the coordinated recovery procedure in [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set). That procedure keeps every writer fenced until activation and gateway readiness succeed. To continue an activation that ended without a reply, follow [Recover a lost activation reply](../storage/backup-and-restore.md#recover-a-lost-activation-reply).
+To put a backup set into new, empty stores, follow [Restore a backup set](../storage/backup-and-restore.md#restore-a-backup-set). To open a closed shared deployment with its live stores, for example after a Valkey restart, follow [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place). Each procedure keeps every writer fenced until activation and gateway readiness succeed. To continue an activation that ended without a reply, follow [Recover a lost activation reply](../storage/backup-and-restore.md#recover-a-lost-activation-reply).
 
 ## Recover a gateway
 
@@ -108,7 +108,7 @@ To restore a deployment or to adopt a populated deployment, use the coordinated 
 4. Run `starport config validate --json`. Correct each reported setting.
 5. Run `starport ui` to open the console with the local admin token.
 6. For a failed request, find its `request_id` in the logs.
-7. For a restore or an adoption, follow [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set).
+7. For a restore or an adoption, follow the procedure in [Coordinated recovery](#coordinated-recovery).
 
 **Expected result:** The live route and the ready route both return `200`. The console opens from the launch link.
 
