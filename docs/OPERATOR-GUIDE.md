@@ -30,24 +30,15 @@ export OPENAI_API_KEY="replace-with-provider-inference-key"
 starport dev
 ```
 
-The command binds to `127.0.0.1` on port 7827. It reads `config.env` and the
-process environment through the same loader as `starport serve`. It forces
-loopback, standard output logs, and plain HTTP. On an empty local root, the
-first run initializes the root. See
+The command binds to `127.0.0.1`, on port 7827 by default. It reads
+`config.env` and the process environment through the same loader as
+`starport serve`. It forces loopback, standard output logs, and plain HTTP. On
+an empty local root, the first run initializes the root. See
 [Initialize Persistent State](#initialize-persistent-state). The first run
-prints the new gateway API key once, then the banner, and opens the console in
-a browser:
-
-```text
-Initialized Starport.
-Configuration: /Users/<user>/Library/Application Support/starport/config/config.env
-Data: /Users/<user>/Library/Application Support/starport/data
-Gateway API key (shown once): replace-with-generated-gateway-key
-Starport development gateway
-URL: http://127.0.0.1:7827
-Authentication: required
-Console (one-time launch link): http://127.0.0.1:7827/launch?lt=replace-with-ticket
-```
+prints the new gateway API key once, then the banner with the `URL:` line, and
+opens the console in a browser.
+[Run a persistent local gateway](site/start/local-persistent.md#initialize-and-start-the-gateway)
+shows the output and the health checks.
 
 A later run reads the same root and prints only the banner. The key from the
 first run still works. `starport dev` and `starport serve` share one root and
@@ -75,14 +66,15 @@ settings that move storage away from the platform roots. The error names each
 setting and offers `starport serve` or `starport dev --ephemeral`.
 
 Keep the development process open. In a second terminal, set the printed key
-and check the gateway:
+and the printed URL, and check the gateway:
 
 ```bash
 export STARPORT_API_KEY="replace-with-generated-gateway-key"
-curl --fail http://127.0.0.1:7827/health/ready
+export STARPORT_URL="http://127.0.0.1:7827"
+curl --fail "$STARPORT_URL/health/ready"
 curl --fail-with-body \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
-  http://127.0.0.1:7827/api/v1/models
+  "$STARPORT_URL/api/v1/models"
 ```
 
 The model response contains the active Starmap catalog view. It does not prove
@@ -1539,7 +1531,7 @@ Development sessions use the current policy without persistent policy history.
 | `STARPORT_CATALOG_SOURCE_SIGNER_WORKFLOW` | empty | Expected GitHub workflow identity | An empty value selects the publisher preset. |
 | `STARPORT_CATALOG_SOURCE_TOKEN` | empty | GitHub API token | Raises the hourly ceiling from 60 for each egress address to 5,000 for each token. It also reads a private repository. |
 | `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` | `1h` | Nonnegative duration | Each polling hop adds one interval to the freshness age. A push hop adds none. |
-| `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | `prefer_source` | `prefer_source`, `require_source`, `require_authority`, `prefer_local` | `prefer_source` starts on the embedded baseline and adopts the source at the first successful read. `require_source` reads the source once at open and fails startup when that read fails. `require_authority` keeps diagnostics available and requires current authority permission before new inference. `prefer_local` starts from the retained catalog, or from the embedded baseline when no catalog is retained. It does not stop the source worker. With the default `STARPORT_CATALOG_SOURCE_REFRESH_MODE=automatic`, the worker reads the source soon after startup when the retained source layer is missing or old, and otherwise after one poll interval, and applies a newer generation. Set `STARPORT_CATALOG_SOURCE_REFRESH_MODE=manual` to apply a source generation only on an explicit refresh. |
+| `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | `prefer_source` | `prefer_source`, `require_source`, `require_authority`, `prefer_local` | `prefer_source` starts on the embedded baseline and adopts the source at the first successful read. `require_source` fails startup when the instance has no source state: it reads the source once at open, or, when automatic source reads are off, it requires retained source state. A replica that does not hold the refresh lease, and an instance with a generation pin, skip this check. `require_authority` keeps diagnostics available and requires current authority permission before new inference. `prefer_local` starts from the retained catalog, or from the embedded baseline when no catalog is retained. It does not stop the source worker. With the default `STARPORT_CATALOG_SOURCE_REFRESH_MODE=automatic`, the worker reads the source after the startup spread when the retained source layer is missing or old. It then reads at its next scheduled poll, which comes within one poll interval, or when the source reports a change. Set `STARPORT_CATALOG_SOURCE_REFRESH_MODE=manual` to apply a source generation only on an explicit refresh. |
 | `STARPORT_CATALOG_SOURCE_AUTHORITY_ID` | empty | Stable authority identity | Required with `require_authority`; rejected with another startup policy. The source must be `starmap` and acquisition must be disabled. |
 | `STARPORT_CATALOG_SOURCE_POLICY_ID` | empty | Stable policy identity within the authority | Required with `require_authority`; rejected with another startup policy. Both identities must exactly match the configured upstream authority. |
 | `STARPORT_CATALOG_SOURCE_MAX_AGE` | `6h` | Nonnegative duration | The served-catalog age at which this instance counts its catalog as stale. A negative value fails startup. The runtime grades the channel `warn` above this age and `critical` above five thirds of it. The default gives `6h` warn and `10h` critical. |
@@ -1611,7 +1603,7 @@ operator believing a setting still applies.
 
 | Removed name | Replacement | Reason |
 | --- | --- | --- |
-| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_ACQUISITION_ENABLED` | The connected runtime always reads its source at startup. |
+| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_ACQUISITION_ENABLED` | The startup policy and the refresh mode decide the startup read. |
 | `STARPORT_CATALOG_REFRESH_INTERVAL` | `STARPORT_CATALOG_ACQUISITION_INTERVAL` | Provider observation owns its own schedule. |
 | `STARPORT_CATALOG_REMOTE_URL` | `STARPORT_CATALOG_SOURCE_URL` | One source setting replaces the local and remote choice. |
 | `STARPORT_CATALOG_REMOTE_API_KEY` | `STARPORT_CATALOG_SOURCE_API_KEY` | One source setting replaces the local and remote choice. |
@@ -1672,8 +1664,9 @@ curl --fail-with-body \
   http://127.0.0.1:7827/api/v1/admin/catalog/status
 ```
 
-`provenance.effective` names the accepted head this gateway routes on.
-`route_validation.state` reads `none`, `pending`, `accepted`, or `refused`.
+`route_validation.accepted.generation_id` names the accepted head this gateway
+routes on.
+`route_validation.state` reads `unknown`, `pending`, `accepted`, or `rejected`.
 `route_validation.candidate` names the newest candidate, and
 `route_validation.rejected` names the refusal.
 
@@ -1705,10 +1698,13 @@ retained generation. The runtime then serves that generation and refuses each
 catalog change until you replace or clear the pin.
 `STARPORT_CATALOG_SOURCE=embedded` only selects the catalog in the binary as
 the source input. It does not pin a generation, and acquisition keeps its own
-schedule. To roll back to a known generation,
-set `STARPORT_CATALOG_SOURCE=file`. Point `STARPORT_CATALOG_SOURCE_URL` at the
-saved payload, and restart. The accepted head is the restart bootstrap in
-every case, so a gateway that cannot reach its source still routes. To check
+schedule. To roll back to a known retained generation, pin it. To load a
+saved payload instead, set `STARPORT_CATALOG_SOURCE=file`, point
+`STARPORT_CATALOG_SOURCE_URL` at the payload, restart, and start a refresh.
+A restart serves the prior accepted head until a refresh succeeds. After
+either change, check that `route_validation.accepted.generation_id` in the
+status names the expected generation. A gateway that cannot reach its source
+still routes on its accepted head. To check
 the durable accepted generation, run `starport doctor --probe`. It opens the
 configured storage in read-only mode and reads that generation with no source
 request. When Badger needs recovery, or when the platform has no read-only
@@ -1718,58 +1714,16 @@ binary, or in the workspace path when one is set.
 
 ### Baseline promotion
 
-A fleet keeps its retained catalog baseline when you deploy a new binary. To
-make the packaged baseline of the new binary the retained fleet baseline, use
-an explicit promotion. Promotion is fleet-only. It needs Valkey and
-PostgreSQL storage. A local deployment refuses the two commands because it
-serves the baseline of its binary.
-
-The gateway that holds the publication lease executes the promotion. The
-command records a request in shared storage and waits for the outcome. It
-never takes the lease and never opens the state directory of a gateway. It
-starts no gateway and adds no HTTP route. Thus you can run the command on any
-host that has the fleet configuration and the new binary, and the gateways
-continue to run.
-
-Promote in this sequence:
-
-1. Upgrade the gateways to the new binary with a rolling restart. The fleet
-   keeps its retained baseline during the upgrade.
-2. Make sure that a gateway of the new binary holds the publication lease.
-   The leader promotes only the packaged generation of its own binary.
-3. From any host that has the fleet configuration and the new binary, read
-   the baseline status and promote.
-
-Compare the packaged baseline with the retained baseline:
-
-```bash
-STATUS=$(starport catalog baseline-status --json)
-jq '{packaged, retained, head_revision, promotable, refusal}' <<<"$STATUS"
-```
-
-The report names the deployment, the `packaged` and `retained` generation IDs
-and checksums, the `head_revision`, and the `promotable` verdict. When the
-verdict is `false`, `refusal` gives the reason. The command reads shared
-storage without a write and does not take the lease. It replays the fleet
-head in a temporary directory and removes that directory when it stops. Run
-it with the catalog configuration of the fleet. With a different catalog
-configuration, the command cannot replay the fleet head, and it refuses to
-report the retained baseline.
-
-Before the first gateway starts, the fleet has no head. Then the command
-exits with status `0`. The report has only the deployment, a `head_revision`
-of `0`, and a `refusal` that says that the fleet has no head. Start a gateway
-to publish the first fleet head.
-
-Promote the packaged baseline with the `head_revision` from the status:
-
-```bash
-HEAD_REVISION=$(jq -r '.head_revision' <<<"$STATUS")
-starport catalog promote-baseline \
-  --operation-id "promote-2026-10-02" \
-  --expected-revision "$HEAD_REVISION" \
-  --json
-```
+A fleet keeps its retained catalog baseline when you deploy a new binary.
+Promotion makes the packaged baseline of the new binary the retained fleet
+baseline. It needs Valkey and PostgreSQL storage. Follow
+[Promote the fleet baseline](site/operate-starport/catalog-updates.md#promote-the-fleet-baseline)
+for the procedure. Promote only when `baseline-status` reports
+`"promotable": true`. Before the first gateway starts, the fleet has no head.
+Then `baseline-status` exits with status `0` and reports `"promotable": false`,
+`"head_revision": 0`, empty `packaged` and `retained` values, and a `refusal`
+that says that the fleet has no head. The text below gives the reference
+details of `promote-baseline`.
 
 The operation ID is your stable name for the promotion. It has 1 to 128
 letters, digits, `.`, `_`, `:`, or `-`. The ID binds the deployment, the
@@ -1909,31 +1863,10 @@ Starport refuses activation when a canonical alias conflicts with an exact provi
 
 ### Freshness alert rules
 
-The server evaluates freshness and serves the verdict. An alert reads that
-verdict. It does not compute an age from a timestamp, because the server owns
-the grade. The closed grade set is `current`, `warn`, `critical`, and
-`unknown`. Freshness measures the propagated channel time through every hop,
-and local acquisition never resets it.
-
-| Alert | Condition | Severity | Meaning |
-| --- | --- | --- | --- |
-| Catalog stale | `freshness.catalog` is `warn` for 30 minutes | warning | The source is late or a hop is slow. |
-| Catalog critical | `freshness.catalog` is `critical` | page | The served facts are old enough to misprice a request. |
-| Channel stale | `freshness.channel` is `warn` or worse for 30 minutes | warning | The upstream publication chain is late. |
-| Source check stale | `freshness.source_check` is `critical` | warning | This instance did not reach its source. |
-| Fallback active | `runtime.fallback` is true 15 minutes after startup | warning | The gateway serves the embedded baseline. |
-| Candidate refused | `route_validation.state` is `refused` | warning | A candidate failed Starport route validation. |
-| Freshness unknown | `freshness.catalog` is `unknown` for 30 minutes | warning | The runtime reported no grade. |
-
-Poll `GET /api/v1/admin/catalog/status` with an admin gateway key and read
-`freshness.catalog`, `freshness.channel`, `freshness.source_check`,
-`runtime.fallback`, and `route_validation.state`. The gateway serves no
-catalog metric on the Prometheus scrape, so a JSON probe owns these rules.
-
-Pair each rule with the operator action. A `critical` grade with
-`runtime.fallback` false means the accepted head still routes and the source
-is late. A `critical` grade with `runtime.fallback` true means the gateway
-serves the embedded baseline, and the deployment needs its source back.
+The server grades freshness, and an alert reads that grade. Freshness measures
+the propagated channel time through every hop, and local acquisition never
+resets it. [Freshness alerts](site/operate-starport/catalog-updates.md#freshness-alerts)
+gives the alert rules and the action for each one.
 
 ## Storage Modes
 
