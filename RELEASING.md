@@ -70,20 +70,23 @@ the build. The gate accepts only a tag in the form `vMAJOR.MINOR.PATCH` or
 `vMAJOR.MINOR.PATCH-rc.N`. The tag must point at the current head of
 `origin/main`, and the checkout must be clean.
 
-Before you tag, update your local `main` to the head of `origin/main`. Choose
-a version that has no tag yet. Then create and push the tag:
+Choose a version that has no tag yet. Fetch `origin`, then tag the head of
+`origin/main` and push the tag:
 
 ```bash
 git fetch origin
-git switch main
-git merge --ff-only origin/main
 VERSION=vX.Y.Z
-git tag "$VERSION"
+git tag "$VERSION" origin/main
 git push origin "$VERSION"
 ```
 
 Replace `vX.Y.Z` with the new version. To see the existing tags, run
 `git tag --list 'v*'`.
+
+The `Site` deploy after a release reads the release name from the version tag
+at the released commit. If that commit has more than one version tag, the
+deploy fails. Then start the `Site` workflow by hand with the new tag (see
+[Publish a release](#publish-a-release)).
 
 ### Recover a failed release
 
@@ -94,13 +97,17 @@ does not rebuild the release. Use it only when all these conditions are true:
   `Assemble, Verify, and Publish` job failed after it pushed the container
   image. Only then does the `release-dist` artifact contain a container
   digest. A run that failed earlier, for example in the `Release Gate` job,
-  leaves no usable artifact. Then fix the cause and cut a new version.
+  leaves no usable artifact. Then fix the cause and cut a new version. If
+  `main` did not move, the new tag is a second version tag on the same
+  commit, and you must start the site deploy by hand.
 - The artifact is less than seven days old. The workflow keeps it for seven
   days only.
 - The artifact contains `metadata.json` with the tag, version, and commit of
   the release, and `container-digest.txt` with the container image digest.
-- The tag still points at the head of `origin/main`, and GitHub has exactly
-  one release for the tag.
+- The tag still points at the head of `origin/main`, and the failed run was
+  built from that same commit.
+- GitHub has exactly one release for the tag. That release is a draft that is
+  not immutable, or a published release that is immutable.
 
 Start the workflow by hand with two required inputs: `tag`, the existing
 release tag, and `source_run_id`, the ID of the failed `Release` run:

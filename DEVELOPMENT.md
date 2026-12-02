@@ -139,6 +139,7 @@ The large packages run in shards of four. The shard set depends on the CI run:
 Production storage settings and test assertions remain the same on every platform.
 
 Each shard discovers runnable tests, examples, and fuzz seed owners with Go's race build.
+The exception is the Windows ARM64 recovery shard, which runs without `-race`.
 A stable name hash assigns each owner to one shard.
 New owners enter the next run automatically. Subtests and fuzz seeds stay with their owner.
 
