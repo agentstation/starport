@@ -208,7 +208,7 @@ After the decision, the job has the status `failed`, and `reconciliation_status`
 | `correction_reporting_pending` | Starport applied a correction. It has not finished the usage record. |
 | `provider_evidence_review_required` | A late provider answer does not agree with the decision. Read the job and make a correction. |
 
-A correction is possible for 90 days after the decision. After that, the `GET` response has `"correction_unavailable_reason": "correction_horizon_expired"`.
+A correction is possible for 90 days. For a job with a budget reservation, the 90 days start when the original charge settles. For other jobs, they start at the decision. After that, the `GET` response has `"correction_unavailable_reason": "correction_horizon_expired"`.
 
 ### Record a no-charge decision
 
