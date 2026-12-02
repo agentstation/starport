@@ -40,7 +40,13 @@ Starport keeps catalog generations in Valkey for the fleet. Collection never rem
 | Reader claims | 256 |
 | Encoded retained and staged bytes | 2 GiB |
 
-At a limit, the store refuses another upload. Collection runs each hour on its own, and Starport has no command that starts it. To make space, release protected generations. Then wait for the next collection, and try again. No catalog chunk expires by time. Maintenance does not run on inference requests.
+At a limit, the store refuses another upload. Collection runs each hour on its own, and Starport has no command that starts it. No catalog chunk expires by time. Maintenance does not run on inference requests.
+
+To make space, release protected generations. Then wait for the next collection, and try again:
+
+- **Reader claims:** A replica with `STARPORT_CATALOG_GENERATION_PIN` holds a reader claim on the pinned generation. To release the claim, clear the pin or change it, and restart each replica with a graceful shutdown. Refer to [The generation pin](catalog-updates.md#the-generation-pin). The replica releases its claim when it stops. No claim expires. A replica that stops without a graceful shutdown keeps its claim, and Starport has no command that removes it.
+- **Accepted history:** Accepted history keeps the 32 most recent accepted generations. When the fleet accepts a new generation, the oldest generation leaves the history.
+- **Publications:** The current publication and the accepted publication stay protected. The gateway that runs the collection also protects its active generation and its embedded generation.
 
 ## Initialize a fresh fleet
 
@@ -122,12 +128,10 @@ Starport writes rate-limit counters to Valkey. After a Valkey restart or a promo
 **Steps:**
 
 1. Fence every writer externally: each gateway, each background worker, each source acquisition process, each database writer, and the old Valkey primary. `starport backup close` does not stop a process.
-2. Close the approval with `starport backup close`, and capture the live deployment with `starport backup create`. Refer to [Back up and restore](../storage/backup-and-restore.md).
-3. Write the history package of the capture with `starport backup write-history`. Supply the identity of the current Valkey process with `--valkey-incarnation`.
-4. Set `STARPORT_CATALOG_STATE_DIR` to a new empty directory. Adoption refuses the earlier directory.
-5. Write the adoption request file, and run `starport backup adopt prepare`, then `starport backup adopt activate`, then `starport backup adopt inspect`. The full request file is in [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place).
-6. Start a fresh gateway with the same configuration and the new state directory.
-7. Remove the external fences only after the checks in **Verification** pass.
+2. Set `STARPORT_CATALOG_STATE_DIR` to a new empty directory. Adoption refuses the earlier directory.
+3. Do steps 2 through 9 of [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place). These steps close the approval, capture the live deployment, record the identity of the current Valkey process, write the history package, and prepare, activate, and inspect the adoption.
+4. Start a fresh gateway with the same configuration and the new state directory.
+5. Remove the external fences only after the checks in **Verification** pass.
 
 **Expected result:** The fresh gateway opens the adopted stores and serves requests again.
 
