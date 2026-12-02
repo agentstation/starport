@@ -416,7 +416,7 @@ Console (one-time launch link): http://127.0.0.1:7827/launch?lt=replace-with-tic
     id: 'enterprise',
     eyebrow: 'Enterprise',
     claim: 'Enterprise controls live in the gateway.',
-    body: 'An enterprise adds shared provider inference credentials, BYOK policy, budgets, rate limits, encrypted credential storage, and secret references. Run `starport config show` to see the local values without secrets. Run `starport config validate` to check the local input that `starport serve` loads. Under shared management, run `starport config effective` to see the catalog settings that the deployment uses.',
+    body: 'An enterprise adds shared provider inference credentials, BYOK policy, budgets, rate limits, encrypted credential storage, and secret references. Run `starport config show` to see the local values without secrets, and `starport config validate` to check the input that `starport serve` loads. Under shared management, `starport config effective` shows the catalog settings that the deployment uses.',
     chips: ['BYOK policy', 'Budgets and rate limits', 'Secret references'],
     visuals: [
       {
