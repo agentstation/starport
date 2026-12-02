@@ -161,10 +161,10 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
             }
             return inputRef.current;
           }}
-          className="fixed top-4 left-1/2 z-50 w-[calc(100%-1rem)] max-w-screen-sm -translate-x-1/2 overflow-hidden rounded-xl border bg-fd-popover text-fd-popover-foreground shadow-2xl focus-visible:outline-none data-open:animate-fd-dialog-in data-closed:animate-fd-dialog-out motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none md:top-[calc(50%-250px)]"
+          className="fixed top-4 left-1/2 z-50 flex max-h-[calc(100%-2rem)] w-[calc(100%-1rem)] max-w-screen-sm -translate-x-1/2 flex-col overflow-hidden rounded-xl border bg-fd-popover text-fd-popover-foreground shadow-2xl focus-visible:outline-none data-open:animate-fd-dialog-in data-closed:animate-fd-dialog-out motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none md:top-[max(1rem,calc(50%-250px))] md:max-h-[calc(100%-max(1rem,calc(50%-250px))-1rem)]"
         >
           <Dialog.Title className="sr-only">Search</Dialog.Title>
-          <div className="flex flex-row items-center gap-2 p-3">
+          <div className="flex shrink-0 flex-row items-center gap-2 p-3">
             <SearchIcon
               className={`size-5 shrink-0 text-fd-muted-foreground ${loading ? 'animate-pulse duration-400 motion-reduce:animate-none' : ''}`}
             />
@@ -198,7 +198,7 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
             {status}
           </div>
           {failed ? (
-            <p className="border-t py-12 text-center text-sm text-fd-muted-foreground">Search is not available. Try again.</p>
+            <p className="shrink-0 border-t py-12 text-center text-sm text-fd-muted-foreground">Search is not available. Try again.</p>
           ) : null}
           {items ? (
             <div
@@ -206,7 +206,7 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
               role="listbox"
               aria-label="Results"
               aria-busy={loading}
-              className="flex max-h-[460px] w-full flex-col overflow-y-auto border-t p-1"
+              className="flex max-h-[460px] min-h-0 w-full flex-col overflow-y-auto border-t p-1"
             >
               {items.length === 0 ? (
                 <p role="presentation" className="py-12 text-center text-sm text-fd-muted-foreground">
