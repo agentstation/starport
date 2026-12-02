@@ -173,17 +173,16 @@ Do these steps after the parity checks pass.
 
 This section is the upgrade procedure for a shared deployment. Complete it before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release does not read or copy unprefixed records.
 
-**A shared deployment of v1.3.0 or later.** It uses the namespace of this release. Upgrade every replica together:
+**A shared deployment of v1.3.0 or later.** Upgrade every replica together:
 
 1. Stop every replica.
-2. Install this release on every replica.
-3. Start one replica. At startup, it applies the new relational schema migrations. Check `/health/ready`.
-4. Start the other replicas, and check `/health/ready` on each.
+2. Copy each store with its own tools: a dump of the SQL database, a Valkey snapshot, and a copy of the file bytes. The backup commands of this release refuse the schema of an earlier release.
+3. Install this release on every replica.
+4. Start one replica. At startup, it applies the new relational schema migrations. Check `/health/ready`.
+5. Start the other replicas, and check `/health/ready` on each.
 
-Do not run replicas of two releases in one fleet. A replica of an older release writes audit records without a chain position, and the audit chain then shows a break. After the migrations, an older release refuses to start, because startup rejects an unknown migration history.
+Do not run replicas of two releases in one fleet. A replica of an older release writes audit records without a chain position, and the audit chain then shows a break. After the migrations, an older release refuses to start, because startup rejects an unknown migration history. To roll back, restore the copies, and run the earlier release. After the upgrade, use [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment).
 
-To keep a backup before the upgrade, follow [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment). The backup closes recovery approval, so a shared gateway then refuses to start. After the upgrade, open the deployment with [Adopt a populated deployment in place](backup-and-restore.md#adopt-a-populated-deployment-in-place).
-
-**A shared deployment of v1.2.1 or earlier.** This release does not support a direct upgrade. The backup commands need the current relational schema, and the PostgreSQL schema of v1.2.1 does not have the recovery approval table. Starport has no supported command that prepares that schema for a capture. Do not start a gateway of this release on these stores.
+**A shared deployment of v1.2.1 or earlier.** This release does not support a direct upgrade. The PostgreSQL schema of v1.2.1 does not have the recovery approval table, and no supported command prepares that schema for a capture. Do not start a gateway of this release on these stores.
 
 Instead, keep the deployment on its release. To move to this release, initialize a new deployment on new, empty stores with [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). Then create the gateway API keys, accounts, provider credentials, and other records again in the new deployment.
