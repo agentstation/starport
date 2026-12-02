@@ -19,9 +19,8 @@ Two health routes answer without a credential. They need no gateway API key and 
 The readiness check reads only process memory. It does not send a request to storage or to a provider. A ready gateway does not prove that a caller key, an account permission, or a budget is valid.
 
 ```bash
-export STARPORT_URL="<gateway-url>"
-curl -sS -i "$STARPORT_URL/health/live"
-curl -sS -i "$STARPORT_URL/health/ready"
+curl -sS -i "<gateway-url>/health/live"
+curl -sS -i "<gateway-url>/health/ready"
 ```
 
 ## CLI inspection commands
@@ -89,7 +88,7 @@ The gateway serves these pages at `<gateway-url>/docs/`. The pages need no sessi
 
 ## Coordinated recovery
 
-To restore a deployment or to adopt a populated deployment, use the coordinated recovery procedure in [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set). That procedure keeps every writer fenced until activation and gateway readiness succeed.
+To restore a deployment or to adopt a populated deployment, use the coordinated recovery procedure in [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set). That procedure keeps every writer fenced until activation and gateway readiness succeed. The full activation and retry rules are in [Coordinated deployment recovery](../../RECOVERY.md#activation-and-exact-retries) in the source repository.
 
 ## Recover a gateway
 
@@ -120,7 +119,7 @@ The live route and the ready route both return `200`. The console opens from the
 ### Verification
 
 ```bash
-curl -sS "$STARPORT_URL/health/ready"
+curl -sS "<gateway-url>/health/ready"
 ```
 
 ```json
