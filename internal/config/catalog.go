@@ -45,9 +45,6 @@ const (
 // DefaultCatalogSourceRepository is the signed publication repository.
 const DefaultCatalogSourceRepository = "agentstation/starmap"
 
-// DefaultCatalogSourceChannel is the publication channel of the repository.
-const DefaultCatalogSourceChannel = "catalog/v1"
-
 // catalogStateSubdirectory is where a Starport process keeps its catalog state
 // under the user state root.
 const catalogStateSubdirectory = "starport/catalog"

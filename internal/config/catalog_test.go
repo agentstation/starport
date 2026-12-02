@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentstation/starmap/pkg/catalogs/artifact"
 )
 
 // TestRemovedCatalogVariableFailsStartup proves that every removed catalog
@@ -157,7 +159,7 @@ func TestCatalogConfigRefusesUnusableSettings(t *testing.T) {
 		return CatalogConfig{
 			Source:              CatalogSourcePublic,
 			SourceRepository:    DefaultCatalogSourceRepository,
-			SourceChannel:       DefaultCatalogSourceChannel,
+			SourceChannel:       artifact.PublicationChannelName,
 			SourcePollInterval:  time.Hour,
 			SourceStartupPolicy: CatalogStartupPreferSource,
 			SourceMaxAge:        6 * time.Hour,
