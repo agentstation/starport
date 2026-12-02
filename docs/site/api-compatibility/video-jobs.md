@@ -1,0 +1,229 @@
+---
+title: Video jobs
+area: api-compatibility
+order: 9
+summary: Submit a video generation job, poll it, download the stored video, and reconcile a job whose provider answer is unknown.
+---
+
+A video takes longer to make than one request can wait. Starport accepts the request at once, gives a job ID, and runs the job in the background. The caller polls the job and then downloads the video from Starport. Both families serve video jobs.
+
+## Turn on video jobs
+
+Video jobs need the job store. If the gateway has no job store, each video route returns `503` with `Video jobs are not configured`. The key needs the `videos:write` scope for each video route, including list and content.
+
+Select a model whose offering has the `videos-generations` operation in `GET /api/v1/models`:
+
+```bash
+curl --fail-with-body \
+  -H "Authorization: Bearer $STARPORT_API_KEY" \
+  "$STARPORT_URL/api/v1/models" \
+  | jq -r '.data[] | select(any(.offerings[]?.operations[]?; . == "videos-generations")) | .id'
+```
+
+An account can have no more than 8 open jobs by default. The `outstanding_jobs` limit of the account or of the gateway API key changes this number, and the smaller limit applies. Open video jobs and open [batches](batches.md) share the limit. The spend budget is checked when you submit a job.
+
+## Video routes
+
+| OpenAI family | OpenRouter family | Effect |
+| --- | --- | --- |
+| `POST /v1/videos` | `POST /api/v1/videos` | Submit a job. |
+| `GET /v1/videos` | `GET /api/v1/videos` | List the jobs of the account, no more than 100. |
+| `GET /v1/videos/{video_id}` | `GET /api/v1/videos/{video_id}` | Read a job. While the job can change, the read asks the provider. Refer to [Polling](#polling). |
+| `GET /v1/videos/{video_id}/content` | `GET /api/v1/videos/{video_id}/content` | Download the stored video. |
+| `POST /v1/videos/{video_id}/cancel` | `POST /api/v1/videos/{video_id}/cancel` | Stop a job that has not ended. |
+| `POST /v1/videos/{video_id}/reconcile` | `POST /api/v1/videos/{video_id}/reconcile` | Ask the provider one more time after automatic polling stops. |
+
+The submit body has `model` and `prompt` (required), and `negative_prompt`, `size`, `seconds`, and `seed` (optional). The `seconds` value is a string, for example `"8"`. The `seed` value is a whole number. Starport refuses a field that is not in this list.
+
+## The job object
+
+```json
+{
+  "id": "job-<id>",
+  "object": "video",
+  "model": "<provider>/<video-model>",
+  "status": "completed",
+  "created_at": 1764547200,
+  "completed_at": 1764547290,
+  "expires_at": 1764633690,
+  "asset_status": "stored"
+}
+```
+
+The OpenRouter family has no `object` field and adds `provider`. The OpenAI list is `{"object":"list","data":[...]}`. The OpenRouter list is `{"data":[...]}`.
+
+| OpenAI `status` | OpenRouter `status` | Meaning |
+| --- | --- | --- |
+| `queued` | `pending` | The job waits for the provider. |
+| `in_progress` | `in_progress` | The provider makes the video. |
+| `completed` | `completed` | The video is ready. |
+| `failed` | `failed` | The job stopped with an error. `error.message` tells why. |
+| `cancelled` | `cancelled` | A caller cancelled the job. |
+
+A job object can also have these fields:
+
+| Field | Value |
+| --- | --- |
+| `asset_status` | For example `stored` when Starport has the video, or `pending` while it gets the video. |
+| `expires_at` | The time when Starport deletes the stored video. It is there only while the video is stored. |
+| `polling_status` | `paused` when automatic polling stopped. Refer to [Polling](#polling). |
+| `submission_status` | `unconfirmed` when Starport does not know if the provider accepted the job. |
+| `reconciliation_status` | The state of an administrator reconciliation. Refer to [Reconcile an unconfirmed job](#reconcile-an-unconfirmed-job). |
+
+## Polling
+
+Starport asks the provider about a job only when a caller reads it. Each `GET /{video_id}` of a job that has not ended sends one status request to the provider. A `GET` of a job that has ended does not call the provider. `GET /videos` reads only the stored jobs and does not call a provider. Wait some seconds between two reads.
+
+One hour after `created_at`, a `GET` stops asking the provider. A job that has not ended then shows `"polling_status": "paused"`. Send `POST /{video_id}/reconcile` to ask the provider one more time. This call waits no more than 30 seconds.
+
+When Starport does not know if the provider accepted the job, the call returns `503` with a `Location` header that names the job, and the message `Provider acceptance is unconfirmed for job <id>. Check this job before submitting again.` Do not submit again. A second submit can make a second video and a second charge. Read the job at the `Location` path later. If the job shows `"reconciliation_status": "evidence_required"`, an administrator must close it. Refer to [Reconcile an unconfirmed job](#reconcile-an-unconfirmed-job).
+
+## Download the video
+
+`GET /{video_id}/content` returns the video bytes from Starport with the content type of the provider. Starport does not redirect to the provider. Starport keeps a finished video for `STARPORT_JOBS_ASSET_RETENTION` (24 hours by default). After this time, the route returns `410` with `The content for video <id> expired`.
+
+### Make a video
+
+**Audience:** a developer who adds video generation to a client.
+
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `videos:write` scope. Find a model ID with the `videos-generations` operation.
+
+**Steps:**
+
+1. Submit the job. Keep the job ID:
+
+   ```bash
+   VIDEO_ID=$(curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"model":"<provider>/<video-model>","prompt":"A paper boat on a calm lake","seconds":"4"}' \
+     "$STARPORT_URL/v1/videos" | jq -r '.id')
+   echo "$VIDEO_ID"
+   ```
+
+2. Read the job until the status is `completed`, `failed`, or `cancelled`. Wait some seconds between two reads:
+
+   ```bash
+   curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     "$STARPORT_URL/v1/videos/$VIDEO_ID" | jq '{status, asset_status, polling_status, error}'
+   ```
+
+3. Download the video:
+
+   ```bash
+   curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     --output video.mp4 \
+     "$STARPORT_URL/v1/videos/$VIDEO_ID/content"
+   ```
+
+**Expected result:** Step 1 shows an ID that starts with `job-`. Step 2 shows `"status": "completed"` and `"asset_status": "stored"`. Step 3 writes the video to `video.mp4`. These results are derived from the code.
+
+**If it fails:**
+
+- `404` with `No such video job` means that the ID is unknown or belongs to another account.
+- `404` with `No stored content for video` means that the job has no stored video. Read the job first.
+- `409` from `cancel` means that the job ended, or that the model cannot stop a job.
+- `410` with `expired` means that the retention time of the video ended.
+- `429` with `outstanding job limit exceeded` means that the account has too many open jobs and batches. Wait for one to end.
+- `503` with `Provider acceptance is unconfirmed` means that Starport does not know if the job started. Read the job at the `Location` path. Do not submit again.
+- A job with `"polling_status": "paused"` needs `POST /v1/videos/{video_id}/reconcile`.
+
+**Related settings:**
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `STARPORT_JOBS_MAX_WORKERS` | `2` | The video submissions that one gateway process runs at the same time. |
+| `STARPORT_JOBS_EXECUTION_TIMEOUT` | `10m` | The longest time for a model that returns the video in one response, including the download. |
+| `STARPORT_JOBS_ASSET_RETENTION` | `24h` | How long Starport keeps a finished video. |
+| `STARPORT_JOBS_MAX_ASSET_BYTES` | `268435456` (256 MiB) | The largest video that Starport stores. |
+| `STARPORT_JOBS_ASSET_DOWNLOAD_ORIGINS` | None | The exact origins from which Starport can download a provider video. |
+| `STARPORT_JOBS_SWEEP_INTERVAL` | `1h` | How often Starport removes expired videos. |
+
+## Reconcile an unconfirmed job
+
+Some models return the video in the response to the submit call. If Starport loses that response, it does not know if the provider made the video and charged for it. The job then shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"`. The budget reservation of the job stays open, and the job counts toward the `outstanding_jobs` limit.
+
+An administrator closes the job. The administrator gets the facts from the provider, for example from its billing records, and records a decision in Starport. These routes are under `/api/v1/admin/accounts/{account_id}/videos/{video_id}` and need the `admin` scope:
+
+| Route | Effect |
+| --- | --- |
+| `GET .../reconciliation` | Read the job, its `binding`, its `valuation`, its `status`, and the decision. |
+| `POST .../reconciliation` | Record the first decision. |
+| `POST .../reconciliation/corrections` | Record a new decision that replaces the last one. Send the `correction_binding` of the `GET` response as `binding`. |
+| `GET .../reconciliation/corrections/{decision_id}` | Read one correction and its result. |
+
+The decision body has these fields. Starport refuses another field, and a body larger than 16 KiB.
+
+| Field | Value |
+| --- | --- |
+| `decision_id` | Required. Your ID for the decision, no more than 128 characters. |
+| `binding` | Required. The `binding` value of the `GET` response. It makes sure that the job did not change after you read it. |
+| `evidence_reference` | Required. Where the provider evidence is, for example a billing record ID. |
+| `reason` | Required. Why you made this decision. |
+| `disposition` | Required. `no_charge` when the provider did not charge, or `usage` when it did. |
+| `quantities` | With `usage` only. The billed quantities, with the names of the `valuation` of the `GET` response. |
+| `tokens` | With `usage` only. The billed tokens. Must be `0` with `no_charge`. |
+
+After the decision, the job has the status `failed`, and `reconciliation_status` moves to one of these values:
+
+| `reconciliation_status` | Meaning |
+| --- | --- |
+| `evidence_required` | No decision yet. |
+| `administrator_recorded` | Starport has the decision. It has not finished the usage record. |
+| `administrator_resolved` | Starport has the decision and the usage record. |
+| `correction_pending` | Starport applies a correction. |
+| `correction_review_required` | The evidence changed after the correction was made. Read the job and make a new correction. |
+| `correction_reporting_pending` | Starport applied a correction. It has not finished the usage record. |
+| `provider_evidence_review_required` | A late provider answer does not agree with the decision. Read the job and make a correction. |
+
+A correction is possible for 90 days after the decision. After that, the `GET` response has `"correction_unavailable_reason": "correction_horizon_expired"`.
+
+### Record a no-charge decision
+
+**Audience:** an administrator who closes a video job that shows `"submission_status": "unconfirmed"`.
+
+**Before you start:** Set `STARPORT_URL` and `STARPORT_ADMIN_KEY`. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key). Get the account ID and the job ID. Get evidence from the provider that it did not charge for the job.
+
+**Steps:**
+
+1. Read the job and keep its binding:
+
+   ```bash
+   BINDING=$(curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/accounts/<account-id>/videos/<job-id>/reconciliation" \
+     | jq -r '.binding')
+   ```
+
+2. Record the decision:
+
+   ```bash
+   jq -n --arg binding "$BINDING" '{
+     decision_id: "<decision-id>",
+     binding: $binding,
+     evidence_reference: "<provider-billing-record>",
+     reason: "The provider billing record shows no charge for this job.",
+     disposition: "no_charge",
+     tokens: 0
+   }' | curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     -H "Content-Type: application/json" \
+     -d @- \
+     "$STARPORT_URL/api/v1/admin/accounts/<account-id>/videos/<job-id>/reconciliation" \
+     | jq '{status, accounted, decision: .decision.disposition}'
+   ```
+
+**Expected result:** Step 2 shows `"status": "administrator_recorded"` or `"administrator_resolved"`, and `"decision": "no_charge"`. The job shows `"status": "failed"` and no longer counts toward the `outstanding_jobs` limit. These results are derived from the code.
+
+**If it fails:** Each error has the `{"error":{"message":"...","type":"..."}}` shape.
+
+- `400` with `Provide the current binding and complete usage or no-charge evidence` means that the binding is old, a field is missing, or `quantities` do not match the `valuation`. Read the job again.
+- `401` with `Authenticate an administrator before accessing video reconciliation` means that the request has no gateway API key.
+- `404` with `Video job not found` means that the account ID or the job ID is incorrect.
+- `409` with `Retained evidence requires administrator review` means that the job has another decision or a provider answer. Read the job again.
+- `409` with `The 90-day correction deadline passed` means that a correction is no longer possible.
+- `503` with `Reconciliation is pending` means that Starport did not finish the decision. Read the job before you send it again.
+
+**Related settings:** None. The `outstanding_jobs` limit is an account or key limit.
