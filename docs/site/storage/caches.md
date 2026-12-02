@@ -67,34 +67,43 @@ STARPORT_SEMANTIC_CACHE_MAX_ENTRIES=128
 
 Each request must also opt in with the `X-Semantic-Cache: true` header. Only a request that the exact cache can keep is eligible. Each lookup sends an embedding request through the routing of the account, and that request has its own usage record. An embedding or index failure does not stop the request. The gateway then sends the request to the provider.
 
-**Check a paraphrase match.** Set `STARPORT_URL`, `STARPORT_API_KEY` (a gateway API key with the `chat:write` scope), and `MODEL` (a chat model). The questions contain a new tag, so an earlier run cannot answer them. Send a question. Then send it again until the exact cache answers, so you know that the cache kept it. Then send a paraphrase:
+**Check a paraphrase match.** Set `STARPORT_URL`, `STARPORT_API_KEY` (a gateway API key with the `chat:write` scope), and `MODEL` (a chat model). The check uses a new value in the `user` field. The `user` field is part of the scope, so the check uses a clean scope, and no vector from an earlier run can match. The check has three parts:
+
+1. Send a question with the semantic opt-in. Starport stores its vector.
+2. Send the same question again without the opt-in, until the exact cache answers. Without the opt-in, only the exact cache can answer, so a hit proves that the exact cache kept the response.
+3. Send a paraphrase with the opt-in.
 
 ```bash
 ask() {
   curl -sS -o /dev/null -D headers.txt \
     -H "Authorization: Bearer $STARPORT_API_KEY" \
     -H "Content-Type: application/json" \
-    -H "X-Semantic-Cache: true" \
-    -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}]}" \
+    -H "X-Semantic-Cache: $2" \
+    -d "{\"model\":\"$MODEL\",\"user\":\"$SCOPE\",\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}]}" \
     "$STARPORT_URL/v1/chat/completions" &&
     grep -iE '^HTTP|^x-cache' headers.txt
 }
-TAG="check-$(date +%s)-$RANDOM"
-ask "What is the capital city of France? Tag $TAG."
+SCOPE="check-$(date +%s)-$RANDOM"
+ask "What is the capital city of France?" true
+CACHED=no
 for attempt in 1 2 3 4 5; do
   sleep 1
-  ask "What is the capital city of France? Tag $TAG." > /dev/null
-  grep -qi '^x-cache: hit' headers.txt && echo "Cached after $attempt tries" && break
+  ask "What is the capital city of France?" false > /dev/null
+  if grep -qi '^x-cache: hit' headers.txt; then CACHED=yes; echo "Cached after $attempt tries"; break; fi
 done
-ask "What is the capital of France? Tag $TAG."
+if [ "$CACHED" = yes ]; then
+  ask "What is the capital of France?" true
+else
+  echo "The exact cache did not keep the response. Stop."
+fi
 ```
 
-**Expected result:** The first request prints `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more.
+**Expected result:** The first request prints `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more. An exact hit has no `X-Cache-Similarity`, so this header proves the semantic match.
 
 **If it fails:**
 
-- The loop prints nothing: the cache did not keep the response. The cache can delay or drop a write. Look in the gateway log for `failed to cache response`, and check the cache service.
-- The paraphrase prints `X-Cache: MISS`: the score of the pair is below the threshold, or the embedding request failed. Read the usage record of the embedding request.
+- The script prints `The exact cache did not keep the response. Stop.`: the cache can delay or drop a write. Look in the gateway log for `failed to cache response`, and check the cache service. Run the check again with a new scope.
+- The paraphrase prints `X-Cache: MISS`: the score of the pair is below the threshold, or Starport stored no vector for the first request. Starport stores no vector when the embedding request fails or when the cache refuses the first write. Read the usage records of the embedding requests. Their request IDs end in `-semantic-cache`.
 
 ## Response headers
 
