@@ -19,7 +19,10 @@ By default, the gateway listens with plain HTTP and sends no cross-origin header
 - Use absolute paths, or set `STARPORT_RELATIVE_PATH_BASE=config`. Refer to [Configuration sources and precedence](precedence.md#relative-paths).
 - Make the key file readable only by the gateway user.
 - The gateway listens on `127.0.0.1` by default, so only the gateway host can connect. For clients on other hosts, set `STARPORT_SERVER_HOST` to `0.0.0.0`, or to the address of the interface that clients use. To check on the gateway host only, use a host name that the certificate names and that resolves to `127.0.0.1` on that host.
-- Before the first start on an address other than loopback, run `starport auth rotate`. A gateway on such an address does not start with the first-boot local admin token. Refer to [Rotate the local admin token](../operate-starport/authentication.md#rotate-the-local-admin-token).
+- Before the first start on an address other than loopback, prepare the data root:
+  1. Initialize the root. A gateway on an address other than loopback does not initialize a clean root, and it stops with `provider credential master key is required`. Start `starport serve` one time on the default loopback host, save the gateway API key that it prints, and stop it. For configured storage, use [Production form of initialization](../start/local-persistent.md#production-form-of-initialization).
+  2. Run `starport auth rotate` as the user that runs the gateway, with the same environment. A gateway on such an address does not start with the first-boot local admin token. Refer to [Rotate the local admin token](../operate-starport/authentication.md#rotate-the-local-admin-token).
+  3. Run `starport auth status --json`. The output must show `"allows_network_bind": true`.
 
 **Steps:**
 
