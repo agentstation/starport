@@ -695,6 +695,20 @@ function mountJourney(handles: JourneyHandles) {
     settleArrival();
   };
 
+  // The skip link lands on the end in one step. A skip is a jump, not a
+  // travel, so the next key the reader presses cannot cancel it half way.
+  // The frame draws before the focus moves, so the afterword is live and
+  // not inert when it takes focus.
+  const skipToEnd = (focus: HTMLElement) => {
+    interrupt();
+    locked = false;
+    setScroll(Math.min(limit(), scrollFor(chapterStop(finalIndex))));
+    progress = target;
+    draw(performance.now());
+    start();
+    focus.focus({ preventScroll: true });
+  };
+
   // The brand leaves the journey for the hero above it, with the same glide,
   // paced by the distance to the top of the page.
   const travelHome = () => {
@@ -832,6 +846,7 @@ function mountJourney(handles: JourneyHandles) {
   start();
   travelRegistry.current = travel;
   homeRegistry.current = travelHome;
+  skipRegistry.current = skipToEnd;
 
   return () => {
     mounted = false;
@@ -869,6 +884,7 @@ function mountJourney(handles: JourneyHandles) {
     page.style.removeProperty('--stage-background');
     travelRegistry.current = travelStatic;
     homeRegistry.current = travelHomeStatic;
+    skipRegistry.current = skipToEndStatic;
   };
 }
 
@@ -951,6 +967,15 @@ function travelHomeStatic() {
 
 const homeRegistry: { current: () => void } = { current: travelHomeStatic };
 
+// The storyboard ends with the afterword below the last card. The skip
+// scrolls it into view and focuses it in one step.
+function skipToEndStatic(focus: HTMLElement) {
+  focus.focus({ preventScroll: true });
+  focus.scrollIntoView({ block: 'end', behavior: 'auto' });
+}
+
+const skipRegistry: { current: (focus: HTMLElement) => void } = { current: skipToEndStatic };
+
 // Chapter travel for the page around the journey: the hero's scroll prompt
 // lands on the first chapter through the same drive the nav uses.
 export function travelTo(index: number) {
@@ -958,17 +983,19 @@ export function travelTo(index: number) {
 }
 
 // The second skip link: the afterword sits on the sticky stage, so an anchor
-// jump would land at the top of the stage. The link travels to the end card
-// instead, and the afterword takes focus when the travel arrives, so the next
-// Tab reaches the footer links and not the top of the page.
+// jump would land at the top of the stage. The link moves to the end card and
+// focuses the afterword in one step, so the next Tab reaches the footer
+// links and not the top of the page.
 export function SkipToEnd() {
   return (
     <a
       className="skip skip-end"
       href="#afterword"
       onClick={(event) => {
+        const afterword = document.getElementById('afterword');
+        if (!afterword) return;
         event.preventDefault();
-        travelRegistry.current(chapters.length - 1, document.getElementById('afterword') ?? undefined);
+        skipRegistry.current(afterword);
       }}
     >
       Skip to the end
