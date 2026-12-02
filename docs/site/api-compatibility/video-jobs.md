@@ -11,7 +11,7 @@ A video takes longer to make than one request can wait. Starport accepts the req
 
 Video jobs need the job store. If the gateway has no job store, each video route returns `503` with `Video jobs are not configured`. The key needs the `videos:write` scope for each video route, including list and content.
 
-Select a model whose offering has the `videos-generations` operation in `GET /api/v1/models`:
+Select a model whose offering has the `videos-generations` operation in `GET /api/v1/models`. This route needs the `models:read` scope:
 
 ```bash
 curl --fail-with-body \
@@ -86,30 +86,42 @@ When Starport does not know if the provider accepted the job, the call returns `
 
 **Audience:** a developer who adds video generation to a client.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `videos:write` scope. Find a model ID with the `videos-generations` operation.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `videos:write` scope, and `models:read` for the model lookup in [Turn on video jobs](#turn-on-video-jobs). Find a model ID with the `videos-generations` operation.
 
 **Steps:**
 
-1. Submit the job. Keep the job ID:
+1. Submit the job one time. Keep the status, the headers, and the body. Get the job ID from the body, or from the `Location` header when the status is `503`:
 
    ```bash
-   VIDEO_ID=$(curl --fail-with-body \
+   STATUS=$(curl -sS -D submit.headers -o submit.json -w '%{http_code}' \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"model":"<provider>/<video-model>","prompt":"A paper boat on a calm lake","seconds":"4"}' \
-     "$STARPORT_URL/v1/videos" | jq -r '.id')
+     "$STARPORT_URL/v1/videos")
+   LOCATION=$(tr -d '\r' < submit.headers | awk 'tolower($1) == "location:" {print $2}')
+   if [ "$STATUS" = "200" ]; then
+     VIDEO_ID=$(jq -r '.id' submit.json)
+   elif [ "$STATUS" = "503" ] && [ -n "$LOCATION" ]; then
+     VIDEO_ID="${LOCATION##*/}"
+     echo "Acceptance is unconfirmed. Do not submit again."
+   else
+     echo "Submit failed with status $STATUS"
+     cat submit.json
+   fi
    echo "$VIDEO_ID"
    ```
 
-2. Read the job until the status is `completed`, `failed`, or `cancelled`. Wait some seconds between two reads:
+2. Read the job until the status is `failed` or `cancelled`, or until the status is `completed` and `asset_status` is `stored`. Wait some seconds between two reads:
 
    ```bash
    curl --fail-with-body \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/videos/$VIDEO_ID" | jq '{status, asset_status, polling_status, error}'
+     "$STARPORT_URL/v1/videos/$VIDEO_ID" | jq '{status, asset_status, polling_status, submission_status, error}'
    ```
 
-3. Download the video:
+   A completed job can show `"asset_status": "pending"` while Starport gets the video from the provider. Read the job again. The next read tries to get the video again.
+
+3. When the job shows `"status": "completed"` and `"asset_status": "stored"`, download the video:
 
    ```bash
    curl --fail-with-body \
@@ -118,16 +130,17 @@ When Starport does not know if the provider accepted the job, the call returns `
      "$STARPORT_URL/v1/videos/$VIDEO_ID/content"
    ```
 
-**Expected result:** Step 1 shows an ID that starts with `job-`. Step 2 shows `"status": "completed"` and `"asset_status": "stored"`. Step 3 writes the video to `video.mp4`. These results are derived from the code.
+**Expected result:** Step 1 shows the status `200` and an ID that starts with `job-`. Step 2 shows `"status": "completed"` and `"asset_status": "stored"`. Step 3 writes the video to `video.mp4`. These results are derived from the code.
 
 **If it fails:**
 
 - `404` with `No such video job` means that the ID is unknown or belongs to another account.
-- `404` with `No stored content for video` means that the job has no stored video. Read the job first.
+- `404` with `No stored content for video` means that the job has no stored video. Read the job until `asset_status` is `stored`.
 - `409` from `cancel` means that the job ended, or that the model cannot stop a job.
 - `410` with `expired` means that the retention time of the video ended.
 - `429` with `outstanding job limit exceeded` means that the account has too many open jobs and batches. Wait for one to end.
-- `503` with `Provider acceptance is unconfirmed` means that Starport does not know if the job started. Read the job at the `Location` path. Do not submit again.
+- `503` with `Provider acceptance is unconfirmed` means that Starport does not know if the job started. Step 1 then takes the job ID from the `Location` header. Read the job at that path. Do not submit again.
+- `503` with no `Location` header, such as `Video jobs are not configured`, means that Starport did not make a job. Correct the cause before you submit again.
 - A job with `"polling_status": "paused"` needs `POST /v1/videos/{video_id}/reconcile`.
 
 **Related settings:**
