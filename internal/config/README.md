@@ -63,8 +63,10 @@ behavior independent of the directory that starts the process.
 
 ## Secure local defaults
 
-The HTTP server listens on `127.0.0.1:7827`. CORS is off until an operator
-enables it. A supplied credential master key must
+By default, the HTTP server listens on `127.0.0.1:7827`. When that port is
+busy, `starport dev` tries other ports, and `starport serve` exits. Refer to
+[Local Development](../../docs/OPERATOR-GUIDE.md#local-development). CORS is
+off until an operator enables it. A supplied credential master key must
 contain at least 32 bytes.
 
 On an empty local root, the first run of `starport dev` or `starport serve`

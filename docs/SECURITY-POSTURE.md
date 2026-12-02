@@ -18,8 +18,8 @@ Starport separates three credential ideas. A gateway API key
 authenticates a caller. A provider credential pays a provider. A local
 admin token admits the operator's own browser. The
 `verify-auth-onboarding.sh` gate holds the separation across 26
-conditions, including AON-V08: no controller derives a credential scope
-from an API key ID.
+conditions. One of them makes sure that no controller derives a credential
+scope from an API key ID.
 
 ### Gateway API keys
 

@@ -3,7 +3,7 @@
 `starport fleet init` creates catalog recovery approval for a fresh Valkey and PostgreSQL deployment.
 It starts no gateway, provider acquisition, or source refresh.
 The command does not migrate existing data or approve a restored backend.
-Complete fleet storage qualification remains part of the production catalog plan.
+[Production status](PRODUCTION-STATUS.md) gives the fleet storage limits that remain.
 
 `starport backup adopt` reopens a closed populated deployment after a Valkey restart or promotion.
 Read [Populated adoption in place](RECOVERY.md#populated-adoption-in-place) before that command.
@@ -119,7 +119,8 @@ These checks run during startup and catalog operations, outside inference reques
 It does not create those services. Prepare a dedicated empty Valkey database,
 an empty PostgreSQL schema, and an object-store bucket first. Use TLS with
 server identity verification for remote services. Use a controlled single-primary
-Valkey service. Redis, MySQL, and Valkey Cluster qualification remain separate.
+Valkey service. Startup refuses MySQL and Valkey cluster mode with shared
+storage. Redis is not yet measured.
 
 The container has a read-only root file system, and `/tmp` uses tmpfs. The only
 writable mount is the node state volume at `/var/lib/starport`. A deployment

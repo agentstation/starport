@@ -4,7 +4,7 @@
 It replays accepted history, prepares the captured catalog, and releases native import guards in order.
 It does not start a gateway or submit provider requests.
 `starport backup adopt` reopens a closed populated deployment in place. See [Populated adoption in place](#populated-adoption-in-place).
-Production qualification remains open. See [production status](PRODUCTION-STATUS.md).
+[Production status](PRODUCTION-STATUS.md) gives the recovery limits that remain.
 
 Keep every writer externally fenced until activation and fresh gateway readiness succeed.
 This includes gateways, background workers, source acquisition, database writers, and the old primary.
