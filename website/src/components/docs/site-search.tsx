@@ -374,8 +374,9 @@ function HashIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-// The search provider for the pages with a search button: the docs and the
-// 404 page. The root layout leaves search off for the splash page.
+// The search provider for every page: the splash page, the docs, and the 404
+// page. The docs and the 404 page show a search button. The splash page has
+// only the hot key, and it loads the index only when the dialog opens.
 export function SiteSearch({ children }: { children: ReactNode }) {
   return <SearchProvider SearchDialog={SiteSearchDialog}>{children}</SearchProvider>;
 }

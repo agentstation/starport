@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { contentRevision, listFiles, repoRoot, siteDir } from '../scripts/release-facts.mjs';
 import { docsUrl } from '../src/lib/docs-routes';
-import { DocsSearch, SEARCH_OPTIONS, type SearchIndex, type SearchPage, type SearchText, searchTextUrl } from '../src/lib/docs-search';
+import { DocsSearch, SEARCH_INDEX_URL, SEARCH_OPTIONS, type SearchIndex, type SearchPage, type SearchText, searchTextUrl } from '../src/lib/docs-search';
 import { SOCIAL_CARD } from '../src/lib/social-card';
 
 const websiteDir = path.join(repoRoot, 'website');
@@ -61,6 +61,25 @@ describe('site build', () => {
       expect(existsSync(path.join(outDir, file)), file).toBe(true);
     }
     expect(readFileSync(path.join(outDir, 'index.html'), 'utf8')).toContain('<html lang="en"');
+  });
+
+  // The splash page has no search button, but the search hot key opens the
+  // docs search there as on the docs pages. The dialog is in the page
+  // scripts, and nothing on the page loads the index before the dialog opens.
+  it('mounts the search dialog on the splash page and leaves the index unloaded', () => {
+    const html = readFileSync(path.join(outDir, 'index.html'), 'utf8');
+    // The page payload names the SiteSearch client component once, and the
+    // splash content is a child of that element. The 404 boundary in the
+    // same payload also uses SiteSearch, so the reference alone proves
+    // nothing.
+    const reference = html.match(/(?:\\n|")([0-9a-f]+):I\[\d+,\[[^\]]*\],\\"SiteSearch\\"\]/);
+    expect(reference, 'SiteSearch client reference').not.toBeNull();
+    expect(html).toContain(`[\\"$\\",\\"$L${reference![1]}\\",null,{\\"children\\":[\\"$\\",\\"div\\",null,{\\"className\\":\\"splash\\"`);
+    const scripts = [...html.matchAll(/<script[^>]+src="\/([^"]+)"/g)].map(([, src]) => src);
+    const code = scripts.map((src) => readFileSync(path.join(outDir, src), 'utf8'));
+    expect(code.some((script) => script.includes('Search the docs'))).toBe(true);
+    expect(html).not.toContain(SEARCH_INDEX_URL);
+    expect(html).not.toMatch(/data-search/);
   });
 
   it('writes one page for each docs/site page', () => {
