@@ -86,11 +86,13 @@ The commands in this README use Bash. For Windows, refer to
 [Run the gateway from Windows PowerShell](docs/site/start/local-persistent.md#run-the-gateway-from-windows-powershell).
 
 The macOS release binary is not yet notarized. After you extract a macOS
-archive, remove the quarantine attribute before the first run. The Homebrew
-cask does this step for you.
+archive, remove the quarantine attribute, if present, before the first run.
+The Homebrew cask does this step for you.
 
 ```bash
-xattr -d com.apple.quarantine ./starport
+if xattr -p com.apple.quarantine ./starport >/dev/null 2>&1; then
+  xattr -d com.apple.quarantine ./starport
+fi
 ```
 
 CI tests each release archive on a native runner for each supported target.
@@ -523,9 +525,10 @@ shows.
 
 `STARPORT_CATALOG_SOURCE_API_KEY` is a catalog-acquisition credential. It never
 pays a provider. Each gateway keeps its last accepted generation for restart
-and recovery. [Deployment topologies](docs/DEPLOYMENT-TOPOLOGIES.md) gives the
-five topologies, their request budgets, and the thresholds that move a fleet to
-a central Starmap server.
+and recovery. [Catalog source topologies](docs/site/architecture/topologies.md)
+selects a topology and gives its settings.
+[Deployment topologies](docs/DEPLOYMENT-TOPOLOGIES.md) gives a summary that
+links to that page.
 
 See the [settings reference](docs/site/generated/settings.md), the
 [example environment file](.env.example), and the

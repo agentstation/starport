@@ -19,10 +19,12 @@ starport --version
 
 To upgrade an installed cask, run `brew update` and then `brew upgrade --cask agentstation/tap/starport`.
 
-Each release of the `agentstation/starport` repository on GitHub has checksummed archives for macOS, Linux, and Windows. The macOS release binary is not notarized. After you extract a macOS archive, remove the quarantine attribute before the first run. The Homebrew cask does this step for you.
+Each release of the `agentstation/starport` repository on GitHub has checksummed archives for macOS, Linux, and Windows. The macOS release binary is not notarized. After you extract a macOS archive, remove the quarantine attribute, if present, before the first run. The Homebrew cask does this step for you.
 
 ```bash
-xattr -d com.apple.quarantine ./starport
+if xattr -p com.apple.quarantine ./starport >/dev/null 2>&1; then
+  xattr -d com.apple.quarantine ./starport
+fi
 ```
 
 To build from source, install Go 1.27.4, Node.js 24, and pnpm 11.22.0. Then run these commands:

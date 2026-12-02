@@ -5,11 +5,11 @@ order: 1
 summary: Search the embedded catalog without a credential, install the agent skill, and separate catalog membership from a callable offering.
 ---
 
-The catalog tells you which models and offerings Starport knows. It does not tell you that a provider will accept your request. This topic answers the first question without a credential or a running gateway. [Check the model list and a callable offering](local-persistent.md#check-the-model-list-and-a-callable-offering) answers the second question after you start a gateway.
+The catalog tells you which models and offerings Starport knows. It does not tell you that a provider will accept your request. This topic finds the routable models of the embedded generation without a credential or a running gateway. [Check the model list and a callable offering](local-persistent.md#check-the-model-list-and-a-callable-offering) answers the second question after you start a gateway.
 
 ## Two questions about a model
 
-**Catalog membership:** Is the model in the active catalog generation, with an offering that Starport can route? The catalog commands and the model lists of a gateway answer this question.
+**Catalog membership:** Is the model in the accepted catalog generation? On a running gateway, the [discovery route](../catalog-lifecycle/discovery.md#the-discovery-route) answers this question for the models that your gateway API key can see. The `starport models` commands and the model lists of a gateway show only the models that have a route. Refer to [Membership and routability](../catalog-lifecycle/routability.md).
 
 **Callable offering:** Will a provider accept a request for this model with the credential that Starport resolves? Only a provider request answers this question.
 
