@@ -83,7 +83,7 @@ The chat response does not show the parser result. The activity record of the re
 
 **Steps:**
 
-1. Set the inputs. Define a function that sends one question with its own request ID, and then reads the activity record of that request ID:
+1. Set the inputs. Define a function that sends one question with its own request ID, and then reads the activity record of that request ID. The question holds the request ID, so the response cache does not answer it. The extraction cache key does not include the question:
 
    ```bash
    MODEL="<provider>/<model>"
@@ -92,7 +92,7 @@ The chat response does not show the parser result. The activity record of the re
    ask_pdf() {
      REQUEST_ID="pdf-$(date +%s)-$RANDOM"
      base64 < "$PDF" | tr -d '\n' > document.b64
-     jq -n --rawfile data document.b64 --arg model "$MODEL" --arg engine "$ENGINE" --arg question "$1" '{
+     jq -n --rawfile data document.b64 --arg model "$MODEL" --arg engine "$ENGINE" --arg question "$1 Check $REQUEST_ID." '{
        model: $model,
        messages: [{role: "user", content: [
          {type: "text", text: $question},
@@ -126,7 +126,7 @@ The chat response does not show the parser result. The activity record of the re
    ask_pdf "Give the title of this document."
    ```
 
-3. Ask a different question about the same PDF. A different question makes sure that the response cache does not answer the request:
+3. Ask a different question about the same PDF:
 
    ```bash
    ask_pdf "How many pages does this document have?"
@@ -158,7 +158,6 @@ The chat response does not show the parser result. The activity record of the re
 - `402` with `would pass this account's spend budget` means that the spend budget cannot pay for recognition.
 - `503` with `The recognition engine did not read` means that no recognition model read the full document.
 - The activity read shows no record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
-- `cache_status` is `HIT`: the response cache answered, and the parser did not run. Ask a question that you did not send before.
 - The repeat shows no `"extraction_cached": true`: the extraction cache is off, the request went to another gateway process, the gateway restarted, the catalog generation changed, or the cache did not keep the reading. A repeat with the `recognition` engine then pays for recognition again. An operator can read `extraction_cache.dropped_fills` and `extraction_cache.failed_fills` in `GET /api/v1/admin/info`. A value that increases shows that the cache dropped or failed a write.
 - Step 4 shows `"parser_engine": "recognition"` but `native_pages` in place of `recognized_pages`: each page of the PDF has a text layer. Use a scanned PDF.
 
