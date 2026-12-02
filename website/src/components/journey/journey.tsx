@@ -684,10 +684,29 @@ function mountJourney(handles: JourneyHandles) {
     restTimer = window.setTimeout(carry, REST_DEBOUNCE);
   };
 
+  // A jump lands on a scroll position in one step. A jump is not a travel,
+  // so the next key the reader presses cannot cancel it half way. The frame
+  // draws before the focus moves, so the chapter is live and not inert when
+  // its element takes focus.
+  const jump = (to: number, focus?: HTMLElement) => {
+    interrupt();
+    locked = false;
+    setScroll(Math.min(limit(), to));
+    progress = target;
+    draw(performance.now());
+    start();
+    focus?.focus({ preventScroll: true });
+  };
+
   // Chapter travel from the nav: it lands on the chapter's own stop, and takes
-  // longer the further it goes.
-  const travel = (index: number, focus?: HTMLElement) => {
+  // longer the further it goes. A keyboard activation jumps: a travel would
+  // end at the reader's next key, before it arrives.
+  const travel = (index: number, focus?: HTMLElement, keyboard = false) => {
     const to = scrollFor(chapterStop(index));
+    if (keyboard) {
+      jump(to, focus);
+      return;
+    }
     const duration = clamp(480 + (Math.abs(to - window.scrollY) / distance) * 1500, 520, 1400);
     locked = false;
     drive(to, duration);
@@ -695,18 +714,9 @@ function mountJourney(handles: JourneyHandles) {
     settleArrival();
   };
 
-  // The skip link lands on the end in one step. A skip is a jump, not a
-  // travel, so the next key the reader presses cannot cancel it half way.
-  // The frame draws before the focus moves, so the afterword is live and
-  // not inert when it takes focus.
+  // The skip link lands on the end, and its afterword, in one jump.
   const skipToEnd = (focus: HTMLElement) => {
-    interrupt();
-    locked = false;
-    setScroll(Math.min(limit(), scrollFor(chapterStop(finalIndex))));
-    progress = target;
-    draw(performance.now());
-    start();
-    focus.focus({ preventScroll: true });
+    jump(scrollFor(chapterStop(finalIndex)), focus);
   };
 
   // The brand leaves the journey for the hero above it, with the same glide,
@@ -791,9 +801,10 @@ function mountJourney(handles: JourneyHandles) {
     else if (stepBy !== undefined) index = clamp(chapter + stepBy, 0, last);
     else return;
     event.preventDefault();
-    // The window's keydown ends a travel; this one starts it.
+    // The window's keydown ends a travel; this one jumps, so a held or a
+    // repeated key steps from chapter to chapter.
     event.stopPropagation();
-    travel(index);
+    travel(index, undefined, true);
   };
 
   const stopTravel = () => {
@@ -955,8 +966,9 @@ function travelStatic(index: number, focus?: HTMLElement) {
 }
 
 // Chapter travel takes an optional element to focus on arrival, so a
-// keyboard reader continues from where the travel ends.
-type Travel = (index: number, focus?: HTMLElement) => void;
+// keyboard reader continues from where the travel ends, and a keyboard flag
+// that makes the travel a jump.
+type Travel = (index: number, focus?: HTMLElement, keyboard?: boolean) => void;
 
 const travelRegistry: { current: Travel } = { current: travelStatic };
 
@@ -984,7 +996,7 @@ const TOUR_CHAPTER = 'console';
 function travelFrom(event: ReactMouseEvent, index: number) {
   const keyboard = event.detail === 0;
   const heading = keyboard && chapters[index].id === TOUR_CHAPTER ? document.getElementById(`chapter-${TOUR_CHAPTER}-title`) : null;
-  travelRegistry.current(index, heading ?? undefined);
+  travelRegistry.current(index, heading ?? undefined, keyboard);
 }
 
 // Chapter travel for the page around the journey: the hero's scroll prompt
