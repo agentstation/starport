@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { Journey } from '../src/components/journey/journey';
-import { CONSOLE_TRANSCRIPT_URL, ConsoleDemo } from '../src/components/journey/console-demo';
+import { CONSOLE_POSTER_URL, CONSOLE_TRANSCRIPT_URL, ConsoleDemo } from '../src/components/journey/console-demo';
 import { Mascot, type MascotProps, type MascotState } from '../src/components/mascot';
 import {
   ACT_GROUNDS,
@@ -497,7 +497,13 @@ describe('Console recording', () => {
     expect(markup).toContain('controls=""');
     expect(markup).toContain('playsInline=""');
     expect(markup).toContain('preload="none"');
-    expect(markup).toContain('poster="/demo/console/poster.png"');
+    // The tour sits below the fold, so the page HTML names no poster: the
+    // component sets it when the tour nears the viewport. The fixed frame
+    // size keeps the box stable until then.
+    expect(markup).not.toContain('poster=');
+    expect(CONSOLE_POSTER_URL).toBe('/demo/console/poster.png');
+    expect(markup).toContain('width="1280"');
+    expect(markup).toContain('height="800"');
     expect(markup).toContain('type="video/mp4"');
     expect(markup).toContain('type="video/webm"');
     expect(markup).toContain(`href="${CONSOLE_TRANSCRIPT_URL}"`);
