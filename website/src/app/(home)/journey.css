@@ -1384,6 +1384,12 @@
     border-bottom-color: var(--accent-ink);
   }
 
+  /* The page ring is the gold on night, and the band is gold, so a ring
+     on the band takes the band's ink. */
+  .splash .afterword :focus-visible {
+    outline-color: var(--accent-ink);
+  }
+
   .splash .still {
     display: block;
     grid-column: 2;
