@@ -1,12 +1,12 @@
-import { SearchProvider } from 'fumadocs-ui/contexts/search';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 
-import { SEARCH_OPTIONS, baseOptions } from '@/lib/layout.shared';
+import { SiteSearch } from '@/components/docs/site-search';
+import { baseOptions } from '@/lib/layout.shared';
 import { source } from '@/lib/source';
 
 export default function Layout({ children }: LayoutProps<'/docs'>) {
   return (
-    <SearchProvider options={SEARCH_OPTIONS}>
+    <SiteSearch>
       {/* The first stop in the tab order jumps past the navigation to the
           page article (#nd-page), which is the main landmark (WCAG 2.4.1). */}
       <a
@@ -21,6 +21,6 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
       <DocsLayout tree={source.getPageTree()} {...baseOptions()} sidebar={{ prefetch: false }}>
         {children}
       </DocsLayout>
-    </SearchProvider>
+    </SiteSearch>
   );
 }

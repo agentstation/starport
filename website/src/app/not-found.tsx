@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { SearchProvider } from 'fumadocs-ui/contexts/search';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 
-import { SEARCH_OPTIONS, baseOptions } from '@/lib/layout.shared';
+import { SiteSearch } from '@/components/docs/site-search';
+import { baseOptions } from '@/lib/layout.shared';
 
 // The 404 page names itself, and search engines leave it out of the index.
 // The host serves it at any missing path, so it has no URL of its own and
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 // block inside it.
 export default function NotFound() {
   return (
-    <SearchProvider options={SEARCH_OPTIONS}>
+    <SiteSearch>
       <HomeLayout {...baseOptions()}>
         <div className="mx-auto w-full max-w-4xl px-4 py-16">
           <h1 className="text-3xl font-semibold">Page not found</h1>
@@ -34,6 +34,6 @@ export default function NotFound() {
           </p>
         </div>
       </HomeLayout>
-    </SearchProvider>
+    </SiteSearch>
   );
 }

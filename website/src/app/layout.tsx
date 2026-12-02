@@ -27,7 +27,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
       <body className="flex min-h-screen flex-col">
         <RootProvider
           // The splash page has no search button, so the root leaves search
-          // off. The docs layout and the 404 page turn it on (SEARCH_OPTIONS).
+          // off. The docs layout and the 404 page turn it on (SiteSearch).
           search={{ enabled: false }}
         >
           {children}
