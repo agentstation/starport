@@ -56,11 +56,10 @@ export async function generateMetadata(props: PageProps<'/docs/[[...slug]]'>): P
   const page = source.getPage(params.slug);
   if (!page) notFound();
 
-  const title = page.data.title;
   return {
-    // The docs home title already names the site, so it skips the
-    // "· Starport" suffix of the root title template.
-    title: params.slug?.length || !title ? title : { absolute: title },
+    // Every docs page, the docs home too, takes the "· Starport" suffix of
+    // the root title template, so a tab or a shared card names the site.
+    title: page.data.title,
     description: page.data.description,
     alternates: { canonical: page.url },
   };

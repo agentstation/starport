@@ -119,15 +119,17 @@ describe('site build', () => {
     expect(readFileSync(path.join(outDir, 'robots.txt'), 'utf8')).toContain(`Sitemap: ${siteUrl}/sitemap.xml`);
   });
 
-  it('gives each page a social card with its own title and URL', () => {
+  it('gives each page a title and a social card with its own title and URL', () => {
     const png = readFileSync(path.join(outDir, SOCIAL_CARD.url.slice(1)));
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([SOCIAL_CARD.width, SOCIAL_CARD.height]);
     const image = `${siteUrl}${SOCIAL_CARD.url}`;
     for (const [url, title, ogUrl] of [
       ['/', 'Starport', siteUrl],
+      ['/docs', 'Documentation · Starport', `${siteUrl}/docs`],
       ['/docs/start', 'Start · Starport', `${siteUrl}/docs/start`],
     ]) {
       const html = readFileSync(outputFile(url), 'utf8');
+      expect(html, url).toContain(`<title>${title}</title>`);
       expect(html, url).toContain(`<meta property="og:title" content="${title}"/>`);
       expect(html, url).toContain(`<meta property="og:url" content="${ogUrl}"/>`);
       expect(html, url).toContain(`<meta property="og:image" content="${image}"/>`);
