@@ -27,7 +27,7 @@ import {
   smoothstep,
   visibilityWindow,
 } from './timeline';
-import { type FrameOptions, type Palette, type Rgb, Scene, drawBackdrop, mixRgb, night, paletteFor, rgba } from './scene';
+import { type FrameOptions, type Palette, type Rgb, Scene, drawBackdrop, measureChip, measureText, mixRgb, night, paletteFor, rgba } from './scene';
 
 export { type FrameOptions, type Palette, type Rgb, paletteFor, resolveFonts, rgb, setFonts } from './scene';
 
@@ -266,6 +266,36 @@ function chipColumn(scene: Scene, labels: string[], x: number, startY: number, a
 // The parts
 // ---------------------------------------------------------------------------
 
+// The host's chips in rows beside its title, under the frame. The chips keep
+// their screen size, so at a phone's zoom the row is wider than the host
+// frame and the still. On a phone, a chip that would cross the frame's right
+// edge starts a new row under the first chip. A wider still keeps one row.
+// The drawing and the hero camera share this layout, each with its measure.
+function hostRows(titleWidth: number, chipWidth: (label: string) => number, zoom: number, wrap: boolean) {
+  const rowX = HOST.x0 + titleWidth + 16 / zoom;
+  const rows: string[][] = [[]];
+  let x = rowX;
+  for (const detail of fact('host').details) {
+    const width = chipWidth(detail);
+    if (wrap && x > rowX && x + width > HOST.x1) {
+      rows.push([]);
+      x = rowX;
+    }
+    rows[rows.length - 1]?.push(detail);
+    x += width + 10 / zoom;
+  }
+  return { rowX, rows };
+}
+
+// The lower edge, in world units, of the host's last chip row as a frame at
+// this zoom draws it. A chip is 22 px tall.
+export function hostChipsBottom(zoom: number, viewport: Viewport) {
+  const titleWidth = measureText(fact('host').title, false, 13, 600, zoom, viewport);
+  const { rows } = hostRows(titleWidth, (label) => measureChip(label, zoom, viewport), zoom, viewport === 'compact');
+  const first = rows.length > 1 ? HOST_ROW.first : HOST_ROW.single;
+  return HOST.y1 + (first + (rows.length - 1) * HOST_ROW.step + 11) / zoom;
+}
+
 // The host and the binary are frames, drawn first so every card sits on
 // them. The host names the targets under its floor; the binary names itself
 // in its top-right corner, clear of the console and catalog lanes.
@@ -282,24 +312,8 @@ function drawFrames(world: World) {
     ctx.stroke();
     ctx.setLineDash([]);
     const part = fact('host');
-    // The chips keep their screen size, so at a phone's zoom the row is
-    // wider than the host frame and the still. On a phone, a chip that would
-    // cross the frame's right edge starts a new row under the first chip.
-    // A wider still keeps one row.
-    const wrap = scene.viewport === 'compact';
     scene.sans(13, 600);
-    const rowX = HOST.x0 + scene.measure(part.title) + scene.px(16);
-    const rows: string[][] = [[]];
-    let x = rowX;
-    for (const detail of part.details) {
-      const width = scene.chipWidth(detail);
-      if (wrap && x > rowX && x + width > HOST.x1) {
-        rows.push([]);
-        x = rowX;
-      }
-      rows[rows.length - 1]?.push(detail);
-      x += width + scene.px(10);
-    }
+    const { rowX, rows } = hostRows(scene.measure(part.title), (detail) => scene.chipWidth(detail), scene.zoom, scene.viewport === 'compact');
     const firstY = HOST.y1 + scene.px(rows.length > 1 ? HOST_ROW.first : HOST_ROW.single);
     scene.sans(13, 600);
     scene.text(part.title, HOST.x0, firstY, palette.ink, host * scene.far);
@@ -1186,7 +1200,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, options: FrameOptions) 
   drawSource(world);
   drawConsole(world);
   drawState(world);
-  drawServer(world);
+  if (!options.omitMachine) drawServer(world);
   drawStream(world);
   drawListener(world);
   drawApp(world);
@@ -1198,7 +1212,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, options: FrameOptions) 
   drawCredentialTags(world);
   drawFleet(world);
   drawLaptop(world);
-  drawRequest(world, time, ambient);
+  // At the server stop the request rests on the machine, so a frame without
+  // the machine leaves the request out too.
+  if (!options.omitMachine) drawRequest(world, time, ambient);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // On a phone, the laptop chapter's install tabs, actions, and afterword
@@ -1240,12 +1256,12 @@ export function drawFrame(ctx: CanvasRenderingContext2D, options: FrameOptions) 
 // zoom, since they keep their screen size.
 export type Part = { id: WorldPartId; x0: number; y0: number; x1: number; y1: number };
 
-export function parts(zoom: number): Part[] {
+export function parts(zoom: number, viewport: Viewport): Part[] {
   const px = (value: number) => value / zoom;
   const box = (id: WorldPartId, b: Box): Part => ({ id, x0: left(b), y0: top(b), x1: right(b), y1: bottom(b) });
   const list: Part[] = [];
-  // The host's chip row can wrap once under the frame (drawFrames).
-  list.push({ id: 'host', x0: HOST.x0, y0: HOST.y0, x1: HOST.x1, y1: HOST.y1 + px(HOST_ROW.first + HOST_ROW.step + 18) });
+  // The host's chip rows under the frame belong to the host (drawFrames).
+  list.push({ id: 'host', x0: HOST.x0, y0: HOST.y0, x1: HOST.x1, y1: hostChipsBottom(zoom, viewport) + px(7) });
   list.push({ id: 'stream', x0: APP.x - px(13), y0: STREAM_Y - px(13), x1: PROVIDER.x + px(13), y1: STREAM_Y + px(13) });
   list.push(box('state', STATE));
   list.push(box('app', APP));
