@@ -185,6 +185,17 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
               spellCheck={false}
               className="w-0 flex-1 bg-transparent text-lg placeholder:text-fd-muted-foreground focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
+            {loading ? (
+              // The status line is for screen readers. This label shows the
+              // same state on screen, in both motion settings, when a search
+              // takes longer than 300 ms, so a fast search does not flash it.
+              <span
+                aria-hidden="true"
+                className="shrink-0 text-sm text-fd-muted-foreground transition-[visibility] delay-300 duration-0 starting:invisible"
+              >
+                Searching…
+              </span>
+            ) : null}
             <button
               type="button"
               aria-label="Close Search"
