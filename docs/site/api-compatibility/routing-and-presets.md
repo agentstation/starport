@@ -30,7 +30,17 @@ A `sort` value that is not in the list gets `400` with `provider.sort "<value>" 
 
 **Audience:** a developer who limits the price of each request.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `chat:write` and `models:read` scopes. Find the prices of each offering in the `offerings[].pricing` field of `GET /api/v1/models/<model>`. The catalog gives the price of one token. Multiply it by 1,000,000 to compare it with a cap.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `chat:write` and `models:read` scopes. Find the prices of each offering in the `offerings[].pricing` field of `GET /api/v1/models/{model}`. The route takes the model ID as one path segment, so encode the slash in the ID as `%2F`:
+
+```bash
+MODEL="<provider>/<model>"
+curl --fail-with-body \
+  -H "Authorization: Bearer $STARPORT_API_KEY" \
+  "$STARPORT_URL/api/v1/models/$(jq -rn --arg m "$MODEL" '$m | @uri')" \
+  | jq '.offerings[] | {provider, pricing}'
+```
+
+The catalog gives the price of one token. Multiply it by 1,000,000 to compare it with a cap.
 
 **Steps:**
 

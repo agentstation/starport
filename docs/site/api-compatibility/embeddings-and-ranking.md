@@ -9,7 +9,7 @@ These routes send text to a model and return numbers, not a chat reply. Each rou
 
 ## Find a model for an operation
 
-`GET /api/v1/models` lists the operations of each offering in `offerings[].operations`. Use the operation of the route:
+`GET /api/v1/models` lists the operations of each offering in `offerings[].operations`. This route needs a gateway API key with the `models:read` scope. Use the operation of the route:
 
 | Route | Operation |
 | --- | --- |
@@ -44,7 +44,7 @@ The embeddings cache is on by default. A repeated request can come from the cach
 
 **Audience:** a developer who adds embeddings to a client.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). Find a model ID with the `embeddings` operation.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `embeddings:write` or `chat:write` scope, and `models:read` for the model lookup. Find a model ID with the `embeddings` operation.
 
 **Steps:**
 
@@ -93,7 +93,7 @@ An offering can have a `max_documents` value in `GET /api/v1/models`. If the lis
 
 **Audience:** a developer who ranks search results.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `rerank:write` scope. Find a model ID with the `rerank` operation.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `rerank:write` scope, and `models:read` for the model lookup. Find a model ID with the `rerank` operation.
 
 **Steps:**
 
@@ -161,7 +161,7 @@ The category names and scores come from the provider. This shape is derived from
 
 **Audience:** a developer who checks text before it uses the text, or an operator who tests the model of the `moderation` guardrail.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `moderations:write` scope. Find a model ID with the `moderations` operation.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `moderations:write` scope, and `models:read` for the model lookup. Find a model ID with the `moderations` operation.
 
 **Steps:**
 

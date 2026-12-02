@@ -9,7 +9,7 @@ Starport serves media in two ways. The dedicated media routes generate an image 
 
 ## Select a media model
 
-`/v1/models` does not show what a model reads or writes. Use `GET /api/v1/models`:
+`/v1/models` does not show what a model reads or writes. Use `GET /api/v1/models`. This route needs a gateway API key with the `models:read` scope:
 
 - `architecture.input_modalities` lists what a chat model reads, for example `text`, `image`, `audio`, `file`, or `video`.
 - `architecture.output_modalities` lists what a model writes.
@@ -34,7 +34,12 @@ A model without the operation of the route gets `400` with `param` set to `model
 | `POST /v1/audio/transcriptions`, `POST /api/v1/audio/transcriptions` | Multipart form | `audio:write` |
 | `POST /v1/audio/translations` | Multipart form | `audio:write` |
 
-The OpenRouter family has no image edit route and no audio translation route. The request size limit of `STARPORT_SERVER_MAX_REQUEST_SIZE` (32 MiB by default) applies to each media request, including a multipart upload. Refer to [Request limits](errors-and-limits.md#request-limits).
+The OpenRouter family has no image edit route and no audio translation route. Two body limits apply to each media request, including a multipart upload. The smaller limit applies first:
+
+- The request size limit, `STARPORT_SERVER_MAX_REQUEST_SIZE` (32 MiB by default). Refer to [Request limits](errors-and-limits.md#request-limits).
+- The media limit of 64 MiB (67,108,864 bytes). No setting changes it. A larger body gets `413` with `Request body is above the 67108864 byte limit`.
+
+With the default request size limit, a media body can be 32 MiB at most. To accept a larger body, increase `STARPORT_SERVER_MAX_REQUEST_SIZE`. The media limit stays at 64 MiB.
 
 ### Image fields
 
@@ -59,7 +64,7 @@ The transcription form has the `file` and `model` parts (required), and `languag
 
 **Audience:** a developer who adds image or audio features to a client.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `images:write` and `audio:write` scopes. Find a model with the `images-generations` operation and a model with the `audio-transcriptions` operation. Have a short audio file, for example `sample.wav`.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `images:write` and `audio:write` scopes, and `models:read` for the model lookup in [Select a media model](#select-a-media-model). Find a model with the `images-generations` operation and a model with the `audio-transcriptions` operation. Have a short audio file, for example `sample.wav`.
 
 **Steps:**
 
@@ -85,9 +90,9 @@ The transcription form has the `file` and `model` parts (required), and `languag
 
 **Expected result:** Step 1 shows `count` of 1 and a `keys` list with `b64_json` or `url`. Step 2 returns `{"text": "..."}` with the words of the audio. These results are derived from the code.
 
-**If it fails:** `400` with `param` set to `model` means that the model has no operation for the route. `413` means that the body is larger than the request size limit.
+**If it fails:** `400` with `param` set to `model` means that the model has no operation for the route. `413` means that the body is larger than the request size limit or the 64 MiB media limit. The smaller limit applies.
 
-**Related settings:** `STARPORT_SERVER_MAX_REQUEST_SIZE`.
+**Related settings:** `STARPORT_SERVER_MAX_REQUEST_SIZE`. The 64 MiB media limit has no setting.
 
 ## Media in a chat request
 
@@ -111,7 +116,7 @@ In a stream, the same values arrive in `delta.images` and `delta.audio`.
 
 **Audience:** a developer who sends images to a chat model.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `chat:write` scope. Find a chat model whose `architecture.input_modalities` has `image`.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `chat:write` scope, and `models:read` to read `architecture.input_modalities` from `GET /api/v1/models`. Find a chat model whose `architecture.input_modalities` has `image`.
 
 **Steps:**
 
