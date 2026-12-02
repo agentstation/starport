@@ -9,12 +9,12 @@ Starport uses four kinds of secret. Each secret proves a different fact, so each
 
 ## Credential kinds
 
-| Secret | Proves | Owner | Stored as |
-| --- | --- | --- | --- |
-| Gateway API key | The client identity and its scopes | An account | A SHA-256 lookup hash |
-| Local admin token | Presence at the gateway machine | The machine | One file, mode `0600` |
-| Console session | A browser that a grant admitted | The browser | A signed HttpOnly cookie |
-| Provider credential | Payment to a provider | The operator or an account | The environment or encrypted storage |
+| Secret | Proves | Owner |
+| --- | --- | --- |
+| Gateway API key | The client identity and its scopes | An account |
+| Local admin token | Presence at the gateway machine | The machine |
+| Console session | A browser that a grant admitted | The browser |
+| Provider credential | Payment to a provider | The operator or an account |
 
 A gateway API key never pays a provider. A provider credential never authenticates a client to Starport.
 
@@ -22,7 +22,7 @@ A gateway API key never pays a provider. A provider credential never authenticat
 
 ## Gateway API keys
 
-A gateway API key starts with `STARPORT_`. A client, such as an SDK, usually sends it in the `Authorization: Bearer` header. A browser that `starport ui` opened sends a console session instead. Starport keeps only a lookup hash, so it shows a new key one time only.
+A client, such as an SDK, usually sends a gateway API key in the `Authorization: Bearer` header. A browser that `starport ui` opened sends a console session instead. Starport shows a new key one time only.
 
 The first run of `starport dev` or `starport serve` on an empty local root issues a first key with the wildcard scope `*`. Each `starport dev --ephemeral` session issues a new first key.
 
@@ -86,15 +86,7 @@ When an operator turns authentication off, each request runs with the anonymous 
 
 ## The local admin token
 
-The local admin token proves that the caller is on the gateway machine. It belongs to no account. The gateway writes it to `local-admin-token.json` in the data directory on first start. It holds the scope `*`.
-
-```bash
-starport auth status
-starport auth token --copy
-starport auth rotate
-```
-
-`starport auth status` shows the age, the generation, and the exposure of the token. `starport auth rotate` replaces the secret. Rotate the token if you think that another person read it.
+The local admin token proves that the caller is on the gateway machine. It belongs to no account, and it holds the scope `*`. The `starport auth` commands read and copy it. Rotate the token if you think that another person read it. A rotation takes effect only after a gateway restart. Refer to [Rotate the local admin token](../operate-starport/authentication.md#rotate-the-local-admin-token).
 
 ## Console sessions
 
