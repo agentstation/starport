@@ -101,8 +101,6 @@ The journal `.starport-config-operations.json` lets a retry finish an interrupte
 
 Under shared management, the expected revision is the head sequence number. A console save can change only the source API key and the source token. A change to the acquisition policy refuses with `policy_change`. Use `starport config apply` for that change. Refer to [Change shared catalog settings](precedence.md#change-shared-catalog-settings).
 
-## Pin a catalog generation
+## Catalog generation pin
 
-`catalog_generation_pin` is the setting `STARPORT_CATALOG_GENERATION_PIN`. It selects one retained catalog generation and blocks catalog changes. Permission observation continues. An empty value clears the pin. The catalog panel does not set a pin. It points to this setting.
-
-Refer to [Catalog updates](../operate-starport/catalog-updates.md) before you pin a generation.
+The catalog panel does not set a generation pin. It points to the setting `STARPORT_CATALOG_GENERATION_PIN`. [The generation pin](../operate-starport/catalog-updates.md#the-generation-pin) tells what the pin does and how to set it.
