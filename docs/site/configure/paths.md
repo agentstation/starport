@@ -114,12 +114,33 @@ Starport keeps a private copy of the original file in `<data>/.starport-path-upg
 Startup stops if paths conflict or if the previous catalog runtime lacks an ownership record.
 Use `starport config paths --json` to see the selected paths. Before startup, `legacy-default` identifies an earlier path.
 
-If the catalog runtime lacks an ownership record, recover its original scheduler identity before you run the manual runtime migration.
-Some old provider observations lack evidence receipts. Keep a private copy of any such observation before you remove it from the runtime.
-The current catalog can use a new observation after acquisition records its evidence receipt.
-Refer to [Move the catalog runtime directory](../storage/migration.md#move-the-catalog-runtime-directory).
-Refer to [Upgrade and shut down](../operate-starport/upgrades.md).
+If startup stops because the earlier catalog runtime has no ownership record, move the runtime with the `starport migrate runtime` commands. Those commands need the `STARPORT_SCHEDULER_IDENTITY` value that the earlier runtime used. Its status shows that value. Refer to [Move the catalog runtime directory](../storage/migration.md#move-the-catalog-runtime-directory).
+
+An earlier release can keep a provider observation without the record of how acquisition got it. The current catalog does not use such an observation. Keep a private copy of it before you remove it from the runtime. The next acquisition writes an observation that the catalog can use.
+
+Refer to [Upgrade and shut down](../operate-starport/upgrades.md) for the full upgrade procedure.
 
 ## The catalog workspace
 
-`STARPORT_CATALOG_WORKSPACE_PATH` names a directory of catalog files that an operator reviews. It must differ from the catalog state directory. Never share one `STARPORT_CATALOG_STATE_DIR` between two instances. Refer to the [operator guide](../../OPERATOR-GUIDE.md#the-workspace-and-the-state-directory).
+`STARPORT_CATALOG_WORKSPACE_PATH` names a directory of catalog files that an operator writes and reviews. Starmap reads it as a local source. It has this layout:
+
+```text
+<workspace>/
+  providers.yaml
+  providers/<provider-id>/models/<model>.yaml
+  providers/<provider-id>/logo.svg
+  authors/<author>/models/<slug>.yaml
+```
+
+`providers.yaml` names each provider. Each provider model file holds the exact provider model ID. Each author model file holds the canonical model identity. A provider model file links to it with `model: author/slug`.
+
+The catalog state directory, `STARPORT_CATALOG_STATE_DIR`, holds the state of the catalog runtime: the layer store, the seed of the instance identity, and the source discovery record. Obey these rules:
+
+- Use a state directory that is not the workspace.
+- Keep the state directory on a local disk, not on a shared volume.
+- Give each process its own state directory. Two processes that share one seed get the same instance identity, and the runtime lease then cannot keep them apart.
+
+```bash
+export STARPORT_CATALOG_WORKSPACE_PATH="/srv/starport/catalog"
+export STARPORT_CATALOG_STATE_DIR="/var/lib/starport/catalog-state"
+```
