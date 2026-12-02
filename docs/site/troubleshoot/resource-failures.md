@@ -60,7 +60,7 @@ The gateway applies pending SQL schema migrations when it opens the SQL store.
 | --- | --- |
 | `relational schema is behind this binary` | The store lacks a migration of this binary. |
 | `unsupported schema migration "<name>"` | The store has a migration that this binary does not know. A newer binary wrote it. |
-| `503` with the refusal `schema_behind` | A configuration save found a store that is behind this binary. A save never migrates the schema. |
+| `503` with the refusal `schema_behind` | A configuration save through the console or the admin API found a store that is behind this binary. That save does not migrate the schema. |
 
 **Correction.** For a store that is behind, start the gateway with this binary so that it applies the migrations. For an unknown migration, run the binary that wrote the store. Do not edit the `schema_migrations` table.
 
