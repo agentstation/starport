@@ -36,7 +36,7 @@ The topology does not decide when the catalog changes. Select that separately in
 
 ## Single Starport with direct GitHub
 
-One gateway follows the public channel `catalog/v2`. The shipped defaults apply, so this topology needs no catalog setting. The gateway polls the source each hour. One gateway uses about two percent of the unauthenticated GitHub budget.
+One gateway follows the public channel `catalog/v2`. The shipped defaults apply, so this topology needs no catalog setting. The gateway polls the source each hour. An unauthenticated poll counts against the GitHub budget of the egress address.
 
 ## Starport fleet with direct GitHub
 
@@ -44,13 +44,9 @@ Several gateways share one egress address and follow the public channel. In a sh
 
 A shared fleet therefore counts as one poller. Each separate deployment behind the same address counts as one more poller. Every replica still needs a route to GitHub and to the providers, because any replica can take the lease.
 
-Set `STARPORT_CATALOG_SOURCE_TOKEN` to one GitHub token for the fleet. The token raises the hourly limit from 60 requests for each address to 5,000 requests for each token.
+Set `STARPORT_CATALOG_SOURCE_TOKEN` to one GitHub token for the fleet. Without a token, GitHub allows 60 requests each hour for each address. With a token, GitHub allows 5,000 requests each hour for each user. All tokens of that user share the 5,000 requests. GitHub also applies secondary limits for each minute. Refer to [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
 
-Move to a central Starmap server at any of these points:
-
-- More than 60 pollers behind one address without a token.
-- More than about 5,000 pollers that share one token.
-- More than 10,000 pollers.
+Size the fleet from the `x-ratelimit-*` response headers that GitHub returns, not from a fixed number of pollers. A changed channel adds requests, so keep capacity for publication bursts and a reserve. Starmap logs a warning when 80 percent of the limit is used. Move to a central Starmap server before the observed use comes near the limit.
 
 ## Central Starmap server with replica acquisition
 
@@ -61,7 +57,7 @@ STARPORT_CATALOG_SOURCE=starmap
 STARPORT_CATALOG_SOURCE_URL=https://starmap.internal.example/api/v1
 ```
 
-Supply `STARPORT_CATALOG_SOURCE_API_KEY` from a secret source. The URL must use HTTPS unless the server is on a loopback address. Refer to [Run a central Starmap server](../operate-starmap/central-server.md). The source API key is a catalog credential. It never pays a provider. In a shared fleet, the replica that holds the refresh lease observes the providers. A separate deployment observes the providers on its own schedule.
+Supply `STARPORT_CATALOG_SOURCE_API_KEY` from a secret source. The URL must use HTTPS unless the server is on a loopback address. Refer to [Run a central Starmap server](../operate-starmap/central-server.md). The source API key is a catalog credential. It never pays a provider. In a shared fleet, the replica that holds the refresh lease observes the providers. A separate deployment observes the providers on its own schedule. With the `require_authority` startup policy, each replica reads the authority permission from the central server each minute.
 
 ## Restricted replica egress
 
