@@ -9,14 +9,28 @@ Install these tools:
 - The Go version required by `go.mod`.
 - Git.
 - Make.
+- Node.js and the pnpm version that `console/package.json` names in
+  `packageManager` (`pnpm@11.22.0`). `make build` and
+  `make release-snapshot` build the embedded console with pnpm. CI uses
+  Node.js 24.
+- A Starmap source checkout for `make check` (see below).
 - Docker with the Compose plugin for Valkey integration tests.
 - `curl`, `jq`, Node.js, npm, and Python for the SDK smoke suite.
 
 Install GoReleaser and Syft only when you create a local release snapshot.
 
+`make check` runs `make verify`, which starts with
+`scripts/verify-starmap-ownership.sh`. That script reads a Starmap source tree
+and exits with status `2` when the tree has no `pkg/catalogs` directory. By
+default, it reads the sibling checkout `../starmap`. Clone Starmap next to
+Starport, or set `STARMAP_OWNERSHIP_STARMAP_ROOT` to another Starmap tree, for
+example the module directory that `go mod download -json
+github.com/agentstation/starmap` reports.
+
 ## Set up the repository
 
 ```bash
+git clone https://github.com/agentstation/starmap.git
 git clone https://github.com/agentstation/starport.git
 cd starport
 make deps
@@ -29,16 +43,18 @@ make check
 
 ## Run a local gateway
 
-Use an isolated configuration directory during development:
+Use an isolated home directory during development:
 
 ```bash
-export STARPORT_CONFIG_DIR="$PWD/tmp/config"
+export STARPORT_HOME="$PWD/tmp/starport"
 export OPENAI_API_KEY="replace-with-provider-inference-key"
 go run ./cmd/starport serve
 ```
 
-`STARPORT_CONFIG_DIR` must be an absolute path. It changes all managed local
-paths together. On the first run, `serve` initializes these paths and prints
+`STARPORT_HOME` must be an absolute path. It puts the configuration, data,
+state, and cache roots under one directory. `STARPORT_CONFIG_DIR` moves the
+configuration root only. The [path reference](docs/site/configure/paths.md)
+gives each root and its platform default. On the first run, `serve` initializes these paths and prints
 the first gateway API key once. Stop the gateway, then run
 `go run ./cmd/starport doctor --probe` to inspect the stored state.
 
@@ -109,8 +125,17 @@ OpenRouter clients.
 
 ## Native application tests
 
-Windows AMD64 runs the application suite in four concurrent CI jobs.
-Other native platforms keep one complete application run.
+The large packages run in shards of four. The shard set depends on the CI run:
+
+- An ordinary pull request (without the `full-ci` label) splits the
+  application and catalog packages into four race shards each on Ubuntu
+  AMD64. The other native platforms run these packages complete, except that
+  Windows AMD64 runs no application package.
+- Full CI (a push to `main`, or a pull request with the `full-ci` label) runs
+  the application package in four shards on Windows AMD64. It runs the
+  recovery package in four shards on Windows AMD64 and Windows ARM64. The
+  other native platforms keep one complete application run.
+
 Production storage settings and test assertions remain the same on every platform.
 
 Each shard discovers runnable tests, examples, and fuzz seed owners with Go's race build.
@@ -129,7 +154,8 @@ python scripts/app_shards.py run --index 0 --output /tmp/starport-app-shard-0
 ```
 
 The script gives cold race compilation a separate 15-minute budget.
-Each shard has a 12-minute Go test deadline.
+The Go test deadline is 35 minutes for an application or catalog shard and
+30 minutes for a recovery shard.
 The artifact retains the discovery roster, raw Go JSON events, and native toolchain details.
 It does not combine four package completions into one result.
 
