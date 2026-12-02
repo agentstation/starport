@@ -1,33 +1,97 @@
 'use client';
 
 import { Dialog } from '@base-ui/react/dialog';
-import type { DefaultSearchDialogProps } from 'fumadocs-ui/components/dialog/search-default';
+import { buttonVariants } from 'fumadocs-ui/components/ui/button';
 import { type SharedProps, SearchProvider } from 'fumadocs-ui/contexts/search';
-import { type ReactNode, Suspense, lazy, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type SVGProps,
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
-// The build writes the search index as a static file, and the browser
-// searches it. The site has no search server.
-const SEARCH_OPTIONS: Partial<DefaultSearchDialogProps> = { type: 'static', api: '/docs/search.json' };
+import { DocsSearch, SEARCH_INDEX_URL, type SearchIndex, type SearchText, searchTextUrl } from '@/lib/docs-search';
 
-// The dialog and its search engine are most of the docs page script, and a
-// reader who never searches needs neither. Until the first open, a bare
-// dialog root holds the handle that the search buttons open; the first open
-// (a button or the hot key) loads the real dialog. A pointer or focus on a
-// search button starts the load early, so the dialog is often ready when
-// the click lands.
-const loadDialog = () => import('fumadocs-ui/components/dialog/search-default');
-const DefaultSearchDialog = lazy(loadDialog);
+// The search dialog. It is part of the page script, so a click or the hot
+// key shows it and focuses its input at once. The reader can type while the
+// index loads; the dialog searches the text in the input when the index is
+// ready. The index loads on the first open, or earlier when a pointer or the
+// focus reaches a search button. The text of a page loads only when the page
+// is in the results. Fumadocs gives the look: the classes follow its
+// default dialog.
+
+// Fumadocs waits this long after a keystroke before it searches.
+const DELAY_MS = 100;
 const TRIGGERS = '[data-search], [data-search-full]';
 
-function DeferredSearchDialog(props: SharedProps & Partial<DefaultSearchDialogProps>) {
-  const { open, onOpenChange, dialogHandle } = props;
-  const [wanted, setWanted] = useState(open);
-  if (open && !wanted) setWanted(true);
+async function fetchJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return (await response.json()) as T;
+}
 
+// One load for the page session. A failed load is forgotten, so the next
+// search tries again.
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return () => {
+    pending ??= load().catch((error: unknown) => {
+      pending = undefined;
+      throw error;
+    });
+    return pending;
+  };
+}
+
+const loadEngine = once(async () => new DocsSearch(await fetchJson<SearchIndex>(SEARCH_INDEX_URL)));
+const textLoads = new Map<string, () => Promise<SearchText>>();
+function loadText(name: string): Promise<SearchText> {
+  let load = textLoads.get(name);
+  if (!load) textLoads.set(name, (load = once(() => fetchJson<SearchText>(searchTextUrl(name)))));
+  return load();
+}
+
+interface Item {
+  id: string;
+  type: 'page' | 'heading' | 'text';
+  url: string;
+  content: string;
+  breadcrumbs?: string[];
+  table?: boolean;
+}
+
+async function find(query: string): Promise<Item[]> {
+  const engine = await loadEngine();
+  const results = engine.search(query);
+  const names = new Set<string>();
+  for (const result of results) if (result.type === 'text') names.add(engine.index.pages[result.page].text);
+  const texts = new Map(await Promise.all([...names].map(async (name) => [name, await loadText(name)] as const)));
+  return results.map((result): Item => {
+    if (result.type !== 'text') return { ...result, content: result.title };
+    const text = texts.get(engine.index.pages[result.page].text)!;
+    return { id: result.id, type: 'text', url: result.url, content: text[result.paragraph], table: result.table };
+  });
+}
+
+type Outcome = { query: string; items: Item[] } | { query: string; failed: true };
+
+function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const [query, setQuery] = useState('');
+  const [outcome, setOutcome] = useState<Outcome>();
+  const [activeId, setActiveId] = useState<string>();
+
+  // A pointer or the focus on a search button starts the index load.
   useEffect(() => {
-    if (wanted) return;
     const intent = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest(TRIGGERS)) void loadDialog();
+      if (event.target instanceof Element && event.target.closest(TRIGGERS)) void loadEngine().catch(() => {});
     };
     document.addEventListener('pointerover', intent);
     document.addEventListener('focusin', intent);
@@ -35,23 +99,260 @@ function DeferredSearchDialog(props: SharedProps & Partial<DefaultSearchDialogPr
       document.removeEventListener('pointerover', intent);
       document.removeEventListener('focusin', intent);
     };
-  }, [wanted]);
+  }, []);
 
-  const placeholder = <Dialog.Root open={open} onOpenChange={onOpenChange} handle={dialogHandle} />;
-  if (!wanted) return placeholder;
+  useEffect(() => {
+    if (open) void loadEngine().catch(() => {});
+  }, [open]);
+
+  const searching = query.trim() !== '';
+  useEffect(() => {
+    if (!open || !searching) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      find(query).then(
+        (items) => {
+          if (!live) return;
+          setOutcome({ query, items });
+          setActiveId(undefined);
+        },
+        () => live && setOutcome({ query, failed: true }),
+      );
+    }, DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [open, query, searching]);
+
+  // While a search runs, the list keeps the last results.
+  const loading = searching && outcome?.query !== query;
+  const items = searching && outcome && 'items' in outcome ? outcome.items : undefined;
+  const failed = searching && !loading && outcome !== undefined && 'failed' in outcome;
+  const active = items?.find((item) => item.id === activeId) ?? items?.[0];
+  const optionId = (item: Item) => `${listId}-${items!.indexOf(item)}`;
+
+  const select = (item: Item) => {
+    router.push(item.url);
+    onOpenChange(false);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!items || items.length === 0 || event.nativeEvent.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const index = active ? items.indexOf(active) : 0;
+      const next = items.at((index + (event.key === 'ArrowDown' ? 1 : -1)) % items.length)!;
+      setActiveId(next.id);
+      document.getElementById(optionId(next))?.scrollIntoView({ block: 'nearest' });
+      event.preventDefault();
+    } else if (event.key === 'Enter' && active) {
+      select(active);
+      event.preventDefault();
+    }
+  };
+
+  let status = '';
+  if (loading) status = 'Searching';
+  else if (failed) status = 'Search is not available';
+  else if (items) status = items.length === 0 ? 'No results found' : `${items.length} results`;
+
   return (
-    <Suspense fallback={placeholder}>
-      <DefaultSearchDialog {...props} />
-    </Suspense>
+    <Dialog.Root open={open} onOpenChange={onOpenChange} handle={dialogHandle}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-fd-overlay backdrop-blur-xs data-open:animate-fd-fade-in data-closed:animate-fd-fade-out motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none" />
+        <Dialog.Popup
+          initialFocus={(interaction) => {
+            // On touch, the focus moves without a scroll, as in Fumadocs.
+            if (interaction === 'touch') {
+              inputRef.current?.focus({ preventScroll: true });
+              return false;
+            }
+            return inputRef.current;
+          }}
+          className="fixed top-4 left-1/2 z-50 w-[calc(100%-1rem)] max-w-screen-sm -translate-x-1/2 overflow-hidden rounded-xl border bg-fd-popover text-fd-popover-foreground shadow-2xl focus-visible:outline-none data-open:animate-fd-dialog-in data-closed:animate-fd-dialog-out motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none md:top-[calc(50%-250px)]"
+        >
+          <Dialog.Title className="sr-only">Search</Dialog.Title>
+          <div className="flex flex-row items-center gap-2 p-3">
+            <SearchIcon
+              className={`size-5 shrink-0 text-fd-muted-foreground ${loading ? 'animate-pulse duration-400 motion-reduce:animate-none' : ''}`}
+            />
+            <input
+              ref={inputRef}
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Search"
+              aria-label="Search the docs"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={items !== undefined && items.length > 0}
+              aria-controls={listId}
+              aria-activedescendant={active ? optionId(active) : undefined}
+              autoComplete="off"
+              spellCheck={false}
+              className="w-0 flex-1 bg-transparent text-lg placeholder:text-fd-muted-foreground focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+            <button
+              type="button"
+              aria-label="Close Search"
+              onClick={() => onOpenChange(false)}
+              className={buttonVariants({ color: 'outline', size: 'sm', className: 'font-mono text-fd-muted-foreground' })}
+            >
+              ESC
+            </button>
+          </div>
+          <div role="status" className="sr-only">
+            {status}
+          </div>
+          {failed ? (
+            <p className="border-t py-12 text-center text-sm text-fd-muted-foreground">Search is not available. Try again.</p>
+          ) : null}
+          {items ? (
+            <div id={listId} role="listbox" aria-label="Results" className="flex max-h-[460px] w-full flex-col overflow-y-auto border-t p-1">
+              {items.length === 0 ? (
+                <p role="presentation" className="py-12 text-center text-sm text-fd-muted-foreground">
+                  No results found
+                </p>
+              ) : null}
+              {items.map((item, index) => (
+                <div
+                  key={item.id}
+                  id={`${listId}-${index}`}
+                  role="option"
+                  aria-selected={item === active}
+                  onPointerMove={() => setActiveId(item.id)}
+                  onClick={() => select(item)}
+                  className={`relative shrink-0 cursor-pointer overflow-hidden rounded-lg px-2.5 py-2 text-start text-sm select-none ${item === active ? 'bg-fd-accent text-fd-accent-foreground' : ''}`}
+                >
+                  <ItemBody item={item} />
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function ItemBody({ item }: { item: Item }) {
+  return (
+    <>
+      {item.breadcrumbs && item.breadcrumbs.length > 0 ? (
+        <div className="inline-flex items-center text-xs text-fd-muted-foreground">
+          {item.breadcrumbs.map((crumb, i) => (
+            <Fragment key={i}>
+              {i > 0 ? <ChevronIcon className="size-4" /> : null}
+              {crumb}
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+      {item.type !== 'page' ? <div role="none" className="absolute inset-y-0 start-3 w-px bg-fd-border" /> : null}
+      {item.type === 'heading' ? <HashIcon className="absolute start-6 top-2.5 size-4 text-fd-muted-foreground" /> : null}
+      <div
+        className={
+          item.type === 'text' ? 'min-w-0 ps-4 text-fd-popover-foreground/80 [overflow-wrap:anywhere]' : `min-w-0 font-medium ${item.type === 'heading' ? 'ps-8' : ''}`
+        }
+      >
+        {item.type === 'text' ? <Snippet text={item.content} table={item.table} /> : item.content}
+      </div>
+    </>
+  );
+}
+
+// The record text is Markdown. The dialog shows its code spans and strong
+// text, and a table as its body rows, one line each.
+function Snippet({ text, table }: { text: string; table?: boolean }) {
+  if (!table) return <Inline text={text} />;
+  const rows = text
+    .split('\n')
+    .filter((line) => !/^\|?[\s:|-]+\|?$/.test(line))
+    .slice(1)
+    .map((line) =>
+      line
+        .replace(/^\||\|$/g, '')
+        .split('|')
+        .map((cell) => cell.trim())
+        .join(' · '),
+    );
+  return (
+    <>
+      {rows.map((row, i) => (
+        <p key={i}>
+          <Inline text={row} />
+        </p>
+      ))}
+    </>
+  );
+}
+
+function Inline({ text }: { text: string }) {
+  return text.split(/(`[^`]+`)/).map((part, i) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
+      return (
+        <code key={i} className="rounded-md border bg-fd-secondary px-px text-fd-secondary-foreground">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return part.split(/\*\*(.+?)\*\*/).map((piece, j) =>
+      j % 2 === 1 ? (
+        <strong key={`${i}-${j}`} className="font-medium text-fd-accent-foreground">
+          {piece}
+        </strong>
+      ) : (
+        <Fragment key={`${i}-${j}`}>{piece}</Fragment>
+      ),
+    );
+  });
+}
+
+function Icon({ children, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      {children}
+    </svg>
+  );
+}
+
+function SearchIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.3-4.3" />
+    </Icon>
+  );
+}
+
+function ChevronIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="m9 18 6-6-6-6" />
+    </Icon>
+  );
+}
+
+function HashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
+    </Icon>
   );
 }
 
 // The search provider for the pages with a search button: the docs and the
 // 404 page. The root layout leaves search off for the splash page.
 export function SiteSearch({ children }: { children: ReactNode }) {
-  return (
-    <SearchProvider SearchDialog={DeferredSearchDialog} options={SEARCH_OPTIONS}>
-      {children}
-    </SearchProvider>
-  );
+  return <SearchProvider SearchDialog={SiteSearchDialog}>{children}</SearchProvider>;
 }

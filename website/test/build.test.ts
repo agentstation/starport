@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { gzipSync } from 'node:zlib';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { contentRevision, listFiles, repoRoot, siteDir } from '../scripts/release-facts.mjs';
 import { docsUrl } from '../src/lib/docs-routes';
+import { DocsSearch, SEARCH_OPTIONS, type SearchIndex, type SearchPage, type SearchText, searchTextUrl } from '../src/lib/docs-search';
 import { SOCIAL_CARD } from '../src/lib/social-card';
 
 const websiteDir = path.join(repoRoot, 'website');
@@ -69,30 +71,73 @@ describe('site build', () => {
     expect(missing).toEqual([]);
   });
 
-  it('writes the static search index', () => {
-    const index = JSON.parse(readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8'));
-    expect(index).toBeTypeOf('object');
-    expect(JSON.stringify(index)).toContain('/docs/start');
+  it('writes the search index without the page text, and one text file for each page', () => {
+    const index: SearchIndex = JSON.parse(readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8'));
+    expect(index.version).toBe(1);
+    expect(index.pages.map((page) => page.url).sort()).toEqual(pageUrls().sort());
+    const texts = readdirSync(path.join(outDir, 'docs', 'search-text')).sort();
+    expect(texts).toEqual([...new Set(index.pages.map((page) => `${page.text}.json`))].sort());
+    // The first query reads the index alone, so the index stays small: it
+    // holds no paragraph text, only the titles, headings, and term lists.
+    const body = readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8');
+    expect(gzipSync(body).length).toBeLessThan(120_000);
+    for (const page of index.pages) {
+      const text: SearchText = JSON.parse(readFileSync(path.join(outDir, searchTextUrl(page.text).slice(1)), 'utf8'));
+      expect(text.length, page.url).toBe(page.paragraphs.length);
+      const copied = text.filter((paragraph) => paragraph.length > 60 && body.includes(JSON.stringify(paragraph).slice(1, -1)));
+      expect(copied, page.url).toEqual([]);
+    }
   });
 
-  // The index indexes the two fields the dialog searches and groups by, and
-  // the dialog's own client still finds pages and their sections in it, with
-  // the url, type, and page breadcrumbs it reads from the stored documents.
-  it('indexes the content and the page alone, and the dialog search still finds pages and sections', async () => {
-    const body = readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8');
-    expect(JSON.parse(body).index.searchablePropertiesWithTypes).toEqual({ content: 'string', page_id: 'string' });
-    const { staticClient } = await import('fumadocs-core/search/client/orama-static');
-    vi.stubGlobal('fetch', async () => new Response(body));
-    try {
-      const results = await staticClient({ from: '/docs/search.json' }).search('routing');
-      const pages = results.filter((result) => result.type === 'page');
-      const sections = results.filter((result) => result.type !== 'page');
-      expect(pages.length).toBeGreaterThan(0);
-      expect(sections.length).toBeGreaterThan(0);
-      for (const result of results) expect(result.url).toMatch(/^\/docs\//);
-      for (const page of pages) expect(page.breadcrumbs?.length).toBeGreaterThan(0);
-    } finally {
-      vi.unstubAllGlobals();
+  // The dialog ranks as the Fumadocs search ranks. The test makes the
+  // Fumadocs search database from the same records, with the build's
+  // options, and both give the same results in the same order.
+  it('finds the same results in the same order as the Fumadocs search', async () => {
+    const index: SearchIndex = JSON.parse(readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8'));
+    const text = (page: SearchPage): SearchText =>
+      JSON.parse(readFileSync(path.join(outDir, searchTextUrl(page.text).slice(1)), 'utf8'));
+    const engine = new DocsSearch(index);
+    const { initAdvancedSearch } = await import('fumadocs-core/search/server');
+    const database = initAdvancedSearch({
+      ...SEARCH_OPTIONS,
+      indexes: index.pages.map((page) => {
+        const paragraphs = text(page);
+        // A lead paragraph on a page with headings is the description. On a
+        // page without headings, all paragraphs are contents, in order.
+        const lead = page.lead === 1 && page.headings.length > 0 ? 1 : 0;
+        return {
+          id: page.url,
+          url: page.url,
+          title: page.title,
+          breadcrumbs: page.breadcrumbs,
+          description: lead ? paragraphs[0] : undefined,
+          structuredData: {
+            headings: page.headings.map(([id, content]) => ({ id, content })),
+            contents: page.paragraphs.slice(lead).map(([heading], i) => ({
+              heading: heading || undefined,
+              content: paragraphs[lead + i],
+            })),
+          },
+        };
+      }),
+    });
+    const results = (query: string) =>
+      engine.search(query).map((result) => ({
+        id: result.id,
+        type: result.type,
+        url: result.url,
+        content: result.type === 'text' ? text(index.pages[result.page])[result.paragraph] : result.title,
+      }));
+    for (const query of ['routing', 'budget', 'backup', 'SCIM', 'rout', 'b', 'rate limit budget', 'openai-compatible', "it's", 'v1', 'zzzz']) {
+      const expected = (await database.search(query)).map(({ id, type, url, content }) => ({ id, type, url, content }));
+      expect(results(query), query).toEqual(expected);
+    }
+    const pages = (query: string) => engine.search(query).filter((result) => result.type === 'page').slice(0, 3).map((result) => result.url);
+    expect(pages('routing')[0]).toBe('/docs/api-compatibility/routing-and-presets');
+    expect(pages('backup')[0]).toBe('/docs/storage/backup-and-restore');
+    expect(pages('SCIM')[0]).toBe('/docs/operate-starport/identity');
+    for (const page of engine.search('routing').filter((result) => result.type === 'page')) {
+      expect(page.breadcrumbs.length).toBeGreaterThan(0);
     }
   });
 
@@ -108,6 +153,7 @@ describe('site build', () => {
     expect(manifest.content_revision).toBe(contentRevision(listFiles(siteDir)));
     expect(manifest.files['index.html']).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.files['docs/search.json']).toMatch(/^[0-9a-f]{64}$/);
+    expect(Object.keys(manifest.files).filter((file) => file.startsWith('docs/search-text/')).length).toBeGreaterThan(40);
     expect(manifest.files['docs/manifest.json']).toBeUndefined();
   });
 
