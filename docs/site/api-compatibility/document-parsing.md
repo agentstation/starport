@@ -46,7 +46,7 @@ The key needs only the `chat:write` scope. A recognition call uses the provider 
 - The file must be in the request as a `data:` URL or a stored file. Starport does not download a remote URL.
 - The request size limit of the chat request applies to an inline `data:` URL. A stored file does not count toward this limit.
 
-Starport keeps each reading in a gateway memory cache for one hour. The cache key is the account, the bytes, the engine, and the catalog generation. A repeated document does not pay for recognition again. The response has no cache header for the reading. The extraction cache works only when `STARPORT_CACHE_ENABLED` and `STARPORT_CACHE_EXTRACTIONS_ENABLED` are both `true`, which are the defaults. Each gateway process has its own extraction cache. On a fleet, a repeated document that goes to another replica is read again, and recognition is paid again. Refer to [Optional caches](../storage/caches.md).
+Starport can keep each reading in a gateway memory cache for one hour. The cache key is the account, the bytes, the engine, and the catalog generation. The cache writes a reading in the background, and it can delay or drop the write. A repeated document skips the recognition charge only when its activity record shows `"extraction_cached": true`. Otherwise, Starport reads the document again, and recognition can charge again. The response has no cache header for the reading. The extraction cache works only when `STARPORT_CACHE_ENABLED` and `STARPORT_CACHE_EXTRACTIONS_ENABLED` are both `true`, which are the defaults. Each gateway process has its own extraction cache. On a fleet, a repeated document that goes to another replica is read again, and recognition is paid again. Refer to [Optional caches](../storage/caches.md).
 
 ## Reading usage
 
@@ -69,13 +69,13 @@ The chat response does not show the parser result. The activity record of the re
 **Before you start:**
 
 - Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `chat:write`, `activity:read`, and `models:read` scopes.
-- Select a chat model that reads documents:
+- Select a chat model that reads documents. The model must have `pdf` in its input modalities and an offering with the `chat-completions` operation. A recognition model, such as one with only the `documents-recognition` operation, does not answer a chat request:
 
   ```bash
   curl --fail-with-body -sS -o models.json \
     -H "Authorization: Bearer $STARPORT_API_KEY" \
     "$STARPORT_URL/api/v1/models" &&
-    jq -r '.data[] | select(any(.architecture.input_modalities[]?; . == "pdf")) | .id' models.json
+    jq -r '.data[] | select(any(.architecture.input_modalities[]?; . == "pdf")) | select(any(.offerings[]?.operations[]?; . == "chat-completions")) | .id' models.json
   ```
 - For the `native` engine, have a PDF with a text layer, for example `report.pdf`.
 - For the `recognition` engine, have a scanned PDF with no text layer, for example `scan.pdf`. The catalog must have a model with the `documents-recognition` operation, and a provider credential of the account must pay for it. A PDF in which each page has a text layer gets no recognition, also with the `recognition` engine.
@@ -146,7 +146,7 @@ The chat response does not show the parser result. The activity record of the re
 - Step 2: `"parser_engine": "native"`, `document_pages` equal to the page count of the PDF, `native_pages` equal to `document_pages`, and `null` for `recognized_pages` and `extraction_cost`.
 - Step 3: `"extraction_cached": true` and the same `document_pages`. `native_pages` and `recognized_pages` are `null`, because a cached reading adds no read pages.
 - Step 4, first request: `"parser_engine": "recognition"` and `recognized_pages` equal to `document_pages`, because Starport sends the full document to the recognition model. `extraction_cost` shows the recognition cost when the catalog has a price for the recognition offering and the provider reported the billed pages or tokens. Otherwise `extraction_cost` is `null`, and `cost_unavailable_reason` gives the cause.
-- Step 4, second request: `"extraction_cached": true`, and `null` for `recognized_pages` and `extraction_cost`. The second request did not pay for recognition.
+- Step 4, second request: `"extraction_cached": true`, and `null` for `recognized_pages` and `extraction_cost`. Only this value proves that the second request did not pay for recognition.
 
 **If it fails:**
 
@@ -159,7 +159,7 @@ The chat response does not show the parser result. The activity record of the re
 - `503` with `The recognition engine did not read` means that no recognition model read the full document.
 - The activity read shows no record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 - `cache_status` is `HIT`: the response cache answered, and the parser did not run. Ask a question that you did not send before.
-- The repeat shows no `"extraction_cached": true`: the extraction cache is off, the request went to another gateway process, the gateway restarted, or the catalog generation changed between the requests.
+- The repeat shows no `"extraction_cached": true`: the extraction cache is off, the request went to another gateway process, the gateway restarted, the catalog generation changed, or the cache did not keep the reading. A repeat with the `recognition` engine then pays for recognition again. An operator can read `extraction_cache.dropped_fills` and `extraction_cache.failed_fills` in `GET /api/v1/admin/info`. A value that increases shows that the cache dropped or failed a write.
 - Step 4 shows `"parser_engine": "recognition"` but `native_pages` in place of `recognized_pages`: each page of the PDF has a text layer. Use a scanned PDF.
 
 **Related settings:** `STARPORT_CACHE_ENABLED`, `STARPORT_CACHE_EXTRACTIONS_ENABLED`. The recognition models and their prices come from the catalog.
