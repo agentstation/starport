@@ -244,7 +244,8 @@ The validate routes only check that Starport stores a credential. They do not se
 
    ```bash
    check_source "$TEAM_A_KEY" > record.json
-   jq -c --arg want "$EXPECTED_SOURCE" '. + {expected: ($want == .credential_source)}' record.json
+   jq -c --arg want "$EXPECTED_SOURCE" \
+     '. + {expected: (.http_status == "200" and .status_code == 200 and .credential_source == $want)}' record.json
    ```
 
 4. For a shared credential with **Only granted accounts**, also send the request as an account without a grant. Do this step only when the provider has this one shared credential, no environment credential, and no BYOK credential for that account. Otherwise another source can pay. Use a key of that account with the same scopes:
@@ -264,7 +265,8 @@ The validate routes only check that Starport stores a credential. They do not se
 - `401` with `Provider credentials are not configured.` in step 3: no source that the account can use holds a credential. Check the access of the shared credential, the strategy, and the BYOK policy.
 - `401` with `Provider credentials are unavailable.`: the provider refused the environment credential before. Replace it.
 - A provider authentication or permission failure: the provider refused the stored value. Replace the credential.
-- `"expected": false`: another source paid. An earlier source in the order has a credential, or the provider refused your credential with an authentication, billing, or permission failure and Starport tried the next source. Check the `credential_strategy` order and the provider status.
+- `"expected": false` with a status other than `200`: the request failed, and the record does not prove the source. Read the error message.
+- `"expected": false` with the status `200`: another source paid. An earlier source in the order has a credential, or the provider refused your credential with an authentication, billing, or permission failure and Starport tried the next source. Check the `credential_strategy` order and the provider status.
 - No record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 **Related settings:** `credential_strategy`, `byok_policy`.

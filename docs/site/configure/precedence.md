@@ -87,7 +87,9 @@ Refer to [Initialize and run a fleet](../operate-starport/fleet.md) to write the
 
 ## Change shared catalog settings
 
-Under shared management, `starport config apply` writes the local catalog values as the next shared revision. It does not merge them with the current revision. A deployment-scope value that the local configuration does not set goes back to its default. This includes a source API key or source token that a console save wrote. The command then writes a fleet policy that names that revision. A replica that serves another revision cannot take or renew the catalog lease.
+Under shared management, `starport config apply` writes the local catalog values as the next shared revision. It does not merge them with the current revision. A deployment-scope value that the local configuration does not set goes back to its default. This includes a source API key or source token that a console save wrote.
+
+When the runtime storage has a shared catalog lease (Valkey), the command then writes a fleet policy that names that revision. A replica that serves another revision cannot take or renew the catalog lease. Other storage has no fleet policy: each process applies the revision when it restarts.
 
 **Audience:** An operator of a deployment with `STARPORT_CONFIG_MANAGEMENT=shared`.
 
@@ -107,7 +109,7 @@ Under shared management, `starport config apply` writes the local catalog values
 
    The output names the revision, the namespace, the checksum, and the operation ID. Record the operation ID.
 
-2. If the command reports that the revision is committed but the fleet policy is not applied, repeat only the fleet phase. Use the operation ID from the message:
+2. With Valkey storage, the command can report that the revision is committed but the fleet policy is not applied. Then repeat only the fleet phase. Use the operation ID from the message:
 
    ```bash
    export OPERATION_ID="<operation-id-from-the-message>"
