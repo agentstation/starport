@@ -1708,9 +1708,13 @@ the source input. It does not pin a generation, and acquisition keeps its own
 schedule. To roll back to a known generation,
 set `STARPORT_CATALOG_SOURCE=file`. Point `STARPORT_CATALOG_SOURCE_URL` at the
 saved payload, and restart. The accepted head is the restart bootstrap in
-every case, so a gateway that cannot reach its source still routes. Both
-`starport doctor` and `starport doctor --probe` read the durable accepted
-generation with no source request.
+every case, so a gateway that cannot reach its source still routes. To check
+the durable accepted generation, run `starport doctor --probe`. It opens the
+configured storage in read-only mode and reads that generation with no source
+request. When Badger needs recovery, or when the platform has no read-only
+Badger inspection, it skips the storage checks. A plain `starport doctor`
+opens no storage. In these two cases, the command checks the catalog in the
+binary, or in the workspace path when one is set.
 
 ### Baseline promotion
 
@@ -1739,7 +1743,8 @@ Promote in this sequence:
 Compare the packaged baseline with the retained baseline:
 
 ```bash
-starport catalog baseline-status --json
+STATUS=$(starport catalog baseline-status --json)
+jq '{packaged, retained, head_revision, promotable, refusal}' <<<"$STATUS"
 ```
 
 The report names the deployment, the `packaged` and `retained` generation IDs
@@ -1756,12 +1761,13 @@ exits with status `0`. The report has only the deployment, a `head_revision`
 of `0`, and a `refusal` that says that the fleet has no head. Start a gateway
 to publish the first fleet head.
 
-Promote the packaged baseline:
+Promote the packaged baseline with the `head_revision` from the status:
 
 ```bash
+HEAD_REVISION=$(jq -r '.head_revision' <<<"$STATUS")
 starport catalog promote-baseline \
-  --operation-id promote-2026-10-02 \
-  --expected-revision <head_revision> \
+  --operation-id "promote-2026-10-02" \
+  --expected-revision "$HEAD_REVISION" \
   --json
 ```
 
@@ -2858,7 +2864,7 @@ curl -H "Authorization: Bearer $STARPORT_API_KEY" \
 ```
 
 `GET /api/v1/admin/activity/export` streams the records of every key under
-the admin scope. A `key_id` filter narrows it to one key. The `guardrail`
+the `admin` or `admin:read` scope. A `key_id` filter narrows it to one key. The `guardrail`
 filter on both routes takes `refuse` or `redact` and keeps only the turns a
 guardrail closed with that verdict. Each row carries the cache fields
 (`cache_status`, `cache_semantic`, `cache_similarity`) and the guardrail
@@ -2899,9 +2905,9 @@ reverse proxy or a load balancer, `source_ip` is the address of the proxy.
 Use the proxy's own access log, joined by time and `request_id`, to find the
 client behind it. The gateway stores at most 512 bytes of the User-Agent.
 
-Read the trail with `GET /api/v1/admin/audit` under the admin scope. The
-listing serves the newest records first and takes `action`, `actor`, `since`,
-`until`, `limit`, and `cursor` filters:
+Read the trail with `GET /api/v1/admin/audit` under the `admin` or
+`admin:read` scope. The listing serves the newest records first and takes
+`action`, `actor`, `since`, `until`, `limit`, and `cursor` filters:
 
 ```bash
 curl -H "Authorization: Bearer $STARPORT_API_KEY" \
