@@ -354,7 +354,8 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 - Enable TLS with `STARPORT_SECURITY_ENABLE_TLS` and the certificate
   and key paths, or terminate TLS at a trusted proxy.
 - Run `starport auth rotate` before exposing the console on a
-  reachable address. Rotation invalidates every session and ticket.
+  reachable address, then restart the gateway. The restart invalidates
+  every session and ticket that the old token issued.
 - Leave authentication required. If a lab needs `--no-auth`, keep the
   bind on loopback so the tripwire holds.
 - Keep CORS off (`STARPORT_SECURITY_ENABLE_CORS=false`) unless a
