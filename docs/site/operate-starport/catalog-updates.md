@@ -71,7 +71,7 @@ Each architecture target has a usual policy:
 | Catalog critical | `freshness.catalog` is `critical` | Page an operator. |
 | Channel stale | `freshness.channel` is `warn` or worse for 30 minutes | Examine the upstream publication chain. |
 | Source check stale | `freshness.source_check` is `critical` | Examine the network path to the source. |
-| Fallback active | `runtime.fallback` is `true` 15 minutes after the `STARPORT_CATALOG_STARTUP_SPREAD` period, on a single gateway with automatic source reads: a source other than `embedded`, no generation pin, the `automatic` source refresh mode, and the `configured` network mode | Restore the source. |
+| Fallback active | `runtime.fallback` is `true` 15 minutes after the `STARPORT_CATALOG_STARTUP_SPREAD` period, on a single gateway with scheduled source reads: a source other than `embedded`, no generation pin, the `automatic` source refresh mode, the `configured` network mode, and the `starmap` source or a `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` above `0s` | Restore the source. |
 | Gateway not ready | `GET /health/ready` returns `503`, or `route_validation.accepted.generation_id` has no value | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 | New generation refused | `route_validation.state` is `rejected` | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 
@@ -91,25 +91,35 @@ One exception applies to the startup policy `require_authority`, which you set w
 **Steps:**
 
 1. Start a refresh run and keep its `id`.
-2. Read the run until its state is `succeeded`, `failed`, or `canceled`.
+2. Read the run until its state is `succeeded`, `failed`, or `canceled`. The loop reads the run up to 60 times, with 5 seconds between reads.
 
 ```bash
-RUN_ID=$(curl --fail-with-body -sS -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/refresh" | jq -r '.id')
-curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/refreshes/$RUN_ID" | jq '{state, changed, generation_id, reason}'
+set -o pipefail
+if RUN_ID=$(curl --fail-with-body -sS -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/catalog/refresh" | jq -er '.id'); then
+  echo "run: $RUN_ID"
+  rm -f run.json
+  for attempt in $(seq 1 60); do
+    curl --fail-with-body -sS -o run.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+      "$STARPORT_URL/api/v1/admin/catalog/refreshes/$RUN_ID" \
+      && jq -e '.state | IN("succeeded", "failed", "canceled")' run.json > /dev/null && break
+    sleep 5
+  done
+  jq '{state, changed, generation_id, reason}' run.json && jq -e '.state == "succeeded"' run.json
+fi
 ```
 
-**Expected result:** The run state is `succeeded`. `changed` is `true` when the run produced a new generation.
+**Expected result:** The block prints `run:` and the run ID. The run state is `succeeded`, and the last line is `true`. `changed` is `true` when the run produced a new generation.
 
 **Verification:**
 
 ```bash
+set -o pipefail
 curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/status" | jq '{catalog: .freshness.catalog, validation: .route_validation.state}'
 ```
 
-The catalog grade is `current`, and the validation state is not `rejected`.
+The validation state is not `rejected`. The catalog grade is `current` when the accepted generation is younger than `STARPORT_CATALOG_SOURCE_MAX_AGE`. A successful run can keep an older generation, so the grade can be `warn` or `critical`.
 
 **If it fails:** A `failed` run has a `reason` field. The accepted head continues to route, except under `require_authority` after the authority permission expires. Read [Catalog failures](../troubleshoot/catalog-failures.md).
 
