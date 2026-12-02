@@ -46,7 +46,7 @@ A shared fleet therefore counts as one poller. Each separate deployment behind t
 
 Set `STARPORT_CATALOG_SOURCE_TOKEN` to one GitHub token for the fleet. Without a token, GitHub allows 60 requests each hour for each address. With a token, GitHub allows 5,000 requests each hour for each user. All tokens of that user share the 5,000 requests. GitHub also applies secondary limits for each minute. Refer to [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
 
-Size the fleet from the `x-ratelimit-*` response headers that GitHub returns, not from a fixed number of pollers. A changed channel adds requests, so keep capacity for publication bursts and a reserve. Starmap logs a warning when 80 percent of the limit is used. Move to a central Starmap server before the observed use comes near the limit.
+Size the fleet from the `x-ratelimit-*` response headers that GitHub returns, not from a fixed number of pollers. A changed channel adds requests, so keep capacity for publication bursts and a reserve. Starmap logs a warning when the used requests reach 80 percent of the limit. Move to a central Starmap server before the observed use comes near the limit.
 
 ## Central Starmap server with replica acquisition
 
@@ -57,7 +57,9 @@ STARPORT_CATALOG_SOURCE=starmap
 STARPORT_CATALOG_SOURCE_URL=https://starmap.internal.example/api/v1
 ```
 
-Supply `STARPORT_CATALOG_SOURCE_API_KEY` from a secret source. The URL must use HTTPS unless the server is on a loopback address. Refer to [Run a central Starmap server](../operate-starmap/central-server.md). The source API key is a catalog credential. It never pays a provider. In a shared fleet, the replica that holds the refresh lease observes the providers. A separate deployment observes the providers on its own schedule. With the `require_authority` startup policy, each replica reads the authority permission from the central server each minute.
+Supply `STARPORT_CATALOG_SOURCE_API_KEY` from a secret source. The URL must use HTTPS unless the server is on a loopback address. Refer to [Run a central Starmap server](../operate-starmap/central-server.md). The source API key is a catalog credential. It never pays a provider.
+
+In a shared fleet, the replica that holds the refresh lease observes the providers. A separate deployment observes the providers on its own schedule. With the `require_authority` startup policy, each replica reads the authority permission from the central server each minute.
 
 ## Restricted replica egress
 

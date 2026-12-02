@@ -194,7 +194,7 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 
 - The gateway has an identity provider. Refer to [Identity providers and account selection](identity.md).
 - Use `$STARPORT_ADMIN_KEY` and `$ALLOWED_MODEL` from the procedure above. The catalog offering of the model must have token limits and a text chat price. The request must reserve more than 1 nano-USD, so a zero price does not work. A reservation equal to the remaining limit fits.
-- Make sure that each spend budget and each token budget of the canonical account has room for the request in its current window.
+- Make sure that each spend budget and each token budget of the canonical account has room for the request. Each budget uses its current window.
 
 **Steps:**
 
@@ -236,7 +236,7 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 
 **Expected result:**
 
-- Step 2 returns `402` with `The request exceeds available budget capacity.` The headers show `X-Starport-Budget-Spend-Limit: 1` and `X-Starport-Budget-Spend-Scope: team`. If a spend budget or a token budget of the canonical account cannot hold the request, the budget headers can name the `account` scope.
+- Step 2 returns `402` with `The request exceeds available budget capacity.` The headers show `X-Starport-Budget-Spend-Limit: 1` and `X-Starport-Budget-Spend-Scope: team`. If a budget of the canonical account cannot hold the request, the budget headers can name the `account` scope.
 - Step 3 shows your request ID, the team ID of step 1 in `team_id`, and `"status_code": 402`.
 
 **If it fails:**

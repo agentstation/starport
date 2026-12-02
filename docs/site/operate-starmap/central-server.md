@@ -141,9 +141,13 @@ On the server, alert on `channel_freshness`, `source_check_freshness`, and `fall
      && jq '{source: .runtime.source_kind, lease: .runtime.lease, source_health, check: .freshness.source_check, accepted: .route_validation.accepted.generation_id}' status.json
    ```
 
-**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. The manifest request prints the generation ID of the server. This request is the credential proof, because the manifest route refuses a request without a valid credential. The server readiness route is public, and a replica stays ready on its accepted head. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. Starport makes its own generation from the server generation, so the two IDs are different.
+**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. The manifest request prints the generation ID of the server.
 
-The replica status does not prove a current read of the server. After one successful read, `source_health` can stay `ok` and `check` can stay `current` while the server fails. To prove publication, use the replica that shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway. Record its accepted generation ID. When the manifest request shows a new generation ID, make sure that the accepted ID of that replica changes too. In the `manual` mode, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) first. The provider observations of the replica can also change the accepted ID.
+This request is the credential proof, because the manifest route refuses a request without a valid credential. The server readiness route is public, and a replica stays ready on its accepted head. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. Starport makes its own generation from the server generation, so the two IDs are different.
+
+The replica status does not prove a current read of the server. After one successful read, `source_health` can stay `ok` and `check` can stay `current` while the server fails. To prove publication, use the replica that shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway.
+
+Record the accepted generation ID of that replica. When the manifest request shows a new generation ID, make sure that the accepted ID of that replica changes too. In the `manual` mode, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) first. The provider observations of the replica can also change the accepted ID.
 
 **If it fails:**
 

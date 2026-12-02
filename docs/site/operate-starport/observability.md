@@ -161,7 +161,7 @@ fi
 
    Each command prints one line with your request ID. The two lines are the same.
 
-2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. An exact cache hit sends no request to a chat provider. A moderation guardrail and a semantic cache lookup send their own requests, so the trace of a cache hit can have these spans.
+2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. An exact cache hit sends no request to a chat provider. A moderation guardrail and a semantic cache lookup send their own requests. Thus the trace of a cache hit can have these spans.
 
 3. At the receiver, find the `key.created` delivery. Its `data.key_id` is `$KEY_ID`. Save its raw body in `body.json` and its header value in `$SIGNATURE`. Then compute the signature:
 
