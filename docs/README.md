@@ -11,10 +11,12 @@ Use this index to find current product, operator, and developer information.
 - [Coordinated recovery](RECOVERY.md): recover a stopped deployment and inspect its current permission.
 - [Deployment topologies](DEPLOYMENT-TOPOLOGIES.md): select a catalog source
   kind, a request budget, and a freshness age.
-- [Configuration reference](../.env.example): list all supported environment
-  fields and secure defaults.
-- [Vertex AI configuration](VERTEX_AI_CONFIG.md): configure static or renewable
-  Vertex AI inference authentication.
+- [Configuration example](../.env.example): copy common environment settings.
+  The [settings reference](site/generated/settings.md) lists every setting and
+  its default.
+- [Vertex AI configuration](VERTEX_AI_CONFIG.md): configure the renewable
+  Google Application Default Credentials profile that the catalog declares for
+  Vertex AI inference.
 - [Model catalog contract](../MODELS.md): understand Starmap ownership and model
   identity rules.
 - [Prompt cache control](CACHE_CONTROL.md): send route-aware prompt-cache

@@ -1650,8 +1650,8 @@ An empty `STARPORT_CATALOG_STATE_DIR` resolves to
 `<state>/catalog/runtime/<instance>`. `<state>` is the platform state
 directory, and `<instance>` is `STARPORT_INSTANCE_ID`, which defaults to
 `default`. The [path reference](site/configure/paths.md) gives the roots of
-each platform. A process with no home directory and no state root refuses
-to start, and the error names both settings. An ephemeral development gateway
+each platform. A process with no home directory cannot resolve its paths and
+refuses to start. Set `STARPORT_HOME` to give it one root. An ephemeral development gateway
 keeps its default catalog state in the session scratch directory and removes it
 on exit.
 It leaves nothing under the user state root.

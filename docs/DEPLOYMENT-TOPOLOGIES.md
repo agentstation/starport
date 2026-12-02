@@ -7,9 +7,10 @@ request budget. This guide names five topologies and one replicated variant.
 Every setting name below carries the `STARPORT_CATALOG_` prefix. The
 [operator guide](OPERATOR-GUIDE.md#catalog-configuration) gives each name, its
 default, its valid values, and its interactions. The
-[configuration reference](../.env.example) lists every name with its default.
+[settings reference](site/generated/settings.md) lists every name with its
+default. The [configuration example](../.env.example) shows common settings.
 
-Starmap publishes to the `catalog/v1` channel every four hours at minute
+Starmap publishes to the `catalog/v2` channel every four hours at minute
 17. A gateway asks its source for a newer publication every hour. The
 end-to-end freshness objective is six hours. A polling hop adds one poll
 interval to that age. A push hop adds no interval.
@@ -46,7 +47,7 @@ on its own schedule.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   SP[Starport gateway]
   PR[Provider APIs]
   GH -->|hourly conditional poll| SP
@@ -84,7 +85,7 @@ Two or more gateways follow the same public channel behind one egress address.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   subgraph NAT[One egress address]
     S1[Starport 1]
     S2[Starport 2]
@@ -153,7 +154,7 @@ provider acquisition. A separate deployment runs its own acquisition.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   SM[Central Starmap server]
   subgraph FLEET[Starport fleet]
     S1[Starport 1]
@@ -197,7 +198,7 @@ Each replica sends catalog requests to the central server alone.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   PR[Provider APIs]
   SM[Central Starmap server]
   subgraph BOUND[Restricted network]
@@ -211,9 +212,11 @@ flowchart LR
 ```
 
 **Settings.** Set `SOURCE=starmap` and `SOURCE_URL` as above, and set
-`ACQUISITION_ENABLED=false` on every replica. A false value stops every
-automatic observation, so the replica opens no provider connection for the
-catalog.
+`ACQUISITION_ENABLED=false` on every replica. A false value stops scheduled
+acquisition, so the replica opens no scheduled provider connection for the
+catalog. The replica still reads its `starmap` source. An explicit refresh can
+still run the permitted acquisition sources. Set `ACQUISITION_SOURCES` to an
+empty value to permit none.
 
 **Request budget.** The replicas send no GitHub request and no provider
 observation. The central server owns the complete external budget.
@@ -242,7 +245,7 @@ schedule.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   EX[External puller]
   MV{{Manual transfer}}
   subgraph AIR[Air-gapped boundary]
@@ -294,7 +297,7 @@ a lease-capable shared store.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   subgraph CENTRAL[Central tier]
     A[Starmap server A]
     B[Starmap server B]
@@ -330,8 +333,9 @@ balancer. A failover ends the stream, and the replica reconnects through the
 balancer to the server that holds the lease. The accepted head of each replica
 does not move during the failover.
 
-Each Starport instance keeps its own state directory. The seed in that
-directory joins the host name and the listen address in the instance identity.
+Each Starport instance keeps its own state directory. The instance identity
+is a hash of the seed in that directory with the product, deployment, and
+instance names, unless `STARPORT_SCHEDULER_IDENTITY` sets an explicit identity.
 Two replicas that share a state directory derive one identity, and the lease
 then fences nothing. `STARPORT_CATALOG_STATE_DIR` is never a shared volume.
 
@@ -339,8 +343,9 @@ then fences nothing. `STARPORT_CATALOG_STATE_DIR` is never a shared volume.
 
 - [Operator guide](OPERATOR-GUIDE.md): the catalog configuration reference, the
   workspace layout, the generation procedures, and the alert rules.
-- [Configuration reference](../.env.example): every environment name with its
-  default.
+- [Settings reference](site/generated/settings.md): every environment name
+  with its default.
+- [Configuration example](../.env.example): common settings to copy.
 - [Architecture](ARCHITECTURE.md): the concept boundaries between Starport and
   Starmap.
 - [Model catalog contract](../MODELS.md): the Starmap ownership rules.

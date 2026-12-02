@@ -14,8 +14,9 @@ export GOOGLE_CLOUD_PROJECT=your-project-id
 export GOOGLE_CLOUD_LOCATION=us-central1
 ```
 
-Starport checks the ordered conventional names before the derived
-`STARPORT_GOOGLE_VERTEX_PROJECT` and `STARPORT_GOOGLE_VERTEX_LOCATION` names.
+Starport checks the derived `STARPORT_GOOGLE_VERTEX_PROJECT` and
+`STARPORT_GOOGLE_VERTEX_LOCATION` names first, then the ordered conventional
+names.
 It binds the selected values to the endpoint template from Starmap.
 
 Configure Google Application Default Credentials for a renewable token. For
