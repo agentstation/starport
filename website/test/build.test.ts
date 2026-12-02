@@ -122,6 +122,19 @@ describe('site build', () => {
     expect(wrong).toEqual([]);
   });
 
+  it('gives every docs page a main landmark, a skip link to it, and the build facts', () => {
+    const manifest = JSON.parse(readFileSync(path.join(outDir, 'docs', 'manifest.json'), 'utf8'));
+    for (const file of pageUrls().map(outputFile)) {
+      const html = readFileSync(file, 'utf8');
+      expect(html, file).toMatch(/<article[^>]*id="nd-page"[^>]*role="main"|<article[^>]*role="main"[^>]*id="nd-page"/);
+      expect(html, file).toContain('href="#nd-page"');
+      const fact = (key: string) => html.match(new RegExp(`data-fact="${key}"[^>]*>([^<]*)<`))?.[1];
+      expect(fact('release'), file).toBe(manifest.starport_release);
+      expect(fact('starmap'), file).toBe(manifest.starmap_module_version);
+      expect(fact('content'), file).toBe(manifest.content_revision.slice(0, 12));
+    }
+  });
+
   it('describes each generated page with the summary the console shows', () => {
     for (const slug of GENERATED_SUMMARIES.keys()) {
       const html = readFileSync(outputFile(`/docs/configure/${slug}`), 'utf8');

@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 
+import { BuildFactsList } from '@/components/docs/build-facts';
+import { buildFacts } from '@/lib/build-facts';
 import { source } from '@/lib/source';
 
 // A wide table scrolls sideways inside its wrapper. The wrapper is a named
@@ -35,7 +37,8 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
     // content. The article is the main landmark and the skip link target.
     <DocsPage toc={page.data.toc} role="main" tabIndex={-1}>
       <DocsTitle>{page.data.title}</DocsTitle>
-      <DocsDescription>{page.data.description}</DocsDescription>
+      <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
+      <BuildFactsList facts={buildFacts()} />
       <DocsBody>
         {/* remarkDocsLinks already wrote every content link as a site URL. */}
         <MDX components={mdxComponents} />
