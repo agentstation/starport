@@ -128,16 +128,19 @@ On the server, alert on `channel_freshness`, `source_check_freshness`, and `fall
    ```
 
 6. Restart each replica.
-7. Read the server readiness, and then the readiness and the catalog of each replica. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
+7. Read the server readiness, and then the readiness and the catalog status of each replica. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
    ```bash
    curl -fsS https://starmap.internal.example/api/v1/ready
    curl -fsS "$STARPORT_URL/health/ready"
-   curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
-     | jq '{source: .runtime.source_kind, accepted: .route_validation.accepted.generation_id}'
+   curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/catalog/status" \
+     && jq '{source: .runtime.source_kind, lease: .runtime.lease, source_health, check: .freshness.source_check, accepted: .route_validation.accepted.generation_id}' status.json
    ```
 
-**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. Do not expect `runtime.fallback` to be `false` on each replica. In a fleet, only the replica that holds the catalog lease reads the source, and the first read can come later.
+**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. These results do not prove the credential: the server readiness route is public, and a replica stays ready on its accepted head.
+
+The credential proof is on the replica that reads the server. It shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway. On that replica, `source_health` is `ok` and `check` is `current`. A start sets `source_health` to `unknown`, and a failed read sets it to `unavailable`. A failed read also updates the check time, so `check` alone is not proof. If `source_health` stays `unknown`, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) on that replica, and read it again.
 
 **If it fails:**
 
