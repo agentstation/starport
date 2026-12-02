@@ -19,6 +19,7 @@ By default, the gateway listens with plain HTTP and sends no cross-origin header
 - Use absolute paths, or set `STARPORT_RELATIVE_PATH_BASE=config`. Refer to [Configuration sources and precedence](precedence.md#relative-paths).
 - Make the key file readable only by the gateway user.
 - The gateway listens on `127.0.0.1` by default, so only the gateway host can connect. For clients on other hosts, set `STARPORT_SERVER_HOST` to `0.0.0.0`, or to the address of the interface that clients use. To check on the gateway host only, use a host name that the certificate names and that resolves to `127.0.0.1` on that host.
+- Before the first start on an address other than loopback, run `starport auth rotate`. A gateway on such an address does not start with the first-boot local admin token. Refer to [Rotate the local admin token](../operate-starport/authentication.md#rotate-the-local-admin-token).
 
 **Steps:**
 
@@ -50,6 +51,7 @@ By default, the gateway listens with plain HTTP and sends no cross-origin header
 - Startup stops with `TLS cert path required when TLS is enabled`, or the same message for the key: set both paths.
 - Startup stops with `TLS cert file not found` or `TLS key file not found`: correct the path.
 - A plain `http://` request returns `400`: the listener serves HTTPS only. Use `https://`.
+- Startup stops with `the first-boot token was printed to this machine's terminal`: run `starport auth rotate`, and then start the gateway again.
 - `curl` cannot connect from another host: the gateway listens on `127.0.0.1`. Set `STARPORT_SERVER_HOST` and restart the gateway.
 - `curl` reports a certificate failure: the certificate does not name the host, or the client does not trust its authority.
 
