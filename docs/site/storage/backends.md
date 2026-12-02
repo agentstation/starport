@@ -66,8 +66,8 @@ The adapter does not retry a failed command. A failed write can have an unknown 
 
 ```dotenv
 STARPORT_STORAGE_MODE=valkey
-STARPORT_STORAGE_VALKEY_URL=valkeys://<valkey-host>:6379/0
-STARPORT_STORAGE_VALKEY_USERNAME=<valkey-user>
+STARPORT_STORAGE_VALKEY_URL=valkeys://valkey.internal.example:6379/0
+STARPORT_STORAGE_VALKEY_USERNAME=starport
 STARPORT_STORAGE_VALKEY_CA_FILE=/etc/starport/certificates/valkey-ca.pem
 ```
 

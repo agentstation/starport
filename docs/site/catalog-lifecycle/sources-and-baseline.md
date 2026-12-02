@@ -50,7 +50,7 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
 | `freshness.channel` | The origin publication, through each hop |
 | `freshness.source_check` | The last check of the source by this instance |
 
-`STARPORT_CATALOG_SOURCE_MAX_AGE` sets the freshness threshold. The default is `6h`. A `freshness.channel` age at or above the threshold grades as `warn`. Starmap derives the `critical` threshold from it at five thirds of the value, so the default `6h` gives `10h`. The setting does not refuse a generation. Each polling hop adds one poll interval to the channel age. A local provider observation does not reset the channel age.
+`STARPORT_CATALOG_SOURCE_MAX_AGE` sets the freshness threshold. The default is `6h`. A `freshness.catalog` or `freshness.channel` age at or above the threshold grades as `warn`. Starmap derives the `critical` threshold from it at five thirds of the value, so the default `6h` gives `10h`. The setting does not refuse a generation. Each polling hop adds one poll interval to the channel age. A local provider observation does not reset the channel age.
 
 ## Select a source
 
