@@ -159,7 +159,8 @@ key, the first gateway identity, and the local admin token. Initialization
 does not select a provider or persist provider inference credentials. The
 first run prints the gateway API key once. Then the command opens the console.
 
-On a default macOS installation, the first run prints this output:
+On a default macOS installation, the first run prints this output on standard
+output. The gateway writes its JSON log lines to standard error.
 
 ```text
 Initialized Starport.
@@ -204,9 +205,9 @@ names each refused setting.
 
 Keep this terminal open.
 
-### Terminal 2: send a request with the gateway key
+### Terminal 2: send a request with the gateway API key
 
-Set the gateway key from the first run in a second terminal. This key
+Set the gateway API key from the first run in a second terminal. This key
 authenticates the client to Starport. It is not the provider inference
 credential.
 
@@ -237,6 +238,12 @@ curl --no-buffer --fail-with-body \
 
 Starport streams the answer as server-sent events. Each `data:` line carries a
 chat completion chunk with part of the answer. The last line is `data: [DONE]`.
+
+If the request fails with `401` and the message
+`Provider credentials are not configured.`, the gateway has no OpenAI provider
+credential. Stop the gateway in Terminal 1, export `OPENAI_API_KEY` there, and
+start the gateway again. The messages `Missing API key` and `Invalid API key` are
+about the gateway API key in `STARPORT_API_KEY`.
 
 The first provider request proves whether the provider accepts the resolved
 credential and whether the account can use the selected offering. Starport
@@ -274,7 +281,8 @@ complete procedure.
 
 ### Where the gateway keeps its data
 
-`starport config paths` prints each managed location on one labeled line:
+`starport config paths` prints each managed location on one labeled line. The
+first lines are:
 
 ```text
 Configuration directory: /Users/<user>/Library/Application Support/starport/config
@@ -401,7 +409,7 @@ docker compose run --rm starport auth rotate
 docker compose up -d starport
 ```
 
-Save the gateway key from the bootstrap and the local admin token from rotation.
+Save the gateway API key from the bootstrap and the local admin token from rotation.
 Keep both values private. Do not initialize the same identity repository again.
 The API is available at `http://127.0.0.1:7827`. The three named volumes retain
 configuration, application data, and catalog state through container replacement.
@@ -432,7 +440,10 @@ Starport listens on port 7827 by default. Earlier releases used port 8080. Set
 `STARPORT_PORT=8080` instead. That value changes the host port, and the
 container keeps port 7827.
 
-`starport config show` prints the effective schema and hides secret values.
+`starport config show` prints the configuration that the local loader reads and
+hides secret values. `starport config validate` checks the same local input.
+In shared management, `starport config effective` reads the shared catalog
+revision.
 `starport doctor` runs passive checks. Add `--probe` for read-only storage and
 identity checks.
 
@@ -479,7 +490,7 @@ the single egress to GitHub and pushes each publication to the replicas.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   SM[Central Starmap server]
   subgraph FLEET[Starport fleet]
     S1[Starport 1]
@@ -548,7 +559,8 @@ Version 1 includes:
   `/api/v1/activity`.
 - Prometheus metrics at `/metrics`, optional OTLP trace export, and NDJSON
   usage export.
-- An admin audit log. Every admin mutation writes an actor-attributed
+- An admin audit log. Audited admin operations, such as key, account,
+  member, preset, and provider credential edits, write an actor-attributed
   record, and the console renders the log.
 - Signed webhooks for budget, job, and provider-health transitions.
 - An agent surface: the catalog verbs answer offline with `--json`, and
@@ -610,7 +622,8 @@ See the [development guide](DEVELOPMENT.md) and
 
 Copyright 2025-2026 AgentStation, AGPL-3.0-only. See [LICENSE](LICENSE).
 
-Starport sends no telemetry. The default `public` catalog source polls the
+By default, Starport sends no telemetry. An operator can configure OTLP trace
+export and an HTTP usage export sink. The default `public` catalog source polls the
 Starmap catalog channel on GitHub each hour. Set
 `STARPORT_CATALOG_SOURCE=embedded` to use the catalog in the binary instead.
 The [security posture](docs/SECURITY-POSTURE.md#data-flows) lists every
