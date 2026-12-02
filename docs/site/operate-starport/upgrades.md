@@ -27,11 +27,13 @@ Thus stop each replica of the earlier release before the first replica of the ne
 
 ```bash
 starport audit verify
-curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/audit/verify" | jq '{ok, checked, broken_seq, reason}'
+curl --fail-with-body -sS -o audit-verify.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/audit/verify" \
+  && jq '{ok, checked, broken_seq, reason}' audit-verify.json \
+  && jq -e '.ok == true' audit-verify.json
 ```
 
-The command prints `Audit chain verified: <n> records, seq <first> to <last>, after <time>.` and exits with status `0`. The route returns `"ok": true`. A broken chain makes the command print `Audit chain broken at seq <n>: <reason>.` and exit with status `1`. The route then returns `"ok": false` with `broken_seq` and `reason`. For the audit log, refer to [Diagnostics and observability](observability.md#audit-log).
+The command prints `Audit chain verified: <n> records, seq <first> to <last>, after <time>.` and exits with status `0`. The route returns `"ok": true`, and the last line is `true`. The route returns `200` for a broken chain too, so read the `ok` value, not the status code. A broken chain makes the command print `Audit chain broken at seq <n>: <reason>.` and exit with status `1`. The route then returns `"ok": false` with `broken_seq` and `reason`. For the audit log, refer to [Diagnostics and observability](observability.md#audit-log).
 
 ## Upgrade a single gateway
 
@@ -70,14 +72,15 @@ brew upgrade --cask agentstation/tap/starport
 **Verification:**
 
 ```bash
+set -o pipefail
 starport version --json
 curl -fsS "$STARPORT_URL/health/ready" | jq '{status, version}'
 curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.route_validation.state'
+  "$STARPORT_URL/api/v1/admin/catalog/status" | jq -e '.route_validation.accepted.generation_id'
 starport audit verify
 ```
 
-The version is the new version. The catalog status shows an accepted generation. The audit chain is verified.
+The version is the new version. The catalog status prints the ID of the accepted generation. The audit chain is verified.
 
 **If it fails:** If `--legacy` lists a path, set explicit paths to keep the earlier locations. A change of selector does not copy files. Stop the gateway and install the earlier binary. Restore the offline backup if the new binary changed state. Read [Recover without a console session](../troubleshoot/recovery.md).
 
