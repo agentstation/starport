@@ -87,7 +87,7 @@ Refer to [Initialize and run a fleet](../operate-starport/fleet.md) to write the
 
 ## Change shared catalog settings
 
-Under shared management, `starport config apply` writes the local catalog values as the next shared revision. It then writes a fleet policy that names that revision. A replica that serves another revision cannot take or renew the catalog lease.
+Under shared management, `starport config apply` writes the local catalog values as the next shared revision. It does not merge them with the current revision. A deployment-scope value that the local configuration does not set goes back to its default. This includes a source API key or source token that a console save wrote. The command then writes a fleet policy that names that revision. A replica that serves another revision cannot take or renew the catalog lease.
 
 **Audience:** An operator of a deployment with `STARPORT_CONFIG_MANAGEMENT=shared`.
 
@@ -95,7 +95,7 @@ Under shared management, `starport config apply` writes the local catalog values
 
 - Write revision 1 with `starport config init --shared --yes`. Run `starport config init --shared` without `--yes` to preview the namespace and the checksum first.
 - Run the commands with the same environment and configuration file as the gateway.
-- Set the new catalog values in the local configuration file or the process environment.
+- Set each deployment-scope catalog value that the deployment needs in the local configuration file or the process environment, not only the changed values. Include the source API key or source token if the catalog source uses one.
 
 **Steps:**
 
