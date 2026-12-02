@@ -37,7 +37,7 @@ Automatic collection runs when `STARPORT_CATALOG_RETENTION_ENABLED` is `true` (t
 Release protected generations. If automatic collection is on, wait for the next collection, and then retry.
 If it is off, turn it on first, because nothing else collects.
 The switch has deployment scope. Under shared management (the Valkey default), a local value has no effect.
-Write `STARPORT_CATALOG_RETENTION_ENABLED=true` to the next shared revision, restart each gateway, and check its applied revision.
+`starport config apply` writes the complete explicit local deployment configuration as the next shared revision, so supply every intended value, credentials included, with `STARPORT_CATALOG_RETENTION_ENABLED=true`.
 Refer to [Change shared catalog settings](site/configure/precedence.md#change-shared-catalog-settings).
 Catalog recovery refuses while abandoned reader claims remain. The operator must resolve them explicitly.
 
