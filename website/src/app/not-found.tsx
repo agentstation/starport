@@ -14,10 +14,12 @@ export const metadata: Metadata = {
   twitter: null,
 };
 
+// HomeLayout already renders the main landmark, so the message is a plain
+// block inside it.
 export default function NotFound() {
   return (
     <HomeLayout {...baseOptions()}>
-      <main className="mx-auto w-full max-w-4xl px-4 py-16">
+      <div className="mx-auto w-full max-w-4xl px-4 py-16">
         <h1 className="text-3xl font-semibold">Page not found</h1>
         <p className="mt-4 text-fd-muted-foreground">This address has no page.</p>
         <p className="mt-6 flex gap-4">
@@ -28,7 +30,7 @@ export default function NotFound() {
             Documentation
           </Link>
         </p>
-      </main>
+      </div>
     </HomeLayout>
   );
 }

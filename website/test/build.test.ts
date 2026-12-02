@@ -121,6 +121,12 @@ describe('site build', () => {
     expect(wrong).toEqual([]);
   });
 
+  it('gives every page one main landmark', () => {
+    const pages = ['/', ...pageUrls()].map(outputFile).concat(path.join(outDir, '404.html'));
+    const wrong = pages.filter((file) => (readFileSync(file, 'utf8').match(/<main[\s>]|role="main"/g) ?? []).length !== 1);
+    expect(wrong).toEqual([]);
+  });
+
   it('gives every docs page a main landmark, a skip link to it, and the build facts', () => {
     const manifest = JSON.parse(readFileSync(path.join(outDir, 'docs', 'manifest.json'), 'utf8'));
     for (const file of pageUrls().map(outputFile)) {
