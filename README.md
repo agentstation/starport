@@ -82,6 +82,8 @@ brew upgrade --cask agentstation/tap/starport
 The current public release also contains checksummed archives for macOS,
 Linux, and Windows. Download an archive from
 [GitHub Releases](https://github.com/agentstation/starport/releases).
+The commands in this README use Bash. For Windows, refer to
+[Run the gateway from Windows PowerShell](docs/site/start/local-persistent.md#run-the-gateway-from-windows-powershell).
 
 The macOS release binary is not yet notarized. After you extract a macOS
 archive, remove the quarantine attribute before the first run. The Homebrew
@@ -95,7 +97,7 @@ CI tests each release archive on a native runner for each supported target.
 The job checks the checksum and the version and runs the two catalog commands below.
 It also starts a temporary gateway and stops it.
 
-To build from source, install Go 1.27.4 and pnpm 11.22.0.
+To build from source, install Go 1.27.4, Node.js 24, and pnpm 11.22.0.
 
 Starport and Starmap use the same exact Go version for development, CI, and releases.
 Qualify future upgrades across both repositories and update their pins together.
@@ -622,6 +624,7 @@ See the [development guide](DEVELOPMENT.md) and
 
 ## Documentation
 
+- [Documentation home](docs/site/index.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Operator guide](docs/OPERATOR-GUIDE.md)
 - [Deployment topologies](docs/DEPLOYMENT-TOPOLOGIES.md)
