@@ -130,6 +130,7 @@ A refusal of a used-up budget increases `starport_budget_refusals_total` with th
 4. Send a request to the allowed model, a request to the other model, and a request after the budget is used up.
 
 ```bash
+set -o pipefail
 ALLOWED_MODEL="<provider>/<provider-model-id>"
 OTHER_MODEL="<other-provider>/<other-provider-model-id>"
 PROVIDER="${ALLOWED_MODEL%%/*}"
@@ -142,14 +143,15 @@ curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/accounts" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
   -d '{"id":"acme","name":"Acme","template":"trial"}' | jq '{id, access, limits}'
 
-CREATED=$(curl -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
+CREATED=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-  -d '{"name":"acme-test","account_id":"acme","scopes":["chat:write","models:read"]}')
-ACME_KEY=$(jq -r '.key.key' <<<"$CREATED")
-KEY_ID=$(jq -r '.key.id' <<<"$CREATED")
+  -d '{"name":"acme-test","account_id":"acme","scopes":["chat:write","models:read"]}') \
+  && ACME_KEY=$(jq -er '.key.key' <<<"$CREATED") \
+  && KEY_ID=$(jq -er '.key.id' <<<"$CREATED") \
+  && echo "key: $KEY_ID"
 ```
 
-**Expected result:** The account response shows the `access` and `limits` values from the template.
+**Expected result:** The account response shows the `access` and `limits` values from the template. The last line shows `key:` and the key ID.
 
 **Verification:**
 
@@ -170,6 +172,7 @@ ask "$OTHER_MODEL"
 To see the attribution of the requests, read the activity of the key:
 
 ```bash
+set -o pipefail
 curl --fail-with-body -sS "$STARPORT_URL/api/v1/admin/activity?key_id=$KEY_ID" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '.data[] | {request_id, account_id, key_id, status, status_code}'
 curl -sS "$STARPORT_URL/api/v1/accounts/acme/usage/providers" -H "Authorization: Bearer $STARPORT_ADMIN_KEY"
@@ -191,20 +194,21 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 
 - The gateway has an identity provider. Refer to [Identity providers and account selection](identity.md).
 - Use `$STARPORT_ADMIN_KEY` and `$ALLOWED_MODEL` from the procedure above. The catalog offering of the model must have token limits and a text chat price. The request must reserve more than 1 nano-USD, so a zero price does not work. A reservation equal to the remaining limit fits.
-- Make sure that each spend budget of the canonical account has room for the request in its current window.
+- Make sure that each spend budget and each token budget of the canonical account has room for the request in its current window.
 
 **Steps:**
 
 1. Create a team with a spend budget of 1 nano-USD for each day, and a key that names the team. The key belongs to the canonical account, because the request does not name an account:
 
    ```bash
+   set -o pipefail
    TEAM_ID=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/teams" \
      -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-     -d '{"name":"budget-test","budget":{"limit":1,"interval":"day"}}' | jq -r '.id')
-   TEAM_KEY=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
+     -d '{"name":"budget-test","budget":{"limit":1,"interval":"day"}}' | jq -er '.id') \
+     && TEAM_KEY=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
      -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-     -d "{\"name\":\"team-test\",\"team_id\":\"$TEAM_ID\",\"scopes\":[\"chat:write\"]}" | jq -r '.key.key')
-   echo "$TEAM_ID"
+     -d "{\"name\":\"team-test\",\"team_id\":\"$TEAM_ID\",\"scopes\":[\"chat:write\"]}" | jq -er '.key.key') \
+     && echo "$TEAM_ID"
    ```
 
 2. Send one request with your own request ID. The prompt includes the request ID, so the response cache cannot answer it:
@@ -223,8 +227,8 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
    ```bash
    for attempt in 1 2 3 4 5 6 7 8 9 10; do
      curl --fail-with-body -sS "$STARPORT_URL/api/v1/admin/activity?request_id=$REQUEST_ID" \
-       -H "Authorization: Bearer $STARPORT_ADMIN_KEY" > activity.json
-     jq -e '.data | length > 0' activity.json > /dev/null && break
+       -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -o activity.json \
+       && jq -e '.data | length > 0' activity.json > /dev/null && break
      sleep 1
    done
    jq '.data[] | {request_id, team_id, status_code}' activity.json
@@ -232,7 +236,7 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 
 **Expected result:**
 
-- Step 2 returns `402` with `The request exceeds available budget capacity.` The headers show `X-Starport-Budget-Spend-Limit: 1` and `X-Starport-Budget-Spend-Scope: team`. If a spend budget of the canonical account cannot hold the request, the scope can name `account`.
+- Step 2 returns `402` with `The request exceeds available budget capacity.` The headers show `X-Starport-Budget-Spend-Limit: 1` and `X-Starport-Budget-Spend-Scope: team`. If a spend budget or a token budget of the canonical account cannot hold the request, the budget headers can name the `account` scope.
 - Step 3 shows your request ID, the team ID of step 1 in `team_id`, and `"status_code": 402`.
 
 **If it fails:**
