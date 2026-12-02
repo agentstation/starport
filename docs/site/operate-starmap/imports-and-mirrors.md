@@ -53,7 +53,7 @@ Set `STARPORT_CATALOG_SOURCE_MAX_AGE`, the freshness threshold, to the transfer 
 **Steps:**
 
 1. Outside the boundary, download the catalog release and its verification bundle.
-2. Verify the release with `gh attestation verify`.
+2. Verify the release with `gh attestation verify`. Refer to the [Starmap catalog distribution trust guide](https://github.com/agentstation/starmap/blob/main/docs/CATALOG_DISTRIBUTION_TRUST.md) for the verification of the bundle.
 3. Move the catalog payload file across the boundary.
 4. Copy the file to the chosen path on each gateway host.
 5. Set the catalog settings. These settings have deployment scope. Under shared management, write them as the next shared revision with `starport config apply`. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). Under local management, set them on each gateway.
@@ -68,12 +68,20 @@ Set `STARPORT_CATALOG_SOURCE_MAX_AGE`, the freshness threshold, to the transfer 
 
    `STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops scheduled provider observations. The explicit empty `STARPORT_CATALOG_ACQUISITION_SOURCES=` also stops the provider observations of an explicit refresh.
 
-6. Restart each gateway.
-7. Read the source kind and the catalog freshness.
+6. Record the accepted generation ID of each gateway, and then restart each gateway.
 
    ```bash
+   set -o pipefail
    curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
-     | jq '.runtime.source_kind, .freshness.catalog'
+     | jq -er '.route_validation.accepted.generation_id'
+   ```
+
+7. Read the source kind, the catalog freshness, and the accepted generation ID.
+
+   ```bash
+   set -o pipefail
+   curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
+     | jq '.runtime.source_kind, .freshness.catalog, .route_validation.accepted.generation_id'
    ```
 
 **Expected result:** Each gateway reports `runtime.source_kind` as `file`. No gateway sends a catalog request out of the network. The last command prints this:
@@ -81,7 +89,10 @@ Set `STARPORT_CATALOG_SOURCE_MAX_AGE`, the freshness threshold, to the transfer 
 ```text
 "file"
 "current"
+"<accepted-generation-id>"
 ```
+
+The accepted generation ID is different from the ID of step 6. With the provider observations off, only a read of a new file changes the ID. A file that does not decode keeps the earlier ID. Do the same check after each transfer.
 
 **If it fails:** A `file` source with no path stops the start. A file larger than 64 MiB or a file that does not decode leaves the accepted head unchanged. Read [Catalog failures](../troubleshoot/catalog-failures.md).
 
