@@ -9,7 +9,7 @@ summary: Install Starport, start the development gateway, which initializes pers
 
 ## Install Starport
 
-Install the released Homebrew cask on macOS or Linux:
+Starport supports macOS on Apple silicon, Linux on x86-64 and ARM64, and Windows on x86-64 and ARM64. Install the released Homebrew cask on macOS or Linux:
 
 ```bash
 brew trust --cask agentstation/tap/starport
@@ -17,7 +17,22 @@ brew install --cask agentstation/tap/starport
 starport --version
 ```
 
-Release archives for macOS, Linux, and Windows are on the release page. The [repository README](../../README.md#install) lists the supported platforms and the source build steps.
+To upgrade an installed cask, run `brew update` and then `brew upgrade --cask agentstation/tap/starport`.
+
+Checksummed release archives for macOS, Linux, and Windows are on [GitHub Releases](https://github.com/agentstation/starport/releases). The macOS release binary is not notarized. After you extract a macOS archive, remove the quarantine attribute before the first run. The Homebrew cask does this step for you.
+
+```bash
+xattr -d com.apple.quarantine ./starport
+```
+
+To build from source, install Go 1.27.4 and pnpm 11.22.0. Then run these commands:
+
+```bash
+git clone https://github.com/agentstation/starport.git
+cd starport
+make build
+./starport --version
+```
 
 ## Initialize and start the gateway
 
@@ -38,10 +53,10 @@ Release archives for macOS, Linux, and Windows are on the release page. The [rep
 
    On an empty local root, the first run creates the configuration, the master key, and the first identity, `local-admin`. Then it starts the gateway and opens the console in a browser.
 
-2. Save the gateway API key that the first run prints. The command shows it one time only.
+2. Save the gateway API key and the `URL:` value that the first run prints. The command shows the key one time only.
 3. Keep the terminal open while you use the gateway.
 
-**Expected result:** On a default macOS installation, the first run prints this output:
+**Expected result:** On a default macOS installation, the first run prints this output on standard output. The gateway writes its JSON log lines to standard error.
 
 ```text
 Initialized Starport.
@@ -58,18 +73,19 @@ The gateway listens on `http://127.0.0.1:7827`. When another process holds port 
 
 The console opens in a browser with a session that this machine issued. The launch link is not a key. Add `--no-open` to print the link and keep the browser closed. `starport ui` opens a new link at any time.
 
-**Verification:**
+To check the gateway, set the printed URL in a second terminal and send the health requests:
 
 ```bash
-curl --fail http://127.0.0.1:7827/health/live
-curl --fail http://127.0.0.1:7827/health/ready
+export STARPORT_URL="http://127.0.0.1:7827"
+curl --fail "$STARPORT_URL/health/live"
+curl --fail "$STARPORT_URL/health/ready"
 ```
 
 Both commands exit with status 0. `/health/live` answers when the process responds. `/health/ready` answers when the gateway can accept requests. Neither route needs a credential.
 
 **If it fails:**
 
-- If `dev` or `serve` reports that the setup state is incomplete, an earlier first run stopped before it completed. Inspect the named configuration file, then run `starport auth bootstrap --recover`. The [operator guide](../../OPERATOR-GUIDE.md#initialize-persistent-state) describes the recovery.
+- If `dev` or `serve` reports that the setup state is incomplete, an earlier first run stopped before it completed. Inspect the named configuration file, then run `starport auth bootstrap --recover`. The command retries the interrupted setup.
 - If `dev` names a setting that it refuses, the configuration moves management or storage away from the platform roots. Remove the setting, or run `starport serve` for that configuration.
 - If `/health/ready` returns `503 not_ready`, the gateway has no authorization or catalog prerequisite yet. Read the startup log, then run `starport doctor`.
 - If the console does not open, run `starport ui --no-open` and open the printed link.
@@ -102,7 +118,7 @@ starport ui
 
 The first run of `starport dev` or `starport serve` writes the platform `config.env` file with mode `0600`. The file holds a generated master key. Starport uses the master key to encrypt stored provider credentials. A master key that you supply must contain at least 32 bytes.
 
-The first run also creates the first gateway identity in the Badger directory. Starport stores only the SHA-256 hash of each gateway API key.
+The first run also creates the first gateway identity in the Badger directory. Starport keeps a SHA-256 lookup hash of each gateway API key, not the key. Refer to [Authentication and the local admin token](../operate-starport/authentication.md) for the key and token details.
 
 Initialization does not select a provider. It does not copy or store provider inference credentials. Those credentials stay in the process environment or in their secret references.
 
@@ -120,7 +136,61 @@ Configured storage does not initialize itself. A production deployment keeps its
 starport auth bootstrap --name primary-admin
 ```
 
-This command writes no local configuration file. It opens the configured store and refuses a store that already contains an identity. The [operator guide](../../OPERATOR-GUIDE.md#initialize-configured-storage) describes the retry behavior.
+This command writes no local configuration file. It opens the configured Badger or Valkey store and refuses a store that already contains an identity. It also refuses a clean local root, because the first run of `starport dev` or `starport serve` initializes that root. It prints the new gateway API key one time. Save the key in a secret manager before you start the gateway.
+
+Always check the exit status of the command:
+
+- If the command cannot print the key, it releases the first identity and its setup claim. You can run the command again.
+- If a remote write has an uncertain result, the command prints the key before it reports the storage error. Keep that key while you examine the store.
+
+## Check the model list and a callable offering
+
+**Audience:** a client developer who has a gateway API key with the scopes `models:read` and `chat:write`. The first key of a local gateway has the `*` scope, which includes both.
+
+**Before you start:**
+
+- Start the gateway. Keep its terminal open.
+- In a second terminal, set the printed URL and the gateway API key:
+
+  ```bash
+  export STARPORT_URL="http://127.0.0.1:7827"
+  export STARPORT_API_KEY="<printed-gateway-api-key>"
+  ```
+
+**Steps:**
+
+1. Request the model list:
+
+   ```bash
+   curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     "$STARPORT_URL/api/v1/models"
+   ```
+
+   The list holds the models that have a route for this key. It does not check provider credentials, so a model with no provider credential stays in the list. Catalog policy, the runtime availability state, and the key and account permissions select the models. Refer to [Model discovery and readiness](../catalog-lifecycle/discovery.md#discovery-compared-with-the-model-lists) for the full rule.
+
+2. Send one small request with a model ID from the list. Use a new prompt, so that the gateway cannot answer from its response cache:
+
+   ```bash
+   curl --fail-with-body --include \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"model":"openai/gpt-4o-mini","max_tokens":16,"messages":[{"role":"user","content":"Name one prime number."}]}' \
+     "$STARPORT_URL/api/v1/chat/completions"
+   ```
+
+**Expected result:** The model list is a JSON object with a `data` array that contains the model ID. The chat request returns `200` with a chat completion.
+
+A `200` response proves that the provider accepted the credential for this offering, unless the response has the header `X-Cache: HIT`. A cache hit comes from the gateway response cache and sends no provider request. Change the prompt and send the request again.
+
+**If it fails:**
+
+- `401` with `Missing API key` or `Invalid API key`: the request has no valid gateway API key. Check `STARPORT_API_KEY`.
+- `401` with `Provider credentials are not configured.`: the gateway has no provider credential for the model. Stop the gateway, export the provider credential, for example `OPENAI_API_KEY`, in the gateway terminal, and start the gateway again.
+- `403`: the gateway API key does not hold the scope for the route.
+- A listed model fails at the provider: Starport records authentication, quota, and billing failures in its provider state. Refer to [Catalog failures](../troubleshoot/catalog-failures.md).
+
+**Related settings:** `STARPORT_CACHE_MODELS_ENABLED`, `OPENAI_API_KEY`.
 
 ## Next steps
 
