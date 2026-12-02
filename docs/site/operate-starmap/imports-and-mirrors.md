@@ -56,7 +56,7 @@ Set `STARPORT_CATALOG_SOURCE_MAX_AGE`, the freshness threshold, to the transfer 
 2. Verify the release with `gh attestation verify`.
 3. Move the catalog payload file across the boundary.
 4. Copy the file to the chosen path on each gateway host.
-5. Set the catalog settings on each gateway.
+5. Set the catalog settings. These settings have deployment scope. Under shared management, write them as the next shared revision with `starport config apply`. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). Under local management, set them on each gateway.
 
    ```dotenv
    STARPORT_CATALOG_SOURCE=file
@@ -72,7 +72,7 @@ Set `STARPORT_CATALOG_SOURCE_MAX_AGE`, the freshness threshold, to the transfer 
 7. Read the source kind and the catalog freshness.
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
+   curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
      | jq '.runtime.source_kind, .freshness.catalog'
    ```
 

@@ -65,7 +65,7 @@ Supply `STARPORT_CATALOG_SOURCE_API_KEY` from a secret source. The URL must use 
 
 ## Restricted replica egress
 
-The central server reaches GitHub and the providers. Each replica sends catalog requests to the central server only. Each replica still sends inference requests to the providers. Set these values on every replica:
+The central server reaches GitHub and the providers. Each replica sends catalog requests to the central server only. Each replica still sends inference requests to the providers. Set these values for the fleet. These settings have deployment scope. Under shared management, write them as the next shared revision with `starport config apply`. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). Under local management, set them on every replica:
 
 ```dotenv
 STARPORT_CATALOG_ACQUISITION_ENABLED=false
@@ -82,7 +82,10 @@ No host inside the boundary reaches the internet. A process outside the boundary
 STARPORT_CATALOG_SOURCE=file
 STARPORT_CATALOG_SOURCE_URL=/absolute/path/to/catalog-file
 STARPORT_CATALOG_ACQUISITION_ENABLED=false
+STARPORT_CATALOG_ACQUISITION_SOURCES=
 ```
+
+The explicit empty `STARPORT_CATALOG_ACQUISITION_SOURCES=` stops the provider observations of an explicit refresh too. Refer to [Set up an air-gapped mirror](../operate-starmap/imports-and-mirrors.md#set-up-an-air-gapped-mirror).
 
 Set the freshness threshold `STARPORT_CATALOG_SOURCE_MAX_AGE` to the transfer cadence. A late transfer changes the freshness grade to `warn` and then `critical`. The accepted head keeps every route at each grade.
 
