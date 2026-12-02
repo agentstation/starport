@@ -44,12 +44,15 @@ Starport refuses some requests before it calls a provider. Other errors come fro
 
 ### Gateway refusals
 
+This table shows the common gateway refusals. It is not a full list.
+
 | Status | Type | Message | Cause |
 | --- | --- | --- | --- |
 | `400` | `invalid_request_error` | Changes with the request | The request is not valid. The `param` field can name the bad field. |
 | `400` | `guardrail_refusal` | `guardrail <check> refused the <request or response>: <reason>` | A guardrail refused the text. Refer to [Guardrails](#guardrails). |
 | `401` | `authentication_error` | `Missing API key`, `Invalid API key`, or `API key has expired` | The gateway API key is missing, unknown, or expired. |
 | `401` | `authentication_error` | `Not authenticated` or `Authentication is required` | The route needs a caller and the request has none. |
+| `401` | `authentication_error` | ``This console session is no longer valid. Run `starport ui` to open a new one`` | The console session expired, or `starport auth rotate` ended it. |
 | `401` | `authentication_error` | `Provider credentials are not configured.` | The gateway API key is valid, but the gateway has no provider credential for the selected provider. Add a provider credential, or select another model. |
 | `401` | `authentication_error` | `Provider credentials are unavailable.` | The provider refused this environment credential before, so Starport does not send it again. Replace the environment credential. |
 | `402` | `permission_error` | `Insufficient quota: <scope> <dimension> budget exhausted for the current <interval> window` | A gateway budget is empty. Refer to [Budgets](#budgets). |
@@ -81,8 +84,6 @@ Starport changes each provider failure into one status. The message comes from t
 | `502` | `service_unavailable` | Starport cannot reach the provider. |
 | `503` | `service_unavailable` | The provider is not available. |
 | `504` | `service_unavailable` | The provider did not answer in time. |
-
-A `401`, `402`, or `429` error with a message from the gateway refusal table is a gateway refusal. Other `401`, `402`, and `429` errors come from the provider.
 
 ## Rate limits
 
@@ -142,7 +143,7 @@ STARPORT_GUARDRAILS_MODERATION_THRESHOLD=0.5
 
 A refusal returns `400` with the type `guardrail_refusal`. In a stream, Starport checks the reply in windows of 8 KiB. A refusal in a stream stops the stream. On the OpenAI family, the `[DONE]` line does not come. On the OpenRouter family, one last chunk holds the error.
 
-The usage record of each checked request has `guardrail_verdict` (`allow`, `redact`, or `refuse`). Only a refused request also has `guardrail_check`, the name of the check that refused it, with `status_code` `400` and `error_class` `guardrail_refusal`. Each moderation call writes its own usage record with the operation `moderations`. The request ID of that record is the request ID of the checked request with `-guardrail` at the end. `GET /api/v1/admin/info` shows the configured checks in `guardrails.checks` and the PII mode in `guardrails.pii_mode`. This route needs the `admin` or `admin:read` scope.
+The usage record of a checked request usually has `guardrail_verdict` (`allow`, `redact`, or `refuse`). A provider failure after the prompt check writes no verdict. When the usage backlog is full, Starport drops the record and logs `usage capture backlog is full`. Only a refused request also has `guardrail_check`, the name of the check that refused it, with `status_code` `400` and `error_class` `guardrail_refusal`. Each moderation call writes its own usage record with the operation `moderations`. The request ID of that record is the request ID of the checked request with `-guardrail` at the end. `GET /api/v1/admin/info` shows the configured checks in `guardrails.checks` and the PII mode in `guardrails.pii_mode`. This route needs the `admin` or `admin:read` scope.
 
 ### Verify a guardrail
 
