@@ -45,9 +45,9 @@ A comparison sends one prompt to two, three, or four models at the same time and
 
 You can also start a comparison from a model page. Select **Compare** on the page of a model in the catalog. The console opens Chat in compare mode with that model selected.
 
-**Expected result:** Each model has one column. Each column shows the model, the serving provider as "via `<provider>`", tokens per second, the time to the first token, the latency, the token counts, the cost, and the cache status.
+**Expected result:** Each model has one column. Each successful column shows its answer, the model, the serving provider as "via `<provider>`", and the statistics that are available: tokens per second, the time to the first token, the latency, the token counts, the cost, and the cache status. A column does not show a statistic that is not available.
 
-**Verification:** Send the prompt `Say hi` to two models. Each column shows an answer and its speed. A column shows a cost only when the catalog has a price for the model and the response reports token counts.
+**Verification:** Send the prompt `Say hi` to two models. Each successful column shows an answer and the available statistics. A column shows a cost only when the catalog has a price for the model and the response reports token counts.
 
 **If it fails:**
 

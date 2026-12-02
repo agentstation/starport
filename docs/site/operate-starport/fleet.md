@@ -91,6 +91,7 @@ Run `starport config init --shared` without `--yes` to preview the namespace and
 **Verification:**
 
 ```bash
+set -o pipefail
 starport doctor --probe --json | jq '.ok'
 curl -fsS "$STARPORT_URL/health/ready"
 curl -fsS "$STARPORT_URL/api/v1/admin/catalog/status" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
