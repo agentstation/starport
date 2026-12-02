@@ -159,7 +159,7 @@ A directory, for example Okta or Entra ID, can create, change, and deactivate us
 
 The directory owns what it provisions:
 
-- A SCIM group becomes a team that the directory manages. The admin API refuses a change to that team with `409`.
+- A SCIM group becomes a team that the directory manages. The directory owns the name, the members, and the existence of the team. The admin API refuses a rename, a delete, and a member change with `409`. It accepts a `budget` change that sends the current `name`, and account grants to the team.
 - `"active": false`, by `PATCH` or `PUT`, deactivates the user. The user keeps the grants and memberships, but they have no effect. A live console session of the user gets `403` with `Account access denied` at its next request. A new sign-in is refused with `401`.
 - `DELETE /scim/v2/Users/{id}` returns `204` and removes the grants and memberships of the user.
 - The audit log records each change as a `scim_user.*` or `scim_group.*` action, and each token change as `scim_token.issue` or `scim_token.revoke`.

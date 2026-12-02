@@ -118,13 +118,13 @@ Starport adds estimated cost headers to a response when all of these conditions 
 
 The headers do not show that the provider reused the prompt. The usage record of the request shows it: `tokens.cache_read` is the count of prompt tokens that the provider read from its cache, and `tokens.cache_write` is the count that it wrote. The usage cost uses these counts.
 
-**Check provider reuse.** Set `MODEL` to a model that the catalog marks as prompt-cache capable. The gateway API key needs the `chat:write` and `activity:read` scopes. Send two requests with the same marked prefix and a different question. A different question makes sure that the Starport response cache does not answer the second request. Each request has its own request ID:
+**Check provider reuse.** Set `MODEL` to a model that the catalog marks as prompt-cache capable. The gateway API key needs the `chat:write` and `activity:read` scopes. Send two requests with the same marked prefix and a different question. Each question also contains the request ID. The exact response cache keys on the full request, so a request with a new question never gets a cached response, also when you run the check again. The check does not send `X-Semantic-Cache`, so the semantic cache does not answer. The reference text has 600 lines, about 6,000 tokens. That is more than the minimum prompt length that common providers require for a cache write. If the documentation of your provider gives a larger minimum, increase the line count:
 
 ```bash
-REFERENCE=$(for i in $(seq 1 400); do echo "Reference line $i of the shared policy text."; done)
+REFERENCE=$(for i in $(seq 1 600); do echo "Reference line $i of the shared policy text."; done)
 ask_cached() {
   REQUEST_ID="prompt-cache-$(date +%s)-$RANDOM"
-  jq -n --arg model "$MODEL" --arg reference "$REFERENCE" --arg question "$1" '{
+  jq -n --arg model "$MODEL" --arg reference "$REFERENCE" --arg question "$1 Check $REQUEST_ID." '{
     model: $model,
     messages: [
       {role: "system", content: [{type: "text", text: $reference, cache_control: {type: "ephemeral"}}]},
@@ -137,24 +137,29 @@ ask_cached() {
     -H "X-Request-Id: $REQUEST_ID" \
     --data @prompt-cache.json \
     "$STARPORT_URL/v1/chat/completions" | grep -iE '^HTTP|^x-cache'
-  sleep 1
-  curl --fail-with-body -sS \
-    -H "Authorization: Bearer $STARPORT_API_KEY" \
-    "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" \
-    | jq -c '.data[] | {request_id, cache_status, input: .tokens.input, cache_read: .tokens.cache_read, cache_write: .tokens.cache_write}'
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    curl --fail-with-body -sS \
+      -H "Authorization: Bearer $STARPORT_API_KEY" \
+      "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" > activity.json
+    jq -e '.data | length > 0' activity.json > /dev/null && break
+    sleep 1
+  done
+  jq -c '.data[] | {request_id, cache_status, input: .tokens.input, cache_read: .tokens.cache_read, cache_write: .tokens.cache_write}' activity.json
 }
 ask_cached "Summarize the reference text."
 ask_cached "Give the number of the last reference line."
 ```
 
-**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. When the catalog has a cache token price, each response has `X-Cache-Write-Cost`, and `X-Cache-Read-Cost: 0.000000`. They also have `X-Cache-Total-Cost` when the cache write price is more than zero. The second usage record shows `cache_read` more than zero when the provider reused the prefix. Some providers also show `cache_write` on the first record.
+Starport writes each usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
+
+**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. When the catalog has a cache token price, each response has `X-Cache-Write-Cost`, and `X-Cache-Read-Cost: 0.000000`. They also have `X-Cache-Total-Cost` when the cache write price is more than zero. The `input` value of each record is more than the minimum prompt length of the provider. The second usage record shows `cache_read` more than zero when the provider reused the prefix. Some providers also show `cache_write` on the first record.
 
 **If it fails:**
 
 - No cost headers: the catalog does not mark the offering as prompt-cache capable, or it has no cache token price.
-- `X-Cache: HIT`: the Starport response cache answered. Change the question.
+- `X-Cache: HIT`: the Starport response cache answered. Make sure that the question contains the request ID.
 - `cache_read` is `null` or `0` on the second record: the provider did not reuse the prefix. A provider can require a minimum prompt length, and a provider cache entry expires after some minutes. Send the second request again at once.
-- No usage record: read the activity again with the same request ID.
+- No usage record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 ## Cache-only cleanup
 

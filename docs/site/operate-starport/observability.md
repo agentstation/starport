@@ -76,7 +76,18 @@ The event types are `budget.exhausted`, `job.completed`, `job.failed`, `job.canc
 }
 ```
 
-The `data` object holds identifiers, scopes, and states only. It never holds a provider credential, a gateway API key, or prompt or response content.
+For most event types, the `data` object holds identifiers, scopes, and states only. The `data` object of `audit.recorded` is a copy of one audit record. Each value is a string:
+
+| Field | Value |
+| --- | --- |
+| `id`, `seq` | The record ID and its position in the audit chain |
+| `time` | The time of the change, in RFC 3339 format |
+| `actor`, `action`, `subject`, `outcome` | Who made the change, the action, its target, and `ok` or `error` |
+| `request_id` | The request ID of the change |
+| `source_ip`, `user_agent` | The client address and the `User-Agent` header of the request |
+| `prev_hash`, `hash`, `chain_version` | The hash of the record before it, the hash of this record, and the chain format version |
+
+The client address and the `User-Agent` value identify a person or a device. Protect the receiver of `audit.recorded` events as you protect the audit log. No `data` object holds a provider credential, a gateway API key, or prompt or response content.
 
 Each delivery has the header `X-Starport-Signature: sha256=<hex>`. The value is the lowercase hex HMAC-SHA256 of the raw request body, with the secret as the key. The signature has no timestamp. Compute it over the bytes that you received, before you parse the JSON, and compare it with a constant-time comparison.
 
@@ -133,13 +144,18 @@ fi
 
 **Verification:**
 
-1. Wait 5 seconds for the usage sink. Then find the sink line and the activity export row of your request ID:
+1. Find the sink line and the activity export row of your request ID. The sink writes its buffer each 5 seconds. Starport writes the durable record in the background, so the loop reads the export up to 10 times, with 1 second between reads:
 
    ```bash
+   sleep 6
    jq -c --arg id "$REQUEST_ID" 'select(.request_id == $id) | {request_id, model_used, provider, status}' "$USAGE_FILE"
-   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-     "$STARPORT_URL/api/v1/admin/activity/export?request_id=$REQUEST_ID" \
-     | jq -c '{request_id, model_used, provider, status}'
+   for attempt in 1 2 3 4 5 6 7 8 9 10; do
+     curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+       "$STARPORT_URL/api/v1/admin/activity/export?request_id=$REQUEST_ID" > export.ndjson
+     [ -s export.ndjson ] && break
+     sleep 1
+   done
+   jq -c '{request_id, model_used, provider, status}' export.ndjson
    ```
 
    Each command prints one line with your request ID. The two lines are the same.
@@ -155,18 +171,25 @@ fi
 
    The two lines are the same. To test your receiver code, use this known pair. With the secret `whsec_demo_secret` and the body `{"id":"evt-sample","type":"budget.exhausted","time":"2026-08-30T00:00:00Z","data":{"scope":"account"}}`, the header value is `sha256=45f5f4544c3390994afa396a4fe0415d0c9574a32a3e1973bd9342b3e02a5b1d`.
 
-4. Read the newest audit records. The page includes `key.create` and `key.delete`:
+4. Read the audit records of the test key. The `action` filter selects one action, and the `subject` of each record is the key ID:
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-     "$STARPORT_URL/api/v1/admin/audit?limit=5" | jq '.data | length'
+   for ACTION in key.create key.delete; do
+     curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+       "$STARPORT_URL/api/v1/admin/audit?action=$ACTION&limit=20" \
+       | jq -c --arg id "$KEY_ID" '.data[] | select(.subject == $id) | {action, subject, outcome}'
+   done
    ```
+
+   The command prints two lines, one for `key.create` and one for `key.delete`. Each line has your key ID and `"outcome": "ok"`.
 
 **If it fails:**
 
 - A `401` from `/metrics` means that the mode is `admin`. Add the admin gateway API key as a bearer credential. A `404` means that the mode is `off`.
 - The key step shows `no key was created`: send the key request again without `jq` to read the error body. A `401` or `403` means that `$STARPORT_ADMIN_KEY` is not an admin gateway API key.
 - The sink file has no line with your request ID: read `starport_usage_export_dropped_total`, and make sure that the gateway account can write the file.
+- The export has no row after 10 reads: the gateway did not write the durable record. Look in the gateway log for a usage record message with your request ID.
+- The audit step prints no line for an action: more than 20 newer records have that action. Add `&since=<RFC 3339 time>` with the time before the key step.
 - No trace with your trace ID arrives: make sure that the collector accepts OTLP HTTP at the endpoint, and that you set the endpoint before the gateway started.
 - No delivery arrives, and `dead_letters` increased: the receiver did not answer with success in three attempts. Starport does not send the event again.
 - The signatures differ: the receiver changed the body before the check, or the secrets differ.

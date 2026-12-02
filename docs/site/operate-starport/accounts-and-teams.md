@@ -69,7 +69,7 @@ Teams and grants are part of the people plane. They need a configured identity p
 | Remove a grant | `DELETE /api/v1/admin/account-grants?account_id=...&team_id=...` or `&user_id=...` | The grant is removed. |
 | Set a user role | `PUT /api/v1/admin/users/{user_id}/role` with `{"role": "member"}`, `"auditor"`, or `"admin"` | Refer to [Identity roles](identity.md#identity-roles). |
 
-A grant names exactly one user or one team. Starport does not check that the account exists when it records the grant. A team that a SCIM directory manages refuses changes through the admin API with `409`.
+A grant names exactly one user or one team. Starport does not check that the account exists when it records the grant. For a team that a SCIM directory manages, the directory owns the name, the members, and the existence of the team. The admin API refuses a rename, a delete, and a member change with `409` and `the directory manages this team. Change it in the directory.` The admin API accepts a `budget` change that sends the current `name`, and account grants to the team.
 
 A grant decides which accounts an identity session can use. A team budget meters only the gateway API keys that name the team in `team_id`.
 
@@ -99,7 +99,8 @@ Starport checks each budget that applies to the request: the account, the key, a
 | `X-Starport-Budget-Spend-Limit`, `X-Starport-Budget-Tokens-Limit` | The limit |
 | `X-Starport-Budget-Spend-Remaining`, `X-Starport-Budget-Tokens-Remaining` | The amount that is left |
 | `X-Starport-Budget-Spend-Reset`, `X-Starport-Budget-Tokens-Reset` | The end of the window, in Unix seconds |
-| `X-Starport-Budget-Spend-Scope`, `X-Starport-Budget-Tokens-Scope` | `account`, `key`, or `team` |
+| `X-Starport-Budget-Spend-Scope` | `account`, `key`, or `team` |
+| `X-Starport-Budget-Tokens-Scope` | `account` or `key` |
 
 When a budget is used up, the next request gets `402` with `permission_error` and this message. The response has no `Retry-After` header.
 
@@ -216,12 +217,16 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
      | grep -iE '^HTTP|^x-starport-budget-spend|"message"'
    ```
 
-3. Read the usage record of that request:
+3. Read the usage record of that request. Starport writes the record in the background, so the loop reads the activity up to 10 times, with 1 second between reads:
 
    ```bash
-   sleep 1
-   curl -sS "$STARPORT_URL/api/v1/admin/activity?request_id=$REQUEST_ID" \
-     -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '.data[] | {request_id, team_id, status_code}'
+   for attempt in 1 2 3 4 5 6 7 8 9 10; do
+     curl --fail-with-body -sS "$STARPORT_URL/api/v1/admin/activity?request_id=$REQUEST_ID" \
+       -H "Authorization: Bearer $STARPORT_ADMIN_KEY" > activity.json
+     jq -e '.data | length > 0' activity.json > /dev/null && break
+     sleep 1
+   done
+   jq '.data[] | {request_id, team_id, status_code}' activity.json
    ```
 
 **Expected result:**
@@ -233,7 +238,7 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 
 - `503` with `Identity is not configured for this gateway` in step 1: the gateway has no identity provider.
 - `503` with `no verified billing bound` in step 2: the catalog has no price for the model. Select another model.
-- No record in step 3: read the activity again with the same request ID.
+- No record in step 3 after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 **Related settings:**
 
