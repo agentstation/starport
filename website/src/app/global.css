@@ -46,6 +46,18 @@
 }
 
 /*
+ * The sticky docs chrome covers the top of the page: the header and the
+ * "On this page" bar on a phone, the bar alone on a tablet, nothing on a
+ * desktop. `--fd-docs-row-3` is the sum of their heights, so the skip link
+ * target and each element that takes focus inside the article stop below
+ * them. `:where` keeps the rule at zero specificity, so the heading anchors
+ * keep the scroll margin that Fumadocs gives them.
+ */
+:where(#nd-page, #nd-page *) {
+  scroll-margin-top: calc(var(--fd-docs-row-3, 0px) + 1rem);
+}
+
+/*
  * The mark. The star body and its face hold the gold on every ground, light
  * or dark, so the sticker reads the same in the splash nav, on the docs rail
  * and in the browser tab: `--mark` is the body and `--mark-ink` the face.
