@@ -40,6 +40,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
+- The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
 
 ### Catalog
 
@@ -47,6 +48,11 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The release workflow refuses a Starmap pin that is not a tag, unless the change after the nearest tag is only catalog data (#541).
 - A catalog sync that pins a Starmap commit with code changes gets the `starmap-code-change` label and does not auto-merge (#541).
 - A catalog sync updates the bundled Starmap catalog (#533).
+- A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
+
+### Site
+
+- Cmd+K and Ctrl+K open the docs search on the splash page (#559).
 
 ### Security
 
