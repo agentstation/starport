@@ -95,6 +95,11 @@ if xattr -p com.apple.quarantine ./starport >/dev/null 2>&1; then
 fi
 ```
 
+The other commands call `starport`. After you extract an archive, copy the
+binary to a directory on your `PATH`, for example
+`sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also type
+`./starport` in place of `starport`.
+
 CI tests each release archive on a native runner for each supported target.
 The job checks the checksum and the version and runs the two catalog commands below.
 It also starts a temporary gateway and stops it.
@@ -112,10 +117,9 @@ make build
 ./starport --version
 ```
 
-`make build` writes the binary to `./starport` in the repository. The other
-commands call `starport`, so copy the binary to a directory on your `PATH`, for
-example `sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also
-type `./starport` in place of `starport`.
+`make build` writes the binary to `./starport` in the repository. Copy it to a
+directory on your `PATH` as for an archive, or type `./starport` in place of
+`starport`.
 
 ## Quick start
 
@@ -246,8 +250,12 @@ curl --no-buffer --fail-with-body \
   http://127.0.0.1:7827/api/v1/chat/completions
 ```
 
-Starport streams the answer as server-sent events. Each `data:` line carries a
-chat completion chunk with part of the answer. The last line is `data: [DONE]`.
+Starport streams the answer as server-sent events. The `data:` lines carry chat
+completion chunks with parts of the answer. A successful stream ends with
+`data: [DONE]`. If the provider fails after the stream starts, the status stays
+`200` and `curl` exits `0`. The last chunk then has an `error` object and
+`"finish_reason":"error"`, and no `data: [DONE]` line follows. Treat that
+response as a failed request.
 
 If the request fails with `401` and the message
 `Provider credentials are not configured.`, the gateway has no OpenAI provider

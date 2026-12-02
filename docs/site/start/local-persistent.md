@@ -27,6 +27,8 @@ if xattr -p com.apple.quarantine ./starport >/dev/null 2>&1; then
 fi
 ```
 
+The other commands call `starport`. After you extract an archive, copy the binary to a directory on your `PATH`, for example `sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also type `./starport` in place of `starport`.
+
 To build from source, install Go 1.27.4, Node.js 24, and pnpm 11.22.0. Then run these commands:
 
 ```bash
@@ -36,7 +38,7 @@ make build
 ./starport --version
 ```
 
-`make build` writes the binary to `./starport` in the repository. The other commands call `starport`, so copy the binary to a directory on your `PATH`, for example `sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also type `./starport` in place of `starport`.
+`make build` writes the binary to `./starport` in the repository. Copy it to a directory on your `PATH` as for an archive, or type `./starport` in place of `starport`.
 
 The commands on this page use Bash. For Windows, refer to [Run the gateway from Windows PowerShell](#run-the-gateway-from-windows-powershell).
 
