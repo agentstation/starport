@@ -5,7 +5,12 @@ order: 9
 summary: Submit a video generation job, poll it, download the stored video, and reconcile a job whose provider answer is unknown.
 ---
 
-A video takes longer to make than one request can wait. Starport accepts the request at once, gives a job ID, and runs the job in the background. The caller polls the job and then downloads the video from Starport. Both families serve video jobs.
+A video takes longer to make than one request can wait. Starport gives a job ID, and the caller polls the job and then downloads the video from Starport. Both families serve video jobs.
+
+The submit call returns at one of two times:
+
+- For most models, the provider runs the job. The submit call returns after the provider accepts the job.
+- For a model that returns the video in one response, Starport runs the provider call in the background. The submit call returns after Starport records the job, before the provider answers. A disconnected caller does not stop the job.
 
 ## Turn on video jobs
 
@@ -72,11 +77,13 @@ A job object can also have these fields:
 
 ## Polling
 
-Starport asks the provider about a job only when a caller reads it. Each `GET /{video_id}` of a job that has not ended sends one status request to the provider. A `GET` of a job that has ended does not call the provider. `GET /videos` reads only the stored jobs and does not call a provider. Wait some seconds between two reads.
+Starport asks the provider about a job only when a caller reads it. Each `GET /{video_id}` of a job that has not ended sends one status request to the provider. A `GET` of a job that has ended does not ask the provider for the status. But if a completed job has no stored video, the `GET` downloads the video from the provider. `GET /videos` reads only the stored jobs and does not call a provider. Wait some seconds between two reads.
 
 One hour after `created_at`, a `GET` stops asking the provider. A job that has not ended then shows `"polling_status": "paused"`. Send `POST /{video_id}/reconcile` to ask the provider one more time. This call waits no more than 30 seconds.
 
-When Starport does not know if the provider accepted the job, the call returns `503` with a `Location` header that names the job, and the message `Provider acceptance is unconfirmed for job <id>. Check this job before submitting again.` Do not submit again. A second submit can make a second video and a second charge. Read the job at the `Location` path later. If the job shows `"reconciliation_status": "evidence_required"`, an administrator must close it. Refer to [Reconcile an unconfirmed job](#reconcile-an-unconfirmed-job).
+When Starport does not know if the provider accepted a job, the submit call returns `503` with a `Location` header that names the job, and the message `Provider acceptance is unconfirmed for job <id>. Check this job before submitting again.` Do not submit again. A second submit can make a second video and a second charge. A `GET`, a `cancel`, or a `reconcile` of that job returns the same `503` and `Location` while the acceptance stays unconfirmed. Such a job counts toward the `outstanding_jobs` limit. Tell the operator the job ID.
+
+A model that returns the video in one response works differently. Its submit call returns the job, and a `GET` returns the job object. Until Starport has the provider response, the job shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"`. This is usual while the provider call runs. If the job still shows these values after `STARPORT_JOBS_EXECUTION_TIMEOUT`, Starport lost the response, and an administrator must close the job. Refer to [Reconcile an unconfirmed job](#reconcile-an-unconfirmed-job).
 
 ## Download the video
 
@@ -139,7 +146,7 @@ When Starport does not know if the provider accepted the job, the call returns `
 - `409` from `cancel` means that the job ended, or that the model cannot stop a job.
 - `410` with `expired` means that the retention time of the video ended.
 - `429` with `outstanding job limit exceeded` means that the account has too many open jobs and batches. Wait for one to end.
-- `503` with `Provider acceptance is unconfirmed` means that Starport does not know if the job started. Step 1 then takes the job ID from the `Location` header. Read the job at that path. Do not submit again.
+- `503` with `Provider acceptance is unconfirmed` means that Starport does not know if the job started. Step 1 then takes the job ID from the `Location` header. A read of the job returns the same `503` while the acceptance stays unconfirmed. Do not submit again. Tell the operator the job ID.
 - `503` with no `Location` header, such as `Video jobs are not configured`, means that Starport did not make a job. Correct the cause before you submit again.
 - A job with `"polling_status": "paused"` needs `POST /v1/videos/{video_id}/reconcile`.
 
@@ -156,7 +163,7 @@ When Starport does not know if the provider accepted the job, the call returns `
 
 ## Reconcile an unconfirmed job
 
-Some models return the video in the response to the submit call. If Starport loses that response, it does not know if the provider made the video and charged for it. The job then shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"`. The budget reservation of the job stays open, and the job counts toward the `outstanding_jobs` limit.
+Some models return the video in one provider response. If Starport loses that response, it does not know if the provider made the video and charged for it. The job then still shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"` after `STARPORT_JOBS_EXECUTION_TIMEOUT`. The budget reservation of the job stays open, and the job counts toward the `outstanding_jobs` limit. The administrator decision applies only to a job of such a model. For a job of another model, a decision gets `409` with `Retained evidence requires administrator review.`
 
 An administrator closes the job. The administrator gets the facts from the provider, for example from its billing records, and records a decision in Starport. These routes are under `/api/v1/admin/accounts/{account_id}/videos/{video_id}` and need the `admin` scope:
 
@@ -230,10 +237,11 @@ A correction is possible for 90 days after the decision. After that, the `GET` r
 
 **Expected result:** Step 2 shows `"status": "administrator_recorded"` or `"administrator_resolved"`, and `"decision": "no_charge"`. The job shows `"status": "failed"` and no longer counts toward the `outstanding_jobs` limit. These results are derived from the code.
 
-**If it fails:** Each error has the `{"error":{"message":"...","type":"..."}}` shape.
+**If it fails:** Each error from the reconciliation routes has the `{"error":{"message":"...","type":"..."}}` shape. A refusal of the authentication check comes before the route and uses the OpenRouter error object. Refer to [Errors and limits](errors-and-limits.md#error-bodies).
 
 - `400` with `Provide the current binding and complete usage or no-charge evidence` means that the binding is old, a field is missing, or `quantities` do not match the `valuation`. Read the job again.
-- `401` with `Authenticate an administrator before accessing video reconciliation` means that the request has no gateway API key.
+- `401` with `Missing API key` and the type `authentication_error` means that the request has no gateway API key and the gateway requires authentication.
+- `401` with `Authenticate an administrator before accessing video reconciliation.` and the type `invalid_request_error` means that the request has no gateway API key or console session and the gateway does not require authentication. The anonymous caller cannot use these routes, also when its scopes include `admin`.
 - `404` with `Video job not found` means that the account ID or the job ID is incorrect.
 - `409` with `Retained evidence requires administrator review` means that the job has another decision or a provider answer. Read the job again.
 - `409` with `The 90-day correction deadline passed` means that a correction is no longer possible.
