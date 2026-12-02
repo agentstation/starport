@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, type MouseEvent as ReactMouseEvent, useEffect, useRef, useState } from 'react';
 
 import { Mascot } from '@/components/mascot';
 import { Code, Table } from '@/components/splash/code-block';
@@ -976,6 +976,17 @@ function skipToEndStatic(focus: HTMLElement) {
 
 const skipRegistry: { current: (focus: HTMLElement) => void } = { current: skipToEndStatic };
 
+// The chapter whose stage carries the Console tour. A keyboard reader who
+// travels to it lands on its heading, so the next Tab reaches the tour and
+// not the next chapter button. A pointer click keeps the focus where it is.
+const TOUR_CHAPTER = 'console';
+
+function travelFrom(event: ReactMouseEvent, index: number) {
+  const keyboard = event.detail === 0;
+  const heading = keyboard && chapters[index].id === TOUR_CHAPTER ? document.getElementById(`chapter-${TOUR_CHAPTER}-title`) : null;
+  travelRegistry.current(index, heading ?? undefined);
+}
+
 // Chapter travel for the page around the journey: the hero's scroll prompt
 // lands on the first chapter through the same drive the nav uses.
 export function travelTo(index: number) {
@@ -1046,7 +1057,9 @@ function Beat({ beat, index, final, poster }: { beat: Chapter; index: number; fi
         </span>
         {facts.status ? <em>{facts.status.badge}</em> : null}
       </p>
-      <h2 id={`chapter-${beat.id}-title`}>{facts.claim}</h2>
+      <h2 id={`chapter-${beat.id}-title`} tabIndex={beat.id === TOUR_CHAPTER ? -1 : undefined}>
+        {facts.claim}
+      </h2>
       <p className="beat-body">
         <Inline text={facts.body} />
       </p>
@@ -1143,8 +1156,6 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
       <div className="journey-stage" ref={stageRef} data-console={chapters[activeChapter].id === 'console' ? 'true' : undefined}>
         <canvas className="world" ref={canvasRef} aria-hidden="true" />
 
-        {chapters[activeChapter].id === 'console' ? <div className="console-scene"><ConsoleDemo /></div> : null}
-
         <header className="nav-shell">
           <button type="button" className="brand" onClick={() => homeRegistry.current()} aria-label="Starport. Back to the top of the page.">
             {/* The mark is decoration beside the name, so it carries no title. */}
@@ -1157,14 +1168,14 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
               const current = activeAct?.id === act.id;
               return (
                 <div key={act.id} className="act-group" data-current={current ? 'true' : undefined} style={{ '--act-start': start, '--act-end': end } as CSSProperties}>
-                  <button type="button" className="act-button" onClick={() => travelRegistry.current(members[0].index)} aria-current={current ? 'step' : undefined}>
+                  <button type="button" className="act-button" onClick={(event) => travelFrom(event, members[0].index)} aria-current={current ? 'step' : undefined}>
                     {act.label}
                   </button>
                   {members.length > 1 ? (
                     <div className="act-chapters">
                       <div className="act-chapters-row">
                         {members.map(({ beat, index }) => (
-                          <button key={beat.id} type="button" onClick={() => travelRegistry.current(index)} aria-current={index === activeChapter ? 'step' : undefined}>
+                          <button key={beat.id} type="button" onClick={(event) => travelFrom(event, index)} aria-current={index === activeChapter ? 'step' : undefined}>
                             {beat.facts.eyebrow}
                           </button>
                         ))}
@@ -1187,6 +1198,11 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
           ))}
         </div>
 
+        {/* The tour follows the Console chapter's copy in the tab order: a
+            keyboard reader who lands on the chapter heading reaches the
+            tour's controls next, before the rail. */}
+        {chapters[activeChapter].id === 'console' ? <div className="console-scene"><ConsoleDemo /></div> : null}
+
         <div className="journey-status">
           <nav className="progress-track" aria-label="Progress" ref={trackRef}>
             <span className="played" aria-hidden="true" />
@@ -1205,7 +1221,7 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
                 key={beat.id}
                 type="button"
                 style={{ left: `${(beat.start * 100).toFixed(2)}%` }}
-                onClick={() => travelRegistry.current(index)}
+                onClick={(event) => travelFrom(event, index)}
                 aria-current={index === activeChapter ? 'step' : undefined}
                 aria-label={`Chapter ${index + 1}: ${beat.facts.eyebrow}`}
               />
@@ -1246,7 +1262,7 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
         </div>
 
         {nudge >= 0 ? (
-          <button type="button" className="scroll-prompt is-next" onClick={() => travelRegistry.current(nudge)}>
+          <button type="button" className="scroll-prompt is-next" onClick={(event) => travelFrom(event, nudge)}>
             <span>Next · {chapters[nudge].facts.eyebrow}</span>
             <i aria-hidden="true">
               <svg viewBox="0 0 16 16" width="14" height="14">
