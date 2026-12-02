@@ -66,13 +66,47 @@ To set up the automation:
 
 The `Release` workflow (`.github/workflows/release.yaml`) starts when you push
 a tag that matches `v*`. Its `Release Gate` job runs the release checks before
-the build. To recover a failed release, a maintainer starts the workflow by
-hand with two required inputs: `tag`, the existing release tag, and
-`source_run_id`, the failed `Release` run that owns the exact distribution.
+the build. The gate accepts only a tag in the form `vMAJOR.MINOR.PATCH` or
+`vMAJOR.MINOR.PATCH-rc.N`. The tag must point at the current head of
+`origin/main`, and the checkout must be clean.
+
+Before you tag, update your local `main` to the head of `origin/main`. Choose
+a version that has no tag yet. Then create and push the tag:
 
 ```bash
-git tag v1.4.0
-git push origin v1.4.0
+git fetch origin
+git switch main
+git merge --ff-only origin/main
+VERSION=vX.Y.Z
+git tag "$VERSION"
+git push origin "$VERSION"
+```
+
+Replace `vX.Y.Z` with the new version. To see the existing tags, run
+`git tag --list 'v*'`.
+
+### Recover a failed release
+
+Manual recovery republishes the distribution that a failed tag run built. It
+does not rebuild the release. Use it only when all these conditions are true:
+
+- The failed `Release` run started from the tag push, and its
+  `Assemble, Verify, and Publish` job failed after it pushed the container
+  image. Only then does the `release-dist` artifact contain a container
+  digest. A run that failed earlier, for example in the `Release Gate` job,
+  leaves no usable artifact. Then fix the cause and cut a new version.
+- The artifact is less than seven days old. The workflow keeps it for seven
+  days only.
+- The artifact contains `metadata.json` with the tag, version, and commit of
+  the release, and `container-digest.txt` with the container image digest.
+- The tag still points at the head of `origin/main`, and GitHub has exactly
+  one release for the tag.
+
+Start the workflow by hand with two required inputs: `tag`, the existing
+release tag, and `source_run_id`, the ID of the failed `Release` run:
+
+```bash
+gh workflow run release.yaml -f tag="$VERSION" -f source_run_id="$FAILED_RUN_ID"
 ```
 
 Each release attaches the documentation site as
@@ -106,7 +140,7 @@ A `Release` run that a maintainer started by hand deploys nothing. Then start
 the `Site` workflow with the tag:
 
 ```bash
-gh workflow run site.yaml -f ref=v1.4.0
+gh workflow run site.yaml -f ref="$VERSION"
 ```
 
 ### Roll back
@@ -114,8 +148,10 @@ gh workflow run site.yaml -f ref=v1.4.0
 Start the `Site` workflow with an earlier release tag:
 
 ```bash
-gh workflow run site.yaml -f ref=v1.3.0
+gh workflow run site.yaml -f ref="$PREVIOUS_VERSION"
 ```
+
+Set `PREVIOUS_VERSION` to the earlier tag, for example `v1.4.1`.
 
 A failed run leaves the last deployment in place. The deploy step runs only
 after the build succeeds.
