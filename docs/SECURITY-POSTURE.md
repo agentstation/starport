@@ -283,13 +283,20 @@ suite holds the Postgres and MySQL peers. Evidence:
 ## Data flows
 
 By default, Starport sends no telemetry and phones no home. With the default
-configuration, Starport makes two kinds of outbound connection before a
+configuration, Starport makes three kinds of outbound connection before a
 client sends a request:
 
 - The default `public` catalog source polls the public Starmap catalog
   channel on GitHub each hour. Set `STARPORT_CATALOG_SOURCE=embedded` to
   use the catalog in the binary, or `file` to read a local catalog file.
-  Both kinds make no catalog connection.
+  Both kinds make no source connection. They do not stop catalog
+  acquisition.
+- Catalog acquisition runs at startup and every four hours. It is separate
+  from the source. It observes the catalog providers and reads the
+  models.dev metadata over HTTPS. To stop it, set
+  `STARPORT_CATALOG_ACQUISITION_ENABLED=false`, which stops the scheduled
+  runs, and set `STARPORT_CATALOG_ACQUISITION_SOURCES=` to an empty value,
+  which permits no source to an explicit refresh.
 - The status-page poller reads the status page of each routable
   provider whose catalog record declares one, once each minute. No
   separate setting turns it off.

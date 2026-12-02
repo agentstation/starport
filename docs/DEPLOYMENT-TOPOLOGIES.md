@@ -25,7 +25,9 @@ interval to that age. A push hop adds no interval.
 | Restricted replica egress | central server alone | providers | `starmap` | `false` | 6 hours |
 | Air-gapped mirror | none | providers inside the boundary | `file` | `false` | transfer cadence |
 
-Catalog egress carries the source reads and the provider observations.
+Catalog egress carries the source reads and the provider observations. The
+two rows with `ACQUISITION_ENABLED=false` also set `ACQUISITION_SOURCES` to an
+explicit empty value, so an explicit refresh observes no provider either.
 Inference egress carries the client requests that the gateway sends to a
 provider. A topology sets the catalog egress alone.
 
@@ -211,12 +213,18 @@ flowchart LR
   SM -->|server-sent events| BOUND
 ```
 
-**Settings.** Set `SOURCE=starmap` and `SOURCE_URL` as above, and set
-`ACQUISITION_ENABLED=false` on every replica. A false value stops scheduled
-acquisition, so the replica opens no scheduled provider connection for the
-catalog. The replica still reads its `starmap` source. An explicit refresh can
-still run the permitted acquisition sources. Set `ACQUISITION_SOURCES` to an
-empty value to permit none.
+**Settings.** Set `SOURCE=starmap` and `SOURCE_URL` as above. Set both of
+these values on every replica:
+
+```dotenv
+STARPORT_CATALOG_ACQUISITION_ENABLED=false
+STARPORT_CATALOG_ACQUISITION_SOURCES=
+```
+
+`ACQUISITION_ENABLED=false` stops scheduled acquisition only. An explicit
+refresh still runs the permitted acquisition sources. The explicit empty value
+of `ACQUISITION_SOURCES` permits no acquisition source, so no refresh observes
+a provider. The replica still reads its `starmap` source.
 
 **Request budget.** The replicas send no GitHub request and no provider
 observation. The central server owns the complete external budget.
@@ -261,7 +269,8 @@ flowchart LR
 ```
 
 **Settings.** Set `SOURCE=file` and set `SOURCE_URL` to the path of the
-transferred catalog file. Set `ACQUISITION_ENABLED=false` on every host. Leave
+transferred catalog file. Set `ACQUISITION_ENABLED=false` and an empty
+`ACQUISITION_SOURCES=` on every host, as in the restricted topology. Leave
 `SOURCE_MAX_AGE` at the transfer cadence, so the grade follows the schedule
 that the operator controls.
 
