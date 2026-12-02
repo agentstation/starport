@@ -1683,8 +1683,8 @@ immutable.
 
 A new correction must commit within the 90-day period that the reconciliation
 routes give. A correction never extends this period. An exact accepted retry
-stays idempotent after the period ends. Unresolved reservations and accepted audit evidence do not expire
-through retention cleanup.
+stays idempotent after the period ends. Unresolved reservations and accepted
+audit evidence do not expire through retention cleanup.
 
 1. Read the reconciliation inspection route.
 2. Review the first decision, the late provider evidence, the latest
@@ -1922,9 +1922,9 @@ curl --fail-with-body -o audit-verify.json \
 {"ok": false, "checked": 19, "first_seq": 12, "last_seq": 30, "broken_seq": 30, "reason": "hash does not match the record content", "anchor": {"seq": 11, "hash": "…", "row_count": 11, "reason": "prune", "recorded_at": "2026-11-30T09:00:00Z"}}
 ```
 
-The route answers `200` for a broken chain too, so `jq -e` checks `ok`. A broken
-chain prints `false` and exits with status 1. The walk stops
-at the first break, so `checked` and `last_seq` include the broken record.
+The route answers `200` for a broken chain too, so `jq -e` checks `ok`. For a
+broken chain, `jq` prints `false` and exits with status 1. The walk stops at
+the first break, so `checked` and `last_seq` include the broken record.
 
 ### Retention and anchors
 
