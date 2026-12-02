@@ -44,7 +44,7 @@ Several gateways share one egress address and follow the public channel. In a sh
 
 A shared fleet therefore counts as one poller. Each separate deployment behind the same address counts as one more poller. Every replica still needs a route to GitHub and to the providers, because any replica can take the lease.
 
-Set `STARPORT_CATALOG_SOURCE_TOKEN` to one GitHub token for the fleet. Without a token, GitHub allows 60 requests each hour for each address. With a token, GitHub allows 5,000 requests each hour for each user. All tokens of that user share the 5,000 requests. GitHub also applies secondary limits for each minute. Refer to [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+Set `STARPORT_CATALOG_SOURCE_TOKEN` to one GitHub token for the fleet. Without a token, GitHub allows 60 requests each hour for each address. With a token, GitHub allows 5,000 requests each hour for each user. All tokens of that user share the 5,000 requests. GitHub also applies secondary limits for each minute. Refer to the page "Rate limits for the REST API" in the GitHub REST API documentation.
 
 Size the fleet from the `x-ratelimit-*` response headers that GitHub returns, not from a fixed number of pollers. A changed channel adds requests, so keep capacity for publication bursts and a reserve. Starmap logs a warning when the used requests reach 80 percent of the limit. Move to a central Starmap server before the observed use comes near the limit.
 
