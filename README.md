@@ -282,7 +282,8 @@ The error names `starport auth bootstrap --recover`, which retries the
 interrupted setup.
 
 `starport serve` uses the same root, configuration, and keys. It keeps its
-configured port, and it opens no browser. Use `starport serve` for a gateway
+configured port, and it opens no browser. When another process holds that
+port, `serve` stops with an error. Use `starport serve` for a gateway
 that clients reach at one fixed port.
 [Run a persistent local gateway](docs/site/start/local-persistent.md) gives the
 complete procedure.
