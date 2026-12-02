@@ -129,6 +129,7 @@ func (c *ConsoleIdentityController) Callback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	for _, cookie := range localauth.SessionCookies(value, session, c.gate.SecureCookies(r)) {
+		// codeql[go/cookie-secure-not-set] Secure follows the request scheme in localauth.Gate.SecureCookies; a loopback HTTP console would drop a Secure cookie.
 		http.SetCookie(w, cookie)
 	}
 	log.Info().
@@ -155,6 +156,7 @@ func (c *ConsoleIdentityController) unconfigured(w http.ResponseWriter) {
 // session while every request behind it fails.
 func (c *ConsoleIdentityController) refuse(w http.ResponseWriter, r *http.Request, cause error) {
 	for _, cookie := range localauth.ClearedSessionCookies(c.gate.SecureCookies(r)) {
+		// codeql[go/cookie-httponly-not-set] Only the session marker is readable; it carries no authority, and the session credential cookie is HttpOnly.
 		http.SetCookie(w, cookie)
 	}
 	log.Warn().Err(cause).Msg("Refused an identity console session")
