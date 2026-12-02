@@ -1,11 +1,13 @@
 ---
 title: Diagnostics and observability
 area: operate-starport
-order: 5
-summary: Inspect a gateway before it starts, and read its metrics, traces, usage export, audit log, and webhook state while it runs.
+order: 7
+summary: Inspect a gateway before it starts, read its metrics, traces, usage export, audit log, and webhook state, and prove that each signal arrives.
 ---
 
 Starport gives operators read-only startup checks and five runtime signals. No signal carries a credential value, an account in a metric label, or prompt content.
+
+Each `curl` command on this page that reads an admin route needs an admin gateway API key in `$STARPORT_ADMIN_KEY`. Refer to [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key). `$STARPORT_URL` is the gateway address, for example `http://127.0.0.1:7827`.
 
 ## Startup inspection commands
 
@@ -28,30 +30,30 @@ The doctor output keeps secret values redacted. Common messages and corrections 
 | Value | Effect |
 | --- | --- |
 | `on` | The default. The scrape needs no credential. |
-| `admin` | The scrape needs a gateway key with the `admin` scope. |
+| `admin` | The scrape needs a gateway API key with the `admin` scope. |
 | `off` | The route does not exist. |
 
 Each metric name starts with `starport_`. Labels name the protocol, operation, provider, model, and outcome. Labels never carry an account or a key. These counters show lost signals.
 
 | Counter | Counts |
 | --- | --- |
-| `starport_budget_refusals_total` | Budget refusals, by scope and dimension |
+| `starport_budget_refusals_total` | Budget refusals. The label `scope` is `account`, `key`, or `team`. The label `dimension` is `spend` or `token`. |
 | `starport_usage_export_dropped_total` | Usage records that the export sink dropped |
 | `starport_webhook_dead_letters_total` | Webhook events that Starport did not deliver |
 
 ## Traces
 
-Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_ENDPOINT`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. These names have no `STARPORT_` prefix.
+Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_ENDPOINT`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. These names have no `STARPORT_` prefix. The service name is always `starport`. Starport samples each trace that has no parent, and it follows the sampling decision of an inbound parent.
 
 One chat request makes the spans `starport.request`, `starport.route_plan`, `starport.attempt`, and `starport.provider_call`. An inbound W3C `traceparent` header continues the trace of the caller.
 
 ## Usage export
 
-`STARPORT_TELEMETRY_USAGE_EXPORT` streams each finished usage record. An `http://` or `https://` value posts NDJSON batches. Another value is a file path. The sink never stops a request.
+`STARPORT_TELEMETRY_USAGE_EXPORT` streams each finished usage record. An `http://` or `https://` value posts NDJSON batches. Another value is a file path. Starport appends NDJSON lines to the file and makes it with mode `0600`. The sink never stops a request.
 
-Each batch gets three post attempts in total. After the third failure, the batch drops. The durable store keeps each record.
+The sink writes its buffer each 5 seconds and holds at most 10,000 records. Each batch gets three post attempts in total. After the third failure, the batch drops, and `starport_usage_export_dropped_total` increases. The durable store keeps each record.
 
-`GET /api/v1/activity/export` streams the records of the caller key with the `activity:read` scope. `GET /api/v1/admin/activity/export` streams the records of each key with the `admin` or `admin:read` scope. Add `format=csv` for CSV.
+`GET /api/v1/activity/export` streams the records of the caller key with the `activity:read` scope. `GET /api/v1/admin/activity/export` streams the records of each key with the `admin` or `admin:read` scope. The default format is NDJSON. Add `format=csv` for CSV. Both routes accept the filters `since` and `until` (RFC 3339 times), `model`, `provider`, `status`, `request_id`, and `guardrail`. The admin route also accepts `key_id`.
 
 ## Audit log
 
@@ -61,46 +63,104 @@ The log is tamper-evident, not tamper-proof. Each record holds a `seq`, the hash
 
 ## Webhooks
 
-Webhooks are off until `STARPORT_EVENTS_WEBHOOK_URLS` names one or more receivers. `STARPORT_EVENTS_WEBHOOK_SECRET` signs each delivery in the `X-Starport-Signature` header. Set the secret with each receiver, because an empty secret authenticates nothing. `GET /api/v1/admin/webhooks` shows the receivers, the queue depth, and the dead letter count.
+Webhooks are off until `STARPORT_EVENTS_WEBHOOK_URLS` names one or more receivers, separated by commas. `STARPORT_EVENTS_WEBHOOK_SECRET` signs each delivery. Set the secret with each receiver, because an empty secret authenticates nothing. `GET /api/v1/admin/webhooks` shows the receivers, the event types, the queue depth, and the dead letter count.
+
+The event types are `budget.exhausted`, `job.completed`, `job.failed`, `job.cancelled`, `provider.health.changed`, `key.created`, `key.deleted`, and `audit.recorded`. Each delivery is one JSON envelope:
+
+```json
+{
+  "id": "evt-<32-hex-digits>",
+  "type": "key.created",
+  "time": "2026-12-01T00:00:00Z",
+  "data": {"key_id": "<key-id>", "name": "<key-name>"}
+}
+```
+
+The `data` object holds identifiers, scopes, and states only. It never holds a provider credential, a gateway API key, or prompt or response content.
+
+Each delivery has the header `X-Starport-Signature: sha256=<hex>`. The value is the lowercase hex HMAC-SHA256 of the raw request body, with the secret as the key. The signature has no timestamp. Compute it over the bytes that you received, before you parse the JSON, and compare it with a constant-time comparison.
+
+Delivery is asynchronous and never blocks a request. Each event gets three attempts for each receiver, with a backoff that starts at 250 ms and doubles. Each attempt has a 10-second timeout. The queue holds at most 1,000 events. An event that uses all of its attempts, or that arrives at a full queue, drops and increases `starport_webhook_dead_letters_total`. Starport has no test event and does not send a dropped event again.
 
 ## Check the signals of a running gateway
 
-### Audience
+**Audience:** An operator who connects a gateway to a monitoring system.
 
-An operator who connects a gateway to a monitoring system.
+**Before you start:**
 
-### Before you start
+- Get an admin gateway API key in `$STARPORT_ADMIN_KEY`.
+- Set `STARPORT_TELEMETRY_USAGE_EXPORT` to a file path, for example `/var/lib/starport/usage.ndjson`. This procedure uses the file in `$USAGE_FILE`.
+- Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of your OpenTelemetry collector.
+- Set `STARPORT_EVENTS_WEBHOOK_URLS` and `STARPORT_EVENTS_WEBHOOK_SECRET`. Use a receiver that keeps the raw body and the `X-Starport-Signature` header of each delivery.
+- Get a gateway API key with the `chat:write` scope in `$STARPORT_API_KEY`.
+- Choose a model that a provider credential can serve, in `$MODEL`.
 
-- Get a gateway key with the `admin` scope in `$STARPORT_ADMIN_KEY`.
+**Steps:**
 
-### Steps
-
-1. Run `starport doctor --probe --json` on the gateway host.
-2. Start the gateway.
-3. Read the scrape and the webhook state.
-
-```bash
-curl -fsS <gateway-url>/metrics | grep -c '^starport_'
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" <gateway-url>/api/v1/admin/webhooks | jq '.configured, .dead_letters'
-```
-
-### Expected result
-
-The scrape count is more than zero. The webhook response shows `configured` and a dead letter count of `0`.
-
-### Verification
+1. Run `starport doctor --probe --json` on the gateway host, and then start the gateway.
+2. Read the scrape and the webhook state.
+3. Send one chat request.
+4. Create a gateway API key to make a `key.created` event, and then delete it.
 
 ```bash
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "<gateway-url>/api/v1/admin/audit?limit=5" | jq '.data | length'
+curl -fsS "$STARPORT_URL/metrics" | grep -c '^starport_'
+curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/webhooks" | jq '{configured, queue, dead_letters}'
+
+SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+curl -sS "$STARPORT_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $STARPORT_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}]}" | jq '.model'
+
+KEY_ID=$(curl -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"webhook-check"}' | jq -r '.key.id')
+curl -sS -X DELETE "$STARPORT_URL/api/v1/admin/keys/$KEY_ID" -H "Authorization: Bearer $STARPORT_ADMIN_KEY"
 ```
 
-The command returns the number of audit records in the newest page. The maximum is `5`.
+**Expected result:** The scrape count is more than zero. The webhook state shows `"configured": true` and `"dead_letters": 0`. The chat request returns a model.
 
-### If it fails
+**Verification:**
 
-A `401` from `/metrics` means that the mode is `admin`. Add the admin key as a bearer credential. A `404` means that the mode is `off`.
+1. Wait 5 seconds for the usage sink. Then compare the newest line of the sink file with the activity export row of the same request:
 
-### Related settings
+   ```bash
+   REQUEST_ID=$(tail -n 1 "$USAGE_FILE" | jq -r '.request_id')
+   tail -n 1 "$USAGE_FILE" | jq '{request_id, model_used, provider, status}'
+   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/activity/export?since=$SINCE&request_id=$REQUEST_ID" \
+     | jq '{request_id, model_used, provider, status}'
+   ```
+
+   The two outputs are the same.
+
+2. In your trace backend, find the newest trace of the service `starport`. It has the span `starport.request`, with the spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` below it.
+
+3. At the receiver, find the `key.created` delivery. Its `data.key_id` is `$KEY_ID`. Save its raw body in `body.json` and its header value in `$SIGNATURE`. Then compute the signature:
+
+   ```bash
+   echo "sha256=$(openssl dgst -sha256 -hmac "$STARPORT_EVENTS_WEBHOOK_SECRET" -hex < body.json | sed 's/^.*= //')"
+   echo "$SIGNATURE"
+   ```
+
+   The two lines are the same. To test your receiver code, use this known pair. With the secret `whsec_demo_secret` and the body `{"id":"evt-sample","type":"budget.exhausted","time":"2026-08-30T00:00:00Z","data":{"scope":"account"}}`, the header value is `sha256=45f5f4544c3390994afa396a4fe0415d0c9574a32a3e1973bd9342b3e02a5b1d`.
+
+4. Read the newest audit records. The page includes `key.create` and `key.delete`:
+
+   ```bash
+   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/audit?limit=5" | jq '.data | length'
+   ```
+
+**If it fails:**
+
+- A `401` from `/metrics` means that the mode is `admin`. Add the admin gateway API key as a bearer credential. A `404` means that the mode is `off`.
+- The sink file has no new line: read `starport_usage_export_dropped_total`, and make sure that the gateway account can write the file.
+- No trace arrives: make sure that the collector accepts OTLP HTTP at the endpoint, and that you set the endpoint before the gateway started.
+- No delivery arrives, and `dead_letters` increased: the receiver did not answer with success in three attempts. Starport does not send the event again.
+- The signatures differ: the receiver changed the body before the check, or the secrets differ.
+
+**Related settings:**
 
 - `STARPORT_TELEMETRY_METRICS` sets scrape access.
 - Refer to [Catalog updates](catalog-updates.md) for catalog freshness alerts.
