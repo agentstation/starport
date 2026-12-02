@@ -127,7 +127,7 @@ The command records a request in shared storage. The gateway that holds the publ
 
 **Before you start:**
 
-- Upgrade the gateways to the new binary with a rolling restart. The fleet keeps its retained baseline during the upgrade. Refer to [Initialize and run a fleet](fleet.md).
+- Complete the upgrade of every gateway to the new binary. Follow [Shared deployments of earlier releases](../storage/migration.md#shared-deployments-of-earlier-releases). Do not start a promotion before the upgrade is complete. The fleet keeps its retained baseline during the upgrade.
 - Make sure that a gateway of the new binary holds the publication lease. The lease holder promotes only the packaged generation of its own binary.
 - Use a host that has the fleet configuration, including its catalog settings, and the new binary.
 

@@ -114,7 +114,7 @@ Starport keeps a private copy of the original file in `<data>/.starport-path-upg
 Startup stops if paths conflict or if the previous catalog runtime lacks an ownership record.
 Use `starport config paths --json` to see the selected paths. Before startup, `legacy-default` identifies an earlier path.
 
-If startup stops because the earlier catalog runtime has no ownership record, move the runtime with the `starport migrate runtime` commands. Those commands need the `STARPORT_SCHEDULER_IDENTITY` value that the earlier runtime used. Its status shows that value. Refer to [Move the catalog runtime directory](../storage/migration.md#move-the-catalog-runtime-directory).
+If startup stops because the earlier catalog runtime has no ownership record, move the runtime with the `starport migrate runtime` commands. The `--identity` value is the `STARPORT_SCHEDULER_IDENTITY` value of the earlier configuration. If that configuration does not set it, select a new, stable value. Without an ownership record, the commands cannot verify the identity, and the result shows `identity_verified` as `false`. Save the value in the configuration file as the procedure tells you. Refer to [Move the catalog runtime directory](../storage/migration.md#move-the-catalog-runtime-directory).
 
 An earlier release can keep a provider observation without the record of how acquisition got it. The current catalog does not use such an observation. Keep a private copy of it before you remove it from the runtime. The next acquisition writes an observation that the catalog can use.
 

@@ -24,9 +24,9 @@ Each row strands the previous data. The new store does not contain the old keys,
 | Move | Support |
 | --- | --- |
 | Catalog runtime directory to a new path | `starport migrate runtime` |
-| Data of an earlier release at its old default path | Keep the old path with explicit path settings |
-| Configuration authority between local and shared | `starport config migrate` |
-| A new, empty shared deployment | `starport fleet init` |
+| Data of an earlier release at its old default path | Before an upgrade, run `starport config paths --legacy --json`. Keep the old path with explicit path settings. Refer to [Locations of earlier releases](../configure/paths.md#locations-of-earlier-releases). |
+| Configuration authority between local and shared | `starport config migrate`. It writes a configuration revision with an audit record, and it moves no storage data. Refer to [Configuration sources and precedence](../configure/precedence.md#shared-management). |
+| A new, empty shared deployment | `starport fleet init`. It moves no existing data. Refer to [Initialize and run a fleet](../operate-starport/fleet.md). |
 | A backup set to stores of the same recipe | Coordinated recovery |
 | Local recipe data to the shared recipe | Coordinated recovery into empty shared stores. Refer to [Local data to the shared recipe](#local-data-to-the-shared-recipe). |
 | A shared deployment of v1.3.0 or later to this release | Stop every replica, and upgrade every replica together. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
@@ -39,7 +39,10 @@ Each row strands the previous data. The new store does not contain the old keys,
 **Before you start:**
 
 - Stop the gateway of this instance.
-- Read the scheduler identity from the status of the original runtime.
+- Get the scheduler identity of the original runtime. Starport has no command that prints it:
+  - If the configuration sets `STARPORT_SCHEDULER_IDENTITY`, use that value.
+  - If the original runtime has no ownership record, `prepare` cannot verify an identity. Select a new, stable value. The `--json` result then shows `identity_verified` as `false`.
+  - If the original runtime has an ownership record and the configuration does not set the identity, the runtime derives its identity from a private seed in its directory. `prepare` refuses each other value, and Starport has no command that prints the derived value. Keep that runtime at its current path.
 - Create a private journal directory.
 - Keep the same catalog KV backend, deployment ID, instance ID, and scheduler identity during the move.
 - Set `STARPORT_URL` to the URL of this gateway, such as `http://127.0.0.1:7827`.
@@ -88,20 +91,6 @@ Each row strands the previous data. The new store does not contain the old keys,
 
 This command does not move Badger, SQLite, a SQL service, uploaded files, or the catalog workspace. An environment value alone cannot complete the move, because `complete` reads the configuration file.
 
-## Paths of an earlier release
-
-Before an upgrade, run `starport config paths --legacy --json`. The report lists old paths that the selected locations leave behind.
-Startup refuses such conflicts. Set explicit paths to keep the old locations.
-Refer to [Files and paths](../configure/paths.md#locations-of-earlier-releases) for the conditions for an automatic move on macOS.
-
-## Configuration authority
-
-`starport config migrate --to shared` and `starport config migrate --to local --yes` change the authority for catalog settings. They write a configuration revision with an audit record. They do not move storage data. Refer to [Configuration sources and precedence](../configure/precedence.md#shared-management).
-
-## A new shared deployment
-
-`starport fleet init` approves empty Valkey and PostgreSQL stores. Stop every gateway before you run it. It refuses application records and an earlier approval. It does not move existing data. Refer to [Initialize and run a fleet](../operate-starport/fleet.md).
-
 ## Local data to the shared recipe
 
 **Audience:** an operator who must move one local deployment from Badger, SQLite, and a file directory to Valkey, PostgreSQL, and object storage.
@@ -143,13 +132,9 @@ A local gateway does not read the recovery approval at startup, so `starport bac
 
 **Related settings:** `STARPORT_DEPLOYMENT_ID`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_SQL_MODE`, `STARPORT_FILES_BACKEND`, and `STARPORT_CATALOG_STATE_DIR`.
 
-### Join a second replica
+**Join a second replica:** Use the same target configuration with a different `STARPORT_INSTANCE_ID` and a new, empty catalog state directory. Do not run `backup prepare`, `backup activate`, or `fleet init` again. The replica loads the catalog generation that the activation accepted and accepts the same keys. Run `starport auth rotate` on the replica to make its local admin token. Refer to [Add a replica](../operate-starport/fleet.md#add-a-replica).
 
-Use the same target configuration with a different `STARPORT_INSTANCE_ID` and a new, empty catalog state directory. Do not run `backup prepare`, `backup activate`, or `fleet init` again. The replica loads the catalog generation that the activation accepted and accepts the same keys. Run `starport auth rotate` on the replica to make its local admin token. Refer to [Add a replica](../operate-starport/fleet.md#add-a-replica).
-
-### Roll back
-
-You can roll back while the local stores are unchanged.
+**Roll back:** You can roll back while the local stores are unchanged.
 
 1. Stop and fence every shared gateway.
 2. Remove the local fence, and start the local gateway with the local configuration.
@@ -157,16 +142,15 @@ You can roll back while the local stores are unchanged.
 
 The local gateway serves the records of the capture. Records that the shared deployment wrote after activation stay in the shared stores. The local deployment does not receive them. Reconcile that usage and spend separately.
 
-### Limits
+**Limits:**
 
-- The tests do not cover team budget history in this move.
 - After the move, the shared catalog head has a recovery origin and no refresh lease. The first gateway that gets the lease publishes the same generation again at the next revision. A baseline promotion after the move completes only while a running gateway holds the refresh lease.
 - If you ran `starport migrate runtime prepare` on the local deployment, its receipt moves too. On the shared target, the same operation ID then refuses because the store identity is different. Use a new operation ID.
 - This release does not qualify this move for production.
 
 ## Shared deployments of earlier releases
 
-Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release never reads unprefixed records, and it never copies them.
+This section is the upgrade procedure for a shared deployment. Complete it before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release never reads unprefixed records, and it never copies them.
 
 **A shared deployment of v1.3.0 or later.** It uses the namespace of this release. Upgrade every replica together:
 
