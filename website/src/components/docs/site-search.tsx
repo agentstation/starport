@@ -16,7 +16,7 @@ import {
 } from 'react';
 
 import { DocsSearch, SEARCH_INDEX_URL, type SearchIndex, type SearchText, searchTextUrl } from '@/lib/docs-search';
-import { type SearchOutcome, searchKey, searchView } from '@/lib/docs-search-view';
+import { type SearchOutcome, searchKey, searchPick, searchView } from '@/lib/docs-search-view';
 
 // The search dialog. It is part of the page script, so a click or the hot
 // key shows it and focuses its input at once. The reader can type while the
@@ -82,6 +82,7 @@ async function find(query: string): Promise<Item[]> {
 function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const [query, setQuery] = useState('');
   const [outcome, setOutcome] = useState<SearchOutcome<Item>>();
@@ -123,6 +124,12 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
       clearTimeout(timer);
     };
   }, [open, query, searching]);
+
+  // New results start at the top of the list, where their first result is
+  // active.
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [outcome]);
 
   const view = searchView(query, outcome, activeId);
   const { loading, items, failed, active, status } = view;
@@ -213,6 +220,7 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
           ) : null}
           {items ? (
             <div
+              ref={listRef}
               id={listId}
               role="listbox"
               aria-label="Results"
@@ -230,9 +238,15 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
                   id={`${listId}-${index}`}
                   role="option"
                   aria-selected={item === active}
-                  onPointerMove={() => setActiveId(item.id)}
-                  onClick={() => select(item)}
-                  className={`group relative shrink-0 cursor-pointer overflow-hidden rounded-lg px-2.5 py-2 text-start text-sm select-none ${item === active ? 'bg-fd-accent text-fd-accent-foreground' : ''}`}
+                  aria-disabled={loading || undefined}
+                  onPointerMove={() => {
+                    if (searchPick(view, item)) setActiveId(item.id);
+                  }}
+                  onClick={() => {
+                    const picked = searchPick(view, item);
+                    if (picked) select(picked);
+                  }}
+                  className={`group relative shrink-0 overflow-hidden ${loading ? 'cursor-progress' : 'cursor-pointer'} rounded-lg px-2.5 py-2 text-start text-sm select-none ${item === active ? 'bg-fd-accent text-fd-accent-foreground' : ''}`}
                 >
                   <ItemBody item={item} />
                 </div>

@@ -3,8 +3,8 @@
 //
 // A search runs after each change to the input. Until it ends, the list
 // keeps the results of the previous text, so the dialog does not flash. Those
-// results are stale: no option is active, and the arrow keys and Enter do
-// nothing, because the reader cannot know which result a key would open.
+// results are stale: no option is active, and the arrow keys, Enter, and a
+// click do nothing, because the reader cannot know which result would open.
 
 export type SearchOutcome<T> = { query: string; items: T[] } | { query: string; failed: true };
 
@@ -36,6 +36,12 @@ export function searchView<T extends { id: string }>(
   else if (items) status = items.length === 0 ? 'No results found' : `${items.length} results`;
 
   return { loading, items, failed, active, status };
+}
+
+// The result that a click or a pointer opens or makes active, or undefined
+// while a search runs: a stale result must not open for the new text.
+export function searchPick<T>(view: SearchView<T>, item: T): T | undefined {
+  return view.loading ? undefined : item;
 }
 
 export type SearchKeyAction<T> = { move: T } | { open: T };

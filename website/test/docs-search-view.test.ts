@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type SearchOutcome, searchKey, searchView } from '../src/lib/docs-search-view';
+import { type SearchOutcome, searchKey, searchPick, searchView } from '../src/lib/docs-search-view';
 
 const scim = { id: 'identity', url: '/docs/operate-starport/identity' };
 const audit = { id: 'audit', url: '/docs/operate-starport/audit' };
@@ -32,6 +32,13 @@ describe('searchView', () => {
     expect(searchKey(view, 'Enter')).toBeUndefined();
     expect(searchKey(view, 'ArrowDown')).toBeUndefined();
     expect(searchKey(view, 'ArrowUp')).toBeUndefined();
+  });
+
+  // The reader replaced SCIM with backup and clicked the SCIM row before the
+  // new search ended. The click opened the SCIM result.
+  it('opens nothing on a click while the results are for an earlier text', () => {
+    expect(searchPick(searchView('backup', done, undefined), scim)).toBeUndefined();
+    expect(searchPick(searchView('SCIM', done, undefined), audit)).toBe(audit);
   });
 
   it('opens nothing on Enter before the first results arrive', () => {
