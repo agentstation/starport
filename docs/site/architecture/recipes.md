@@ -20,6 +20,7 @@ The checks on this page use these variables. Set the ones that your target needs
 - `STARPORT_URL`: the base URL of the gateway, such as `http://127.0.0.1:7827`.
 - `STARPORT_ADMIN_KEY`: a gateway API key with the admin role. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
 - `STARMAP_URL`: the HTTPS URL of a Starmap server, for T1 and T5.
+- `STARPORT_CATALOG_SOURCE_API_KEY`: the credential that the gateway sends to the Starmap server, for T5.
 
 ## Latency profiles
 
@@ -183,6 +184,7 @@ Valkey Cluster, MySQL, and Redis are not qualified. The fleet refuses MySQL and 
 **Checks:** Run these commands on one replica:
 
 ```bash
+set -o pipefail
 starport doctor --probe --json | jq '.ok'
 curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/status" \
@@ -217,12 +219,15 @@ One internal Starmap server defines catalog membership for one or more Starport 
 **Checks:**
 
 ```bash
+set -o pipefail
 curl -fsS "$STARMAP_URL/api/v1/ready"
+curl -fsS -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" \
+  "$STARMAP_URL/api/v1/catalog/manifest" | jq -er '.generation_id'
 curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.runtime.source_kind'
+  "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.runtime.source_kind, .route_validation.accepted.generation_id'
 ```
 
-The second command prints `"starmap"`.
+The readiness route is public. The manifest request uses the source API key, so its generation ID proves the credential. The last command prints `"starmap"` and the accepted generation ID of the gateway. To prove that the gateway accepts new publications, refer to [Connect replicas to a central server](../operate-starmap/central-server.md#connect-replicas-to-a-central-server).
 
 **Recovery:** A gateway keeps its accepted catalog and continues to route when the server stops. With the `require_authority` startup policy, the gateway keeps the catalog but refuses new requests after the authority permission expires. Refer to [Authority](../catalog-lifecycle/observations-and-authority.md#authority). Recover each gateway with the procedure of its recipe. Recover the server with [Starmap state recovery and unrecognized journals](../operate-starmap/journals-and-recovery.md).
 
@@ -241,6 +246,7 @@ No host inside the boundary reaches GitHub. An operator moves a verified catalog
 **Checks:**
 
 ```bash
+set -o pipefail
 curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.runtime.source_kind, .freshness.catalog'
 ```
