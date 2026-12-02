@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,8 +119,13 @@ func (r *repository) Get(ctx context.Context, account, id string) (Job, error) {
 	return decodeJob(data)
 }
 
-// List returns the newest jobs first so callers can find recent submissions.
-// Storage key order does not define this order.
+// List returns the newest limit jobs first so callers can find recent
+// submissions. Storage key order does not define this order.
+//
+// A job key encodes the identifier and not the creation time, so no backend
+// scans an account in creation order. List therefore reads the whole account
+// set and sorts it before it truncates. A scan bounded to limit keys would
+// drop an arbitrary subset, which can hold the newest job.
 func (r *repository) List(ctx context.Context, account string, limit int) ([]Job, error) {
 	if strings.TrimSpace(account) == "" {
 		return nil, nil
@@ -128,23 +133,25 @@ func (r *repository) List(ctx context.Context, account string, limit int) ([]Job
 	if limit <= 0 {
 		limit = defaultListLimit
 	}
-	records, err := readRecordsUnder(ctx, r.store, accountPrefix(account), limit, decodeJob, "job")
+	records, err := readRecordsUnder(ctx, r.store, accountPrefix(account), 0, decodeJob, "job")
 	if err != nil {
 		return nil, err
 	}
 	sortNewestFirst(records)
-	return records, nil
+	// A Valkey scan can return one key twice. The sort puts copies side by side.
+	records = slices.CompactFunc(records, func(a, b Job) bool { return a.ID == b.ID })
+	return records[:min(limit, len(records))], nil
 }
 
 // sortNewestFirst breaks a tie on the identifier. Two jobs submitted inside
 // the same clock tick would otherwise swap places between two reads of the
 // same unchanged data.
 func sortNewestFirst(records []Job) {
-	sort.Slice(records, func(i, j int) bool {
-		if !records[i].CreatedAt.Equal(records[j].CreatedAt) {
-			return records[i].CreatedAt.After(records[j].CreatedAt)
+	slices.SortFunc(records, func(a, b Job) int {
+		if order := b.CreatedAt.Compare(a.CreatedAt); order != 0 {
+			return order
 		}
-		return records[i].ID < records[j].ID
+		return strings.Compare(a.ID, b.ID)
 	})
 }
 

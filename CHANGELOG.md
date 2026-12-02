@@ -34,6 +34,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A provider-polled video job whose asset fetch does not succeed stops the fetch at the retention deadline. After the deadline, `asset_status` is `expired` and the content route answers 410 (#558).
 - The batch list returns the newest batches. Before, it could omit the newest batch of an account with more than 100 batches (#558).
 - The docs do not claim a backoff between provider polls. The caller sets the poll cadence, and the job lifetime limits automatic polls (#558).
+- The video job list returns the newest jobs. Before, it could omit the newest job of an account with more than 100 video jobs (#561).
 
 ### Console
 
