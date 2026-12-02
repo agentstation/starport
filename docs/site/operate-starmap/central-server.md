@@ -70,7 +70,7 @@ The health, readiness, and OpenAPI routes need no credential. A provider credent
 
 ## Publication to replicas
 
-A replica opens one stream connection to the server at its first source read. In a fleet, the replica that holds the catalog lease reads the source. The server sends each new publication on that stream, so a push hop adds no poll interval to the freshness age. A stream that fails three times in a row falls back to a poll.
+In the `automatic` source refresh mode, a replica opens one stream connection to the server at its first source read. In the `manual` mode, a replica reads the server once for each refresh run and opens no stream. In a fleet, the replica that holds the catalog lease reads the source. The server sends each new publication on that stream, so a push hop adds no poll interval to the freshness age. A stream that fails three times in a row falls back to a poll.
 
 A `401` or a `403` from the server stops the subscription of the replica. Starport has no channel that tells the subscription about a new credential. Correct `STARPORT_CATALOG_SOURCE_API_KEY` as in step 5 of the procedure below, and then restart the replica.
 
@@ -128,19 +128,22 @@ On the server, alert on `channel_freshness`, `source_check_freshness`, and `fall
    ```
 
 6. Restart each replica.
-7. Read the server readiness, and then the readiness and the catalog status of each replica. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
+7. Read the server readiness and the server manifest with the replica credential. Then read the readiness and the catalog status of each replica. Set `$STARPORT_CATALOG_SOURCE_API_KEY` from the secret store. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
    ```bash
    curl -fsS https://starmap.internal.example/api/v1/ready
+   curl -fsS -o manifest.json -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" \
+     https://starmap.internal.example/api/v1/catalog/manifest \
+     && jq -er '.generation_id' manifest.json
    curl -fsS "$STARPORT_URL/health/ready"
    curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
      "$STARPORT_URL/api/v1/admin/catalog/status" \
      && jq '{source: .runtime.source_kind, lease: .runtime.lease, source_health, check: .freshness.source_check, accepted: .route_validation.accepted.generation_id}' status.json
    ```
 
-**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. These results do not prove the credential: the server readiness route is public, and a replica stays ready on its accepted head.
+**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. The manifest request prints the generation ID of the server. This request is the credential proof, because the manifest route refuses a request without a valid credential. The server readiness route is public, and a replica stays ready on its accepted head. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. Starport makes its own generation from the server generation, so the two IDs are different.
 
-The credential proof is on the replica that reads the server. It shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway. On that replica, `source_health` is `ok` and `check` is `current`. A start sets `source_health` to `unknown`, and a failed read sets it to `unavailable`. A failed read also updates the check time, so `check` alone is not proof. If `source_health` stays `unknown`, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) on that replica, and read it again.
+The replica status does not prove a current read of the server. After one successful read, `source_health` can stay `ok` and `check` can stay `current` while the server fails. To prove publication, use the replica that shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway. Record its accepted generation ID. When the manifest request shows a new generation ID, make sure that the accepted ID of that replica changes too. In the `manual` mode, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) first. The provider observations of the replica can also change the accepted ID.
 
 **If it fails:**
 
