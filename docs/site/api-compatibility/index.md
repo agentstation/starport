@@ -20,7 +20,7 @@ An SDK sends a gateway API key in the `Authorization: Bearer` header. A provider
 
 A model can be in the Starmap catalog and still not be callable. The model routes list only the models that this gateway can route for your key. Use a model ID from that list in a request.
 
-## Topics in this area
+## Reading order
 
 1. [Supported API surfaces](surfaces.md): the routes of each family, their scopes, authentication, and the model lists.
 2. [Connect an SDK](sdks.md): base URLs, the tested SDK versions, SDK examples, and streaming.

@@ -184,7 +184,7 @@ A correction is possible for 90 days after the decision. After that, the `GET` r
 
 **Audience:** an administrator who closes a video job that shows `"submission_status": "unconfirmed"`.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_ADMIN_KEY`. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key). Get the account ID and the job ID. Get evidence from the provider that it did not charge for the job.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_ADMIN_KEY`. The key needs the `admin` scope. Refer to [Gateway API keys](../start/keys-and-roles.md#gateway-api-keys). Get the account ID and the job ID. Get evidence from the provider that it did not charge for the job.
 
 **Steps:**
 
