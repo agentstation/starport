@@ -17,7 +17,7 @@ File storage is on by default. The gateway keeps the bytes in the `filesystem` b
 | `STARPORT_FILES_RETENTION` | `720h` (30 days) | How long a file stays readable. An upload can ask for a shorter time, not a longer one. |
 | `STARPORT_FILES_SWEEP_INTERVAL` | `1h` | How often the gateway removes the bytes of expired and deleted files. An expired file reads as not found at once. |
 
-An operator can also set a `stored_bytes` limit on an account or on a gateway API key. The limit is the total size of the files that the account or key keeps.
+An operator can also set a `stored_bytes` limit on an account or on a gateway API key. Starport counts the stored bytes for each account, not for each key. An upload must fit in the tightest limit that applies: the account limit, and the key limit of the uploading key. Thus a key limit caps the total size of all the files of the account when that key uploads.
 
 ## Scopes and access
 
@@ -61,7 +61,7 @@ The `status` value is `processed` when the file is readable, and `uploaded` whil
 
 - `GET /v1/files/{file_id}` returns the file object.
 - `GET /v1/files/{file_id}/content` returns the bytes with `Content-Type: application/octet-stream` and a `Content-Disposition` header that has the file name.
-- `GET /v1/files` returns `{"object":"list","data":[...],"first_id":"...","last_id":"...","has_more":false}`. The query parameters are `purpose`, `order` (`desc` by default, or `asc`), `after` (a file ID), and `limit` (1 to 1000, 100 by default). To get the next page, send the `last_id` value as `after`.
+- `GET /v1/files` returns `{"object":"list","data":[...],"first_id":"...","last_id":"...","has_more":false}`. The query parameters are `purpose`, `order` (`desc` by default, or `asc`), `after` (a file ID), and `limit` (1 to 1000, 100 by default). To get the next page, send the `last_id` value as `after`. The list reads at most 1,000 readable files of the account. It then filters them by `purpose`, sorts them by creation time, applies `after`, and cuts the page at `limit`. An account with more than 1,000 files can get `has_more: false` before the list shows each file. Starport ignores an `after` ID that is not in those 1,000 files.
 - `DELETE /v1/files/{file_id}` returns `{"id":"file-<id>","object":"file","deleted":true}`.
 
 ## Attach a stored file to a request
@@ -120,7 +120,7 @@ A `filename` field in the part replaces the stored file name. An unknown file ID
 
 - `400` with `The purpose is not one this gateway serves` lists the purposes that an upload can use.
 - `400` with `The request carries no file part` means that the form has no `file` field.
-- `413` with `upload exceeds the configured byte bound` means that the file is larger than `STARPORT_FILES_MAX_UPLOAD_BYTES`.
+- `413` with `upload exceeds the configured byte bound` means that the complete multipart body is larger than `STARPORT_FILES_MAX_UPLOAD_BYTES`. The form fields and part headers count against the limit, not only the file.
 - `413` with `The stored file limit for this account is full` means that the `stored_bytes` limit is full. Delete a file. Refer to [Resource failures](../troubleshoot/resource-failures.md).
 - `503` with `File storage is not configured` means that the gateway has no file store.
 
