@@ -1,15 +1,15 @@
 ---
 title: Errors and limits
 area: api-compatibility
-order: 3
-summary: Read the error body of each API family, and learn the status codes for authentication, scopes, rate limits, budgets, request size, and guardrails.
+order: 10
+summary: Read the error body of each API family, tell gateway refusals from provider failures, and learn the rate limits, budgets, request limits, and guardrails.
 ---
 
-Starport writes each error in the format of the API family that the client called. A client of the OpenAI family gets an OpenAI error object. A client of the OpenRouter family gets an OpenRouter error object.
+Starport writes an error in the format of the route that the client called. This topic gives the error bodies, the status codes, and the limits that cause a refusal.
 
 ## Error bodies
 
-OpenAI family, under `/v1`:
+The OpenAI family, under `/v1`, writes an OpenAI error object:
 
 ```json
 {
@@ -22,7 +22,7 @@ OpenAI family, under `/v1`:
 
 The object can also contain `param` and `code`.
 
-OpenRouter family, under `/api/v1`:
+The OpenRouter client routes write an OpenRouter error object. These routes are chat completions, embeddings, reranking, images, audio, videos, and the model, provider, author, and catalog routes. The refusals of the authentication, scope, rate limit, budget, and request size checks also use this object on all of `/api/v1`.
 
 ```json
 {
@@ -36,33 +36,63 @@ OpenRouter family, under `/api/v1`:
 
 The OpenRouter `code` is the HTTP status. The `error_type` value is the same as the OpenAI `type` value.
 
+The management routes under `/api/v1` write the plain error object `{"error":{"message":"...","type":"..."}}` after the request passes the checks. These routes are presets, activity, BYOK, shared credentials, and the admin routes. `/v1/files` also writes this object.
+
 ## Status codes
 
-| Status | Type | Message or cause |
-| --- | --- | --- |
-| `400` | `invalid_request_error` | The request is not valid. A guardrail refusal also uses `400`. |
-| `401` | `authentication_error` | `Not authenticated` |
-| `402` | `permission_error` | `Insufficient quota: <scope> <dimension> budget exhausted for the current <interval> window` |
-| `403` | `permission_error` | `Insufficient API key scope` or `Admin access required` |
-| `404` | `not_found_error` | `The requested endpoint does not exist`, or a resource does not exist |
-| `405` | `invalid_request_error` | `Method not allowed` |
-| `413` | `invalid_request_error` | `Request body is <n> bytes, above the <limit> byte limit` |
-| `429` | `rate_limit_error` | `Rate limit exceeded: <scope> request limit` |
-| `503` | `server_error` | For example, `The catalog is not available.` |
+Starport refuses some requests before it calls a provider. Other errors come from the provider. A provider error and a gateway refusal can have the same status, so read the message.
 
-A `402` error is a budget refusal, not a provider payment error. The `<scope>` value is `account`, `key`, or `team`.
+### Gateway refusals
+
+| Status | Type | Message | Cause |
+| --- | --- | --- | --- |
+| `400` | `invalid_request_error` | Changes with the request | The request is not valid. The `param` field can name the bad field. |
+| `400` | `guardrail_refusal` | `guardrail <check> refused the <request or response>: <reason>` | A guardrail refused the text. Refer to [Guardrails](#guardrails). |
+| `401` | `authentication_error` | `Missing API key`, `Invalid API key`, or `API key has expired` | The gateway API key is missing, unknown, or expired. |
+| `401` | `authentication_error` | `Not authenticated` | The route needs a caller and the request has none. |
+| `401` | `authentication_error` | `Provider credentials are not configured.` | The gateway API key is valid, but the gateway has no provider credential for the selected provider. Add a provider credential, or select another model. |
+| `402` | `permission_error` | `Insufficient quota: <scope> <dimension> budget exhausted for the current <interval> window` | A gateway budget is empty. Refer to [Budgets](#budgets). |
+| `403` | `permission_error` | `Insufficient API key scope`, `Admin access required`, `API key is disabled`, or `Account or key access denied` | The key cannot use the route. |
+| `404` | `not_found_error` | `The requested endpoint does not exist`, or a message that names the missing resource | The route, model, preset, file, or job does not exist for this account. |
+| `405` | `invalid_request_error` | `Method not allowed` | The route does not accept the HTTP method. |
+| `409` | `account_selection_required` | `Select an account with X-Starport-Account-ID` | A console session can use more than one account. Send the `X-Starport-Account-ID` header. |
+| `413` | `invalid_request_error` | `Request body is <n> bytes, above the <limit> byte limit` or `Request body is above the <limit> byte limit` | The body is larger than the limit. Refer to [Request limits](#request-limits). |
+| `429` | `rate_limit_error` | `Rate limit exceeded: <account or key> request limit` | A gateway request limit is full. The response has a `Retry-After` header. |
+| `503` | `service_unavailable` | `routing error for model <model>: ...` | No route can serve the request now. |
+| `503` | `server_error` | `The catalog is not available.` or `Authorization is temporarily unavailable` | The gateway cannot read the catalog or its key store. The response has a `Retry-After` header. |
+| `504` | No body | No message | The request did not finish in `STARPORT_SERVER_REQUEST_TIMEOUT`. |
+
+### Provider failures
+
+Starport changes each provider failure into one status. The message comes from the provider failure.
+
+| Status | Type | Cause |
+| --- | --- | --- |
+| `401` | `authentication_error` | The provider refused the provider credential. |
+| `402` | `permission_error` | The provider reported a billing or quota failure. |
+| `403` | `permission_error` | The provider refused the request. |
+| `404` | `not_found_error` | The provider does not know the model or resource. |
+| `408` | `invalid_request_error` | The client cancelled the request. |
+| `429` | `rate_limit_error` | The provider rate limit is full. The response has no `Retry-After` header. |
+| `502` | `service_unavailable` | Starport cannot reach the provider. |
+| `503` | `service_unavailable` | The provider is not available. |
+| `504` | `service_unavailable` | The provider did not answer in time. |
+
+A `402` refusal with the `Insufficient quota:` message is a gateway budget. A `429` refusal with the `Rate limit exceeded:` message and a `Retry-After` header is a gateway request limit. Other `401`, `402`, and `429` errors come from the provider.
 
 ## Rate limits
 
-Starport counts requests for each account, key, and team that has a request limit. The tightest limit sets the response headers:
+Starport counts requests for each account and each key that has a request limit. If a key has no request limit of its own, the deployment default applies to the key. A team has no request limit. A team limit applies only to budgets.
+
+The tightest limit sets these response headers:
 
 | Header | Meaning |
 | --- | --- |
 | `X-RateLimit-Limit` | The request limit of the window |
 | `X-RateLimit-Remaining` | The requests that remain in the window |
-| `X-RateLimit-Reset` | The end of the window |
-| `X-RateLimit-Scope` | `account`, `key`, or `team` |
-| `Retry-After` | Seconds to wait. A `429` response adds it. |
+| `X-RateLimit-Reset` | The end of the window, in Unix seconds |
+| `X-RateLimit-Scope` | `account` or `key` |
+| `Retry-After` | Seconds to wait. Only a `429` refusal from the gateway request limit adds it. |
 
 | Setting | Default |
 | --- | --- |
@@ -70,7 +100,7 @@ Starport counts requests for each account, key, and team that has a request limi
 | `STARPORT_RATE_LIMITING_DEFAULT_REQUESTS_PER_MINUTE` | `60` |
 | `STARPORT_RATE_LIMITING_WINDOW_SIZE` | `1m` |
 
-A `429` response tells the client to wait. Send the request again after the `Retry-After` value.
+After a gateway `429` refusal, send the request again after the `Retry-After` value. A provider `429` error has no `Retry-After` header. Use a backoff in the client for it.
 
 ## Budgets
 
@@ -89,28 +119,76 @@ A cache hit does not skip a required budget check. Refer to [Keys and roles](../
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `STARPORT_SERVER_MAX_REQUEST_SIZE` | `33554432` | The largest request body in bytes. A larger body gets `413`. |
-| `STARPORT_SERVER_REQUEST_TIMEOUT` | `60s` | The time limit of one request |
-| `STARPORT_FILES_MAX_UPLOAD_BYTES` | `536870912` | The largest file upload in bytes |
+| `STARPORT_SERVER_MAX_REQUEST_SIZE` | `33554432` | The largest request body in bytes on each route except `/v1/files`. A larger body gets `413`. |
+| `STARPORT_FILES_MAX_UPLOAD_BYTES` | `536870912` | The largest body of a `POST /v1/files` upload in bytes. The limit applies to the full multipart body. |
+| `STARPORT_SERVER_REQUEST_TIMEOUT` | `60s` | The time limit of one request. A streaming chat or Responses request stops this limit when the stream starts. |
+
+The `413` message gives the body size when the client sends a `Content-Length` header. Without the header, the message gives only the limit. The file upload limit has its own `413` message. Refer to [Files](files.md).
 
 ## Guardrails
 
-Guardrails are off until `STARPORT_GUARDRAILS_CHECKS` names a check. The `pii` check finds email addresses, phone numbers, card numbers, and US social security numbers. Its mode is `redact` (the default) or `refuse`. The `moderation` check sends the text to a moderation model and refuses a score at or above the threshold.
+A guardrail checks the text of a chat completion request on both families and of a `/v1/responses` request. It checks the prompt before the provider call and the reply after it. It reads text parts only. Guardrails are off until `STARPORT_GUARDRAILS_CHECKS` names a check.
+
+| Check | Effect |
+| --- | --- |
+| `pii` | Finds email addresses, phone numbers, card numbers, and US social security numbers. In `redact` mode (the default), it replaces each one with `[redacted-email]`, `[redacted-phone]`, `[redacted-card]`, or `[redacted-ssn]`. In `refuse` mode, it refuses the text. |
+| `moderation` | Sends the text to a moderation model. It refuses a category score at or above the threshold. |
 
 ```dotenv
 STARPORT_GUARDRAILS_CHECKS=pii,moderation
 STARPORT_GUARDRAILS_PII_MODE=redact
 STARPORT_GUARDRAILS_MODERATION_MODEL=<provider>/<moderation-model>
+STARPORT_GUARDRAILS_MODERATION_THRESHOLD=0.5
 ```
 
-A refusal returns `400` with the check name. A check that cannot run refuses the text. The moderation model must be a callable offering, and its call has its own usage record. Refer to the [operator guide](../../OPERATOR-GUIDE.md#guardrails).
+`STARPORT_GUARDRAILS_MODERATION_THRESHOLDS` sets one threshold for each category, as `<category>=<score>` pairs. A check that cannot run refuses the text. The moderation model must be a callable offering. Its call has its own usage record.
+
+A refusal returns `400` with the type `guardrail_refusal`. In a stream, Starport checks the reply in windows of 8 KiB. A refusal in a stream stops the stream. On the OpenAI family, the `[DONE]` line does not come. On the OpenRouter family, one last chunk holds the error.
+
+The usage record of each checked request has `guardrail_verdict` (`allow`, `redact`, or `refuse`) and `guardrail_check`. `GET /api/v1/admin/info` shows the configured checks in `guardrails.checks` and the PII mode in `guardrails.pii_mode`. This route needs the `admin` or `admin:read` scope.
+
+### Verify a guardrail
+
+**Audience:** an operator who turns on a guardrail, or a developer who tests a gateway with guardrails.
+
+**Before you start:** The operator sets `STARPORT_GUARDRAILS_CHECKS=pii` and restarts the gateway. Set `STARPORT_URL` and `STARPORT_API_KEY`. The key needs the `chat:write` and `activity:read` scopes. The examples use synthetic data only.
+
+**Steps:**
+
+1. Send a prompt with a synthetic email address:
+
+   ```bash
+   curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"model":"<provider>/<model>","messages":[{"role":"user","content":"Repeat this text: contact jane@example.com"}]}' \
+     "$STARPORT_URL/v1/chat/completions"
+   ```
+
+2. Read the newest redacted request in the activity:
+
+   ```bash
+   curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_API_KEY" \
+     "$STARPORT_URL/api/v1/activity?guardrail=redact" | jq '.data[0] | {guardrail_verdict, guardrail_check}'
+   ```
+
+**Expected result:** In `redact` mode, the provider gets `[redacted-email]` in place of the address, so the reply cannot repeat the address. The activity record shows `"guardrail_verdict": "redact"` and `"guardrail_check": "pii"`. In `refuse` mode, step 1 returns `400`:
+
+```json
+{
+  "error": {
+    "message": "guardrail pii refused the request: personal identifiers found: email",
+    "type": "guardrail_refusal"
+  }
+}
+```
+
+**If it fails:** A request without a verdict means that the gateway did not load the check. Ask the operator to read `guardrails.checks` in `GET /api/v1/admin/info`, and to restart the gateway after a change. A `400` refusal for each request with the `moderation` check can mean that the moderation model cannot run. Make sure that the moderation model is in the model list. Refer to [Moderation](embeddings-and-ranking.md#moderation) to call the model directly.
+
+**Related settings:** `STARPORT_GUARDRAILS_CHECKS`, `STARPORT_GUARDRAILS_PII_MODE`, `STARPORT_GUARDRAILS_MODERATION_MODEL`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLD`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLDS`.
 
 ## Limitations
 
-- Neither family has a `/messages` route.
-- The OpenRouter family has no image edit, audio translation, moderation, file, or batch route.
-- The model lists show only routable offerings. A catalog model without a price, a ready adapter, or support is not in the list.
-- A listed model can still fail at the provider. The model list does not test credentials.
-- Discovery readiness is always `unknown` in this release.
-
-Refer to [Supported API surfaces](surfaces.md) for each route.
+- A listed model can still fail at the provider. The model list does not test provider credentials.
+- Some routes are only in one family. Refer to [Routes that do not exist](surfaces.md#routes-that-do-not-exist).
