@@ -2,7 +2,7 @@
 title: Keys and roles
 area: start
 order: 3
-summary: Compare gateway API keys, scopes, the local admin token, console sessions, and provider inference credentials.
+summary: Compare gateway API keys, scopes, the local admin token, console sessions, and provider credentials.
 ---
 
 Starport uses four kinds of secret. Each secret proves a different fact, so each has a different owner and lifetime.
@@ -11,28 +11,51 @@ Starport uses four kinds of secret. Each secret proves a different fact, so each
 
 | Secret | Proves | Owner | Stored as |
 | --- | --- | --- | --- |
-| Gateway API key | The client identity and its scopes | An account | A SHA-256 hash |
+| Gateway API key | The client identity and its scopes | An account | A SHA-256 lookup hash |
 | Local admin token | Presence at the gateway machine | The machine | One file, mode `0600` |
 | Console session | A browser that a grant admitted | The browser | A signed HttpOnly cookie |
-| Provider inference credential | Payment to a provider | The operator or an account | The environment or encrypted storage |
+| Provider credential | Payment to a provider | The operator or an account | The environment or encrypted storage |
 
-A gateway API key never pays a provider. A provider inference credential never authenticates a client to Starport.
+A gateway API key never pays a provider. A provider credential never authenticates a client to Starport.
+
+[Authentication and the local admin token](../operate-starport/authentication.md) owns the storage, the prefix, and the revocation rules of the gateway API key and the local admin token.
 
 ## Gateway API keys
 
-A gateway API key starts with the prefix `STARPORT_`. A client sends it in the `Authorization: Bearer` header. Starport stores only the hash, so it shows a new key one time only.
+A gateway API key starts with `STARPORT_`. A client, such as an SDK, usually sends it in the `Authorization: Bearer` header. A browser that `starport ui` opened sends a console session instead. Starport keeps only a lookup hash, so it shows a new key one time only.
 
-The first run of `starport dev` or `starport serve` on an empty local root issues a first key with the wildcard scope `*`. Each `starport dev --ephemeral` session issues a new first key. Issue more keys in the console under Keys, or with the admin API:
+The first run of `starport dev` or `starport serve` on an empty local root issues a first key with the wildcard scope `*`. Each `starport dev --ephemeral` session issues a new first key.
 
-```bash
-curl --fail-with-body \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"ci-runner","scopes":["chat:write","models:read"]}' \
-  http://127.0.0.1:7827/api/v1/admin/keys
-```
+## Use an admin gateway API key
 
-The response holds the new key in the `key.key` field. The admin API refuses a key with no scopes.
+Many pages send admin requests with `$STARPORT_ADMIN_KEY`. This variable holds a gateway API key with the `admin` scope or the `*` scope. It is not a different kind of secret.
+
+**Before you start:** Set `STARPORT_API_KEY` to the gateway API key that the first run printed. That key has the `*` scope. Find the gateway URL on the `URL:` line of the start output.
+
+**Steps:**
+
+1. Set the two variables. Use the URL from the start output:
+
+   ```bash
+   export STARPORT_URL="http://127.0.0.1:7827"
+   export STARPORT_ADMIN_KEY="$STARPORT_API_KEY"
+   ```
+
+2. Issue a narrow gateway API key for a client, such as a CI runner:
+
+   ```bash
+   curl --fail-with-body \
+     -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"name":"ci-runner","scopes":["chat:write","models:read"]}' \
+     "$STARPORT_URL/api/v1/admin/keys"
+   ```
+
+**Expected result:** The response holds the new key in the `key.key` field. Save it now, because Starport does not show it again.
+
+**If it fails:** A `401` response means that `STARPORT_ADMIN_KEY` is not set or is not a valid gateway API key. A `403` response means that the key does not hold `admin` or `*`. The admin API also refuses a new key with no scopes.
+
+You can also issue keys in the console under Keys.
 
 ## Scopes
 
@@ -50,15 +73,16 @@ Most routes require a scope. The key must hold that scope or the wildcard `*`.
 | `activity:read` | Request activity and usage |
 | `presets:write` | Preset changes |
 | `provider_keys:read`, `provider_keys:write` | Account BYOK credentials |
-| `admin` | Keys, accounts, providers, and other admin routes |
-| `admin:read` | Reads the admin routes and changes nothing. It does not read the shared provider credentials. |
-| `*` | Every scope |
+| `admin` | Keys, accounts, shared provider credentials, and the other admin routes |
+| `admin:read` | Reads most admin routes, including the catalog and provider diagnostics, and changes nothing. Some reads need `admin`, such as the shared provider credentials and video reconciliation. |
+| `*` | Every scope except `scim` |
+| `scim` | Directory provisioning. A SCIM token holds this scope and no other scope. |
 
-Only `*` is a wildcard. The `admin` scope does not grant inference scopes. Give an operator key `admin` and the inference scopes that it needs, or give it `*`.
+Only `*` is a wildcard. The `admin` scope does not grant inference scopes. Give an operator's gateway API key `admin` and the inference scopes that it needs, or give it `*`.
 
 A new key from the console gets eleven default inference and read scopes. The defaults do not include `videos:write` or `admin`.
 
-When authentication is off, every request holds every scope except `admin` and `admin:read`. Refer to the [operator guide](../../OPERATOR-GUIDE.md#authentication-mode) for the authentication switch.
+When an operator turns authentication off, each request runs with the anonymous scopes. By default, these are all the account scopes in the table. The default never includes `admin`, `admin:read`, or `scim`. Set `STARPORT_SECURITY_UNAUTHENTICATED_SCOPES` to replace the set. Refer to [Authentication modes](../operate-starport/authentication.md#authentication-modes) for the switch.
 
 ## The local admin token
 
@@ -80,16 +104,16 @@ A console session is a signed HttpOnly cookie. The browser cannot read it. A gra
 - The local admin token, pasted on the first-contact page.
 - An identity provider assertion, after you configure one.
 
-`starport ui` reads the token file directly. It works when the gateway is down or refuses requests. Refer to [Authentication](../operate-starport/authentication.md) for identity providers.
+`starport ui` reads the token file directly. It works when the gateway is down or refuses requests. Refer to [Identity providers and account selection](../operate-starport/identity.md) for identity providers.
 
-## Provider inference credentials
+## Provider credentials
 
-A provider inference credential comes from one of three sources:
+A provider credential comes from one of three sources:
 
-- `environment`: the operator sets the credential in the gateway process environment.
-- `shared`: the operator stores the credential in encrypted storage for the whole deployment.
-- `byok`: an account stores its own credential in encrypted storage for that account.
+- `environment`: an environment credential. The operator sets it in the gateway process environment.
+- `shared`: a shared credential. The operator stores it in encrypted storage and opens it to every account or grants it to some accounts.
+- `byok`: an account stores its own credential in encrypted storage for that account. Only this source is BYOK.
 
-The account setting `provider_credential_strategy` sets the order. The default is `operator_first`. Each usage record names the source that paid as `credential_source`.
+The account field `credential_strategy` sets the order. The values are `operator_first`, `byok_first`, and `byok_only`. The default is `operator_first`. Each usage record names the source that paid as `credential_source`. Refer to [Provider credentials](../configure/provider-credentials.md) to set each source.
 
 A stored credential needs the master key. Refer to [Run a persistent local gateway](local-persistent.md#keep-the-master-key).
