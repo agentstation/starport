@@ -30,6 +30,9 @@ func LaunchURL(base string, ticket string) (string, error) {
 	return parsed.String(), nil
 }
 
+// schemeHTTPS names the TLS scheme in a URL and in a forwarded scheme header.
+const schemeHTTPS = "https"
+
 // BrowsableBase is the URL a browser on this machine should open to reach a
 // gateway bound to host:port.
 //
@@ -40,7 +43,7 @@ func LaunchURL(base string, ticket string) (string, error) {
 func BrowsableBase(host string, port int, secure bool) string {
 	scheme := "http"
 	if secure {
-		scheme = "https"
+		scheme = schemeHTTPS
 	}
 	return scheme + "://" + net.JoinHostPort(browsableHost(host), strconv.Itoa(port))
 }

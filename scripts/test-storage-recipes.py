@@ -423,6 +423,7 @@ def qualify_fleet_records(root, image, inputs, run):
             assert not any("'" in value or '\n' in value for value in values.values()), 'fixture value needs quoting'
             path = directory / project / '.env.fleet'
             path.parent.mkdir(mode=0o700, exist_ok=True)
+            # codeql[py/clear-text-storage-sensitive-data] Throwaway test keys written to a mode 0600 env file in a temporary directory that the test deletes; the recipe needs them in this file.
             path.write_text(''.join(f"{name}='{value}'\n" for name, value in values.items()))
             path.chmod(0o600)
 

@@ -344,7 +344,7 @@ func TestWorkOSGroupsMap(t *testing.T) {
 			CallbackBaseURL: "http://localhost:7827",
 			WorkOS:          WorkOSConfig{APIKey: "sk_test", ClientID: "client_01", Organization: "org_01H", Endpoint: stub.URL},
 			Roles:           mapping,
-		}, newTestRepositories(t).Users)
+		}, newTestRepositories(t))
 		require.NoError(t, err)
 		return path
 	}

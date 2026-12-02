@@ -21,7 +21,7 @@ function auditUrls(): string[] {
   return vi
     .mocked(fetch)
     .mock.calls.map(([input]) => String(input))
-    .filter((url) => url.includes("/api/v1/admin/audit"));
+    .filter((url) => new URL(url, "http://console.test").pathname === "/api/v1/admin/audit");
 }
 
 describe("audit log", () => {
@@ -61,6 +61,57 @@ describe("audit log", () => {
     await screen.findByText("ci-deployer");
     expect(screen.queryByText("key:ci-deployer")).toBeNull();
     expect(screen.getByText("ok")).toBeTruthy();
+  });
+
+  // The chain walk is a state on the page: verified, or broken at the first
+  // seq that fails, with the reason beside it.
+  it("states whether the hash chain holds", async () => {
+    stubGateway({
+      "/api/v1/admin/audit": { data: [RECORD] },
+      "/api/v1/admin/audit/verify": { ok: true, checked: 1, first_seq: 1, last_seq: 1 },
+    });
+    openConsole("/audit?range=all");
+    await screen.findByText("Chain verified");
+    await resetGateway();
+
+    stubGateway({
+      "/api/v1/admin/audit": { data: [RECORD] },
+      "/api/v1/admin/audit/verify": {
+        ok: false,
+        checked: 2,
+        broken_seq: 2,
+        reason: "hash does not match the record content",
+      },
+    });
+    openConsole("/audit?range=all");
+    await screen.findByText("Chain broken at seq 2");
+    expect(screen.getByRole("alert").textContent).toContain("hash does not match the record content");
+  });
+
+  // The export bounds the chained records by the page's window alone, so
+  // the file stays a contiguous run of the chain.
+  it("exports the window's chained records as NDJSON", async () => {
+    const createObjectURL = vi.fn(() => "blob:starport/audit");
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    stubGateway({
+      "/api/v1/admin/audit": { data: [RECORD] },
+      "/api/v1/admin/audit/export": () =>
+        new Response(`{"seq":1}\n`, { headers: { "Content-Type": "application/x-ndjson" } }),
+    });
+    openConsole("/audit?action=key.create&until=2026-09-02T00:00:00.000Z");
+
+    const button = await screen.findByRole("button", { name: "Export NDJSON" });
+    button.click();
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const exported = vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) => new URL(String(input), "http://console.test"))
+      .find((url) => url.pathname === "/api/v1/admin/audit/export");
+    expect(exported?.searchParams.get("to")).toBe("2026-09-02T00:00:00.000Z");
+    expect(exported?.searchParams.get("from")).not.toBeNull();
+    expect(exported?.searchParams.get("action")).toBeNull();
   });
 
   // An empty bounded window says what it covered and offers the wider one.

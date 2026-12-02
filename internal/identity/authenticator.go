@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -16,7 +18,7 @@ import (
 )
 
 // This file is the one identity seam. Every acquisition path — gothic OAuth,
-// WorkOS SSO — performs its own dance and hands back who the provider vouched
+// WorkOS SSO, generic OpenID Connect — performs its own dance and hands back who the provider vouched
 // for; everything after that point is shared and lives here: the subject, the
 // user model resolution, the one-time claim, and the redemption the identity
 // grant calls. A new way of proving who someone is becomes a new path behind
@@ -49,6 +51,9 @@ type AcquisitionConfig struct {
 	CallbackBaseURL string
 	OAuthProviders  []OAuthProvider
 	WorkOS          WorkOSConfig
+	// OIDC is a generic OpenID Connect issuer. It is on when it names
+	// anything at all.
+	OIDC OIDCConfig
 	// Roles maps identity-provider groups and verified emails to roles. An
 	// empty mapping makes every user a member unless an admin changes the
 	// role from the console.
@@ -101,9 +106,12 @@ type acquisitionPath interface {
 // below the grant seam in the import graph, and the composition root hands
 // the value across.
 type Authenticator struct {
-	users  UserRepository
+	users UserRepository
+	// groups reads the directory teams of a user for the role mapping.
+	groups groupReader
 	paths  map[string]acquisitionPath
 	names  []string
+	labels map[string]string
 	roles  RoleMapping
 	claims claimBroker
 	// now is injected for tests. A nil value means time.Now.
@@ -112,8 +120,10 @@ type Authenticator struct {
 
 // NewAuthenticator opens the identity seam over the operator's configured
 // acquisition paths: gothic for the OAuth providers, WorkOS for enterprise
-// SSO, either or both.
-func NewAuthenticator(cfg AcquisitionConfig, users UserRepository) (*Authenticator, error) {
+// SSO, and a generic OpenID Connect issuer, in any combination. It reaches
+// no network; Prepare does that. Directory teams feed the role mapping, so it
+// reads all three people repositories.
+func NewAuthenticator(cfg AcquisitionConfig, repositories Repositories) (*Authenticator, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -135,11 +145,27 @@ func NewAuthenticator(cfg AcquisitionConfig, users UserRepository) (*Authenticat
 		}
 		paths[workosProviderName] = sso
 	}
-	authenticator, err := newAuthenticator(users, paths)
+	labels := map[string]string{}
+	if cfg.OIDC.configured() {
+		issuer, err := newOIDCPath(base, cfg.OIDC)
+		if err != nil {
+			return nil, err
+		}
+		paths[oidcProviderName] = issuer
+		if label := strings.TrimSpace(cfg.OIDC.DisplayName); label != "" {
+			labels[oidcProviderName] = label
+		}
+	}
+	if repositories.Teams == nil || repositories.Memberships == nil {
+		return nil, ErrRepositoryRequired
+	}
+	authenticator, err := newAuthenticator(repositories.Users, paths)
 	if err != nil {
 		return nil, err
 	}
 	authenticator.roles = cfg.Roles
+	authenticator.groups = groupReader{teams: repositories.Teams, memberships: repositories.Memberships}
+	authenticator.labels = labels
 	return authenticator, nil
 }
 
@@ -168,6 +194,37 @@ func (a *Authenticator) Providers() []string {
 	names := make([]string, len(a.names))
 	copy(names, a.names)
 	return names
+}
+
+// Labels reports the display names an operator set, by provider name. A
+// provider without one is absent, and the console uses its own label.
+func (a *Authenticator) Labels() map[string]string {
+	labels := make(map[string]string, len(a.labels))
+	maps.Copy(labels, a.labels)
+	return labels
+}
+
+// preparer is an acquisition path that contacts its provider before the
+// first request. A path without network setup does not implement it.
+type preparer interface {
+	prepare(ctx context.Context) error
+}
+
+// Prepare contacts each provider that needs setup and returns the failures
+// by provider name. A failed provider stays configured and refuses requests
+// until a later attempt succeeds, so startup calls this in the background.
+func (a *Authenticator) Prepare(ctx context.Context) map[string]error {
+	failures := map[string]error{}
+	for _, name := range a.names {
+		path, ok := a.paths[name].(preparer)
+		if !ok {
+			continue
+		}
+		if err := path.prepare(ctx); err != nil {
+			failures[name] = err
+		}
+	}
+	return failures
 }
 
 // path resolves a provider name to the acquisition path the operator turned
@@ -260,17 +317,24 @@ func (a *Authenticator) resolveUser(ctx context.Context, subject string, acquire
 // ErrUserConflict when another writer changed the user first.
 func (a *Authenticator) resolveOnce(ctx context.Context, subject string, acquired acquiredIdentity) (*RoleChange, error) {
 	now := a.clock().UTC()
-	claims := RoleClaims{Email: acquired.email, EmailVerified: acquired.emailVerified, Groups: acquired.groups}
 	record, err := a.users.GetBySubject(ctx, subject)
+	if errors.Is(err, ErrUserNotFound) && acquired.emailVerified {
+		// A provisioned user waits under a placeholder subject until a
+		// provider verifies an email the directory named.
+		record, err = directoryMatch(ctx, a.users, acquired.email)
+	}
 	if errors.Is(err, ErrUserNotFound) {
-		user := a.mapRole(User{
-			ID:          uuid.NewString(),
-			Subject:     subject,
-			Email:       acquired.email,
-			DisplayName: acquired.displayName,
-			CreatedAt:   now,
-			UpdatedAt:   now,
-		}, claims)
+		user := User{
+			ID:            uuid.NewString(),
+			Subject:       subject,
+			Email:         acquired.email,
+			DisplayName:   acquired.displayName,
+			EmailVerified: acquired.emailVerified,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}
+		user.ProviderGroups = a.roles.named(acquired.groups)
+		user = a.roles.apply(user, roleClaims(user, nil))
 		if _, err := a.users.Create(ctx, user); err != nil {
 			// ErrUserConflict here means two callbacks for the same new
 			// person raced and the other one won: the next attempt reads it.
@@ -280,10 +344,23 @@ func (a *Authenticator) resolveOnce(ctx context.Context, subject string, acquire
 	} else if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w", subject, err)
 	}
-	updated := a.mapRole(record.User, claims)
+	if record.User.Deactivated {
+		return nil, fmt.Errorf("resolve %s: %w", subject, ErrUserDeactivated)
+	}
+	groups, err := a.groups.names(ctx, record.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read directory groups for %s: %w", subject, err)
+	}
+	updated := record.User
+	updated.Subject = subject
 	updated.Email = acquired.email
 	updated.DisplayName = acquired.displayName
-	if updated.Email == record.User.Email && updated.DisplayName == record.User.DisplayName &&
+	updated.EmailVerified = acquired.emailVerified
+	updated.ProviderGroups = a.roles.named(acquired.groups)
+	updated = a.roles.apply(updated, roleClaims(updated, groups))
+	if updated.Subject == record.User.Subject && updated.Email == record.User.Email &&
+		updated.DisplayName == record.User.DisplayName && updated.EmailVerified == record.User.EmailVerified &&
+		slices.Equal(updated.ProviderGroups, record.User.ProviderGroups) &&
 		updated.Role == record.User.Role && updated.RoleSource == record.User.RoleSource {
 		return nil, nil
 	}
@@ -292,22 +369,6 @@ func (a *Authenticator) resolveOnce(ctx context.Context, subject string, acquire
 		return nil, fmt.Errorf("refresh profile for %s: %w", subject, err)
 	}
 	return roleChange(updated.ID, record.User.EffectiveRole(), updated.EffectiveRole()), nil
-}
-
-// mapRole applies the operator's mapping to one user. A match sets the
-// mapped role and gives the mapping ownership of it. No match returns a
-// mapping-owned role to member, because the facts that earned it are gone,
-// and leaves a console-set role alone.
-func (a *Authenticator) mapRole(user User, claims RoleClaims) User {
-	role, matched := a.roles.Resolve(claims)
-	switch {
-	case matched:
-		return user.withRole(role, RoleSourceMapping)
-	case user.RoleSource == RoleSourceMapping:
-		return user.withRole(RoleMember, "")
-	default:
-		return user
-	}
 }
 
 func roleChange(userID string, from, to Role) *RoleChange {

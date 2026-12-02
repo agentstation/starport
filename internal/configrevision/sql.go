@@ -258,14 +258,16 @@ func (s *Store) write(ctx context.Context, action string, settings []string, rev
 	if settings != nil {
 		subject = config.AuditSubject(revision.RevisionID, settings)
 	}
-	if err := s.trail.RecordTx(ctx, tx, audit.Record{
+	entry, err := s.trail.AppendTx(ctx, tx, audit.Record{
 		Actor: revision.Actor, Action: action, Subject: subject, Outcome: audit.OutcomeOK,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit shared configuration revision: %w", err)
 	}
+	s.trail.Publish(entry)
 	return nil
 }
 

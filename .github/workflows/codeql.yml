@@ -1,0 +1,138 @@
+name: CodeQL
+
+# Advanced setup that replaces CodeQL default setup. The languages, the
+# default query suite, and the `/language:<lang>` categories match default
+# setup, so the existing alerts carry over. The Go and Python analyses also run
+# the alert-suppression query. The filter step removes each result that a
+# reviewed suppression comment marks before the upload, on every ref, and
+# lists the removed results in the step summary. Code scanning does not read
+# the SARIF `suppressions` property, so the filter is what closes the alert.
+# See docs/SECURITY-POSTURE.md ("Code scanning suppressions") for the rule.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 8 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOTOOLCHAIN: go1.27.4
+  # On a pull request, codeql-action runs diff-informed analysis by default.
+  # It reports only results on changed lines, so a suppression comment above
+  # an unchanged line removes nothing in that run, and the step summary is
+  # not a complete record. This switch makes each run analyze the full tree.
+  # codeql-action reads it in src/feature-flags.ts (Feature.DiffInformedQueries)
+  # at the pinned v4.39.5; check it again when the pin changes.
+  CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+            packs: ''
+          - language: go
+            build-mode: autobuild
+            packs: codeql/go-queries:AlertSuppression.ql
+          - language: javascript-typescript
+            build-mode: none
+            packs: ''
+          - language: python
+            build-mode: none
+            packs: codeql/python-queries:AlertSuppression.ql
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          packs: ${{ matrix.packs }}
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          output: sarif-results
+          upload: never
+
+      # A result with a non-empty `suppressions` array has a reviewed
+      # suppression comment directly above its line. Remove only those
+      # results and keep the rest of the SARIF intact.
+      - name: Remove results that a suppression comment marks
+        shell: bash
+        env:
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(sarif-results/*.sarif)
+          if [ "${#files[@]}" -eq 0 ]; then
+            printf '::error::no SARIF file in sarif-results\n'
+            exit 1
+          fi
+          # shellcheck disable=SC2016 # $where is a jq variable, not a shell one.
+          defs='def marked: (.suppressions // []) | length > 0;
+            def entry: .locations[0].physicalLocation as $where
+              | "- \(.ruleId // .rule.id) \($where.artifactLocation.uri):\($where.region.startLine)";'
+          total=0
+          kept=0
+          list=''
+          kept_list=''
+          for file in "${files[@]}"; do
+            count="$(jq "${defs}"' [.runs[].results[]? | select(marked)] | length' "$file")"
+            others="$(jq "${defs}"' [.runs[].results[]? | select(marked | not)] | length' "$file")"
+            entries="$(jq -r "${defs}"' .runs[].results[]? | select(marked) | entry' "$file")"
+            kept_entries="$(jq -r "${defs}"' .runs[].results[]? | select(marked | not) | entry' "$file")"
+            jq "${defs}"' .runs |= map(if .results then .results |= map(select(marked | not)) else . end)' \
+              "$file" >"$file.filtered"
+            mv "$file.filtered" "$file"
+            total=$((total + count))
+            kept=$((kept + others))
+            if [ -n "$entries" ]; then
+              list+="${entries}"$'\n'
+            fi
+            if [ -n "$kept_entries" ]; then
+              kept_list+="${kept_entries}"$'\n'
+            fi
+          done
+          {
+            printf '### CodeQL suppressed results (%s)\n\n' "$LANGUAGE"
+            printf 'Removed %s result(s) that a suppression comment marks. Kept %s result(s).\n\n' \
+              "$total" "$kept"
+            printf '%s' "$list"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '\nKept results:\n%s' "$kept_list"
+
+      - name: Upload CodeQL results
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: sarif-results
+          category: /language:${{ matrix.language }}

@@ -230,3 +230,37 @@ func TestRateLimitStoreErrorAnswersWithdrawnAdmission(t *testing.T) {
 		})
 	}
 }
+
+// TestSCIMRequestLimitStoreErrorAnswersWithdrawnAdmission proves that the SCIM
+// meter answers a fenced counter write as the /v1 meter does: 503 with a
+// retry once recovery withdrew admission, and 500 for any other store error.
+func TestSCIMRequestLimitStoreErrorAnswersWithdrawnAdmission(t *testing.T) {
+	for name, tc := range map[string]struct {
+		withdrawn error
+		status    int
+	}{
+		"admission-retained":  {status: http.StatusInternalServerError},
+		"admission-withdrawn": {withdrawn: errors.New("recovery approval closed"), status: http.StatusServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &Server{
+				cfg:        &Config{SCIMRequestsPerMinute: 2},
+				rateLimits: failingRateLimits{err: storage.ErrIncarnationChanged},
+				auth:       &AuthMiddleware{recoveryAdmission: func() error { return tc.withdrawn }},
+			}
+			called := false
+			handler := server.scimRateLimit(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				called = true
+				w.WriteHeader(http.StatusOK)
+			}))
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, authenticatedRateLimitRequest("STARPORT_key_one"))
+			require.False(t, called, "a refused counter write never admits the request")
+			require.Equal(t, tc.status, recorder.Code)
+			require.Contains(t, recorder.Body.String(), "urn:ietf:params:scim:api:messages:2.0:Error")
+			if tc.withdrawn != nil {
+				require.Equal(t, "1", recorder.Header().Get("Retry-After"))
+			}
+		})
+	}
+}
