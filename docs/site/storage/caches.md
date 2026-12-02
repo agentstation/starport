@@ -69,13 +69,13 @@ Each request must also opt in with the `X-Semantic-Cache: true` header. Only a r
 
 **Check a paraphrase match.** Set `STARPORT_URL`, `STARPORT_API_KEY` (a gateway API key with the `chat:write` scope), and `MODEL` (a chat model). The check uses a new value in the `user` field. The `user` field is part of the scope, so the check uses a clean scope, and no vector from an earlier run can match. The check has three parts:
 
-1. Send a question with the semantic opt-in. Starport stores its vector.
+1. Send a question with the semantic opt-in. Starport stores its vector when the embedding request and the index write succeed.
 2. Send the same question again without the opt-in, until the exact cache answers. Without the opt-in, only the exact cache can answer, so a hit proves that the exact cache kept the response.
 3. Send a paraphrase with the opt-in.
 
 ```bash
 ask() {
-  curl -sS -o /dev/null -D headers.txt \
+  curl --fail -sS -o /dev/null -D headers.txt \
     -H "Authorization: Bearer $STARPORT_API_KEY" \
     -H "Content-Type: application/json" \
     -H "X-Semantic-Cache: $2" \
@@ -88,22 +88,29 @@ ask "What is the capital city of France?" true
 CACHED=no
 for attempt in 1 2 3 4 5; do
   sleep 1
-  ask "What is the capital city of France?" false > /dev/null
-  if grep -qi '^x-cache: hit' headers.txt; then CACHED=yes; echo "Cached after $attempt tries"; break; fi
+  if ask "What is the capital city of France?" false > /dev/null && grep -qi '^x-cache: hit' headers.txt; then
+    CACHED=yes; echo "Cached after $attempt tries"; break
+  fi
 done
-if [ "$CACHED" = yes ]; then
-  ask "What is the capital of France?" true
-else
+if [ "$CACHED" != yes ]; then
   echo "The exact cache did not keep the response. Stop."
+  false
+elif ask "What is the capital of France?" true &&
+  grep -qi '^x-cache: hit' headers.txt && grep -qi '^x-cache-similarity:' headers.txt; then
+  echo "Semantic match"
+else
+  echo "No semantic match"
+  false
 fi
 ```
 
-**Expected result:** The first request prints `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more. An exact hit has no `X-Cache-Similarity`, so this header proves the semantic match.
+**Expected result:** The first request prints a `200` status line and `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more. An exact hit has no `X-Cache-Similarity`, so this header proves the semantic match. Only then does the script print `Semantic match`.
 
 **If it fails:**
 
 - The script prints `The exact cache did not keep the response. Stop.`: the cache can delay or drop a write. Look in the gateway log for `failed to cache response`, and check the cache service. Run the check again with a new scope.
-- The paraphrase prints `X-Cache: MISS`: the score of the pair is below the threshold, or Starport stored no vector for the first request. Starport stores no vector when the embedding request fails or when the cache refuses the first write. Read the usage records of the embedding requests. Their request IDs end in `-semantic-cache`.
+- `curl` prints `The requested URL returned error`: the request failed. Correct the request first.
+- The script prints `No semantic match` after `X-Cache: MISS`: Starport found no match. The score of the pair is below the threshold, or Starport stored no vector for the first request. Starport stores no vector when the embedding request fails or when the cache refuses the first write. Read the usage records of the embedding requests. Their request IDs end in `-semantic-cache`.
 
 ## Response headers
 
@@ -152,13 +159,13 @@ ask_cached() {
       {role: "user", content: $question}
     ]
   }' > prompt-cache.json
-  curl -sS -o /dev/null -D headers.txt \
+  curl --fail -sS -o /dev/null -D headers.txt \
     -H "Authorization: Bearer $STARPORT_API_KEY" \
     -H "Content-Type: application/json" \
     -H "X-Request-Id: $REQUEST_ID" \
     --data @prompt-cache.json \
-    "$STARPORT_URL/v1/chat/completions" &&
-    grep -iE '^HTTP|^x-cache' headers.txt
+    "$STARPORT_URL/v1/chat/completions" || return 1
+  grep -iE '^HTTP|^x-cache' headers.txt
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
     curl --fail-with-body -sS \
       -H "Authorization: Bearer $STARPORT_API_KEY" \
@@ -166,6 +173,7 @@ ask_cached() {
     jq -e '.data | length > 0' activity.json > /dev/null && break
     sleep 1
   done
+  jq -e '.data | length > 0' activity.json > /dev/null || { echo "No usage record for $REQUEST_ID"; return 1; }
   jq -c '.data[] | {request_id, cache_status, input: .tokens.input, cache_read: .tokens.cache_read, cache_write: .tokens.cache_write}' activity.json
 }
 ask_cached "Summarize the reference text."
@@ -181,7 +189,8 @@ Starport writes each usage record in the background after the response. The func
 - No cost headers: the catalog does not mark the offering as prompt-cache capable, it has no cache token price, or the provider reported no prompt tokens.
 - `X-Cache: HIT`: the Starport response cache answered. Make sure that the question contains the request ID.
 - `cache_read` is `null` or `0` on the second record: the provider did not reuse the prefix. A provider can require a minimum prompt length, and a provider cache entry expires after some minutes. Send the second request again at once.
-- No usage record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
+- `curl` prints `The requested URL returned error`: the request failed. Correct the request first.
+- The function prints `No usage record`: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 ## Cache-only cleanup
 
