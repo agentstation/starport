@@ -40,7 +40,7 @@ Starport keeps catalog generations in Valkey for the fleet. Collection never rem
 | Reader claims | 256 |
 | Encoded retained and staged bytes | 2 GiB |
 
-At the publication limit or the byte limit, the store refuses another upload. At the reader claim limit, a replica cannot place a new reader claim, so it cannot load a generation from the fleet. Collection runs each hour on its own, and Starport has no command that starts it. No catalog chunk expires by time. Maintenance does not run on inference requests.
+At the publication limit or the byte limit, the store refuses another upload. At the reader claim limit, a replica cannot place a new reader claim, so it cannot load a pinned generation. Replicas still load the accepted head, which needs no reader claim. Collection runs each hour on its own, and Starport has no command that starts it. No catalog chunk expires by time. Maintenance does not run on inference requests.
 
 To make space, release protected generations. Then wait for the next collection, and try again:
 
