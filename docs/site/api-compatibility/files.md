@@ -85,31 +85,33 @@ A `filename` field in the part replaces the stored file name. An unknown file ID
 
    ```bash
    printf 'Starport file test\n' > notes.txt
+   FILE_ID=
    curl --fail-with-body -o upload.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -F "purpose=user_data" \
      -F "file=@notes.txt" \
-     "$STARPORT_URL/v1/files" && FILE_ID=$(jq -r '.id' upload.json)
-   echo "$FILE_ID"
+     "$STARPORT_URL/v1/files" && FILE_ID=$(jq -er '.id' upload.json) \
+     && echo "$FILE_ID"
    ```
 
 2. Download the bytes and compare them with the original file:
 
    ```bash
-   curl --fail-with-body \
+   rm -f notes.out
+   test -n "$FILE_ID" && curl --fail-with-body \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      --output notes.out \
-     "$STARPORT_URL/v1/files/$FILE_ID/content"
-   cmp notes.txt notes.out && echo "same bytes"
+     "$STARPORT_URL/v1/files/$FILE_ID/content" \
+     && cmp notes.txt notes.out && echo "same bytes"
    ```
 
 3. Delete the file, then read it again:
 
    ```bash
-   curl --fail-with-body -X DELETE \
+   test -n "$FILE_ID" && curl --fail-with-body -X DELETE \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/files/$FILE_ID"
-   curl --silent \
+     "$STARPORT_URL/v1/files/$FILE_ID" \
+     && curl --silent \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      "$STARPORT_URL/v1/files/$FILE_ID"
    ```

@@ -100,6 +100,7 @@ A model that returns the video in one response works differently. Its submit cal
 1. Submit the job one time. Keep the status, the headers, and the body. Get the job ID from the body, or from the `Location` header when the status is `503`:
 
    ```bash
+   VIDEO_ID=
    STATUS=$(curl -sS -D submit.headers -o submit.json -w '%{http_code}' \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
@@ -107,7 +108,7 @@ A model that returns the video in one response works differently. Its submit cal
      "$STARPORT_URL/v1/videos")
    LOCATION=$(tr -d '\r' < submit.headers | awk 'tolower($1) == "location:" {print $2}')
    if [ "$STATUS" = "200" ]; then
-     VIDEO_ID=$(jq -r '.id' submit.json)
+     VIDEO_ID=$(jq -er '.id // empty' submit.json)
    elif [ "$STATUS" = "503" ] && [ -n "$LOCATION" ]; then
      VIDEO_ID="${LOCATION##*/}"
      echo "Acceptance is unconfirmed. Do not submit again."
@@ -115,15 +116,16 @@ A model that returns the video in one response works differently. Its submit cal
      echo "Submit failed with status $STATUS"
      cat submit.json
    fi
-   echo "$VIDEO_ID"
+   echo "Video ID: ${VIDEO_ID:-none}"
    ```
 
 2. Read the job. Wait some seconds between two reads:
 
    ```bash
-   curl --fail-with-body -sS -o job.json \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/videos/$VIDEO_ID" &&
+   test -n "$VIDEO_ID" &&
+     curl --fail-with-body -sS -o job.json \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       "$STARPORT_URL/v1/videos/$VIDEO_ID" &&
      jq '{status, asset_status, polling_status, submission_status, error}' job.json
    ```
 
@@ -153,7 +155,7 @@ A model that returns the video in one response works differently. Its submit cal
 **If it fails:**
 
 - `404` with `No such video job` means that the ID is unknown or belongs to another account.
-- `404` with `No stored content for video` means that the job has no stored video. Read the job until `asset_status` is `stored`.
+- `404` with `No stored content for video` means that the job has no stored video. Do step 2 again, and do the action of the first line that agrees with the job. If the job shows `"asset_status": "stored"` and the download still returns `404`, the gateway does not have the stored bytes of the video. Tell the operator the job ID.
 - `409` from `cancel` means that the job ended, or that the model cannot stop a job.
 - `410` with `expired` means that the retention time of the video ended.
 - `429` with `outstanding job limit exceeded` means that the account has too many open jobs and batches. Wait for one to end.
@@ -183,6 +185,8 @@ An administrator closes the job. The administrator gets the facts from the provi
 | `POST .../reconciliation` | Record the first decision. |
 | `POST .../reconciliation/corrections` | Record a new decision that replaces the last one. Send the `correction_binding` of the `GET` response as `binding`. |
 | `GET .../reconciliation/corrections/{decision_id}` | Read one correction and its result. |
+
+After a correction, the reconciliation response also has `correction`, the audit of the newest correction. The `applied_correction_id` field names the newest correction that Starport applied. The `reported_correction_id` field names the newest correction in the usage record. The `intent` of each correction has `previous_id`, the correction before it, and `previous_applied_id`, the applied decision before it. To follow the history, read each earlier correction with the `corrections/{decision_id}` route.
 
 The decision body has these fields. Starport refuses another field, and a body larger than 16 KiB.
 
@@ -221,16 +225,17 @@ A correction is possible for 90 days. For a job with a budget reservation, the 9
 1. Read the job and keep its binding:
 
    ```bash
+   BINDING=
    curl --fail-with-body -o reconciliation.json \
      -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
      "$STARPORT_URL/api/v1/admin/accounts/<account-id>/videos/<job-id>/reconciliation" \
-     && BINDING=$(jq -r '.binding' reconciliation.json)
+     && BINDING=$(jq -er '.binding // empty' reconciliation.json)
    ```
 
 2. Record the decision:
 
    ```bash
-   jq -n --arg binding "$BINDING" '{
+   test -n "$BINDING" && jq -n --arg binding "$BINDING" '{
      decision_id: "<decision-id>",
      binding: $binding,
      evidence_reference: "<provider-billing-record>",

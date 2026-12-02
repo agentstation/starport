@@ -105,7 +105,7 @@ A `200` response does not always prove that the provider accepted the request. T
 To prove a provider call, send a prompt that you did not send before. Then make sure that the response has no `X-Cache: HIT` header:
 
 ```bash
-curl --silent --show-error --dump-header headers.txt --output /dev/null \
+curl --fail --silent --show-error --dump-header headers.txt --output /dev/null \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
   -H "Content-Type: application/json" \
   -d "{\"model\":\"<provider>/<model>\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello at $(date +%s)\"}]}" \

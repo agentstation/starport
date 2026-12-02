@@ -40,25 +40,27 @@ curl --fail-with-body \
   && jq '.offerings[] | {provider, pricing}' model.json
 ```
 
-The catalog gives the price of one token. Multiply it by 1,000,000 to compare it with a cap.
+The catalog gives the price of one token. Multiply it by 1,000,000 to compare it with a cap. Select an offering that a provider credential can pay for, and set the caps at or above its two prices for one million tokens.
 
 **Steps:**
 
 1. Send a request with a price cap and a sort order:
 
    ```bash
+   PROMPT_CAP=1
+   COMPLETION_CAP=2
    curl --fail-with-body \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
-     -d '{"model":"<provider>/<model>","messages":[{"role":"user","content":"Hello"}],"provider":{"sort":"price","max_price":{"prompt":1,"completion":2}}}' \
+     -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"provider\":{\"sort\":\"price\",\"max_price\":{\"prompt\":$PROMPT_CAP,\"completion\":$COMPLETION_CAP}}}" \
      "$STARPORT_URL/api/v1/chat/completions"
    ```
 
 2. Send the request again with a cap that is lower than the price of each offering, for example `{"prompt":0.000001,"completion":0.000001}`.
 
-**Expected result:** Step 1 returns a chat completion. The `provider` field of the response names the provider that served it. Step 2 returns `503` with the type `service_unavailable` and a message that starts with `routing error for model <provider>/<model>: no models available for routing`. This result is derived from the code. The message does not name the price cap.
+**Expected result:** Step 1 returns a chat completion when a callable offering has prices at or below both caps. The `provider` field of the response names the provider that served it. Step 2 returns `503` with the type `service_unavailable` and a message that starts with `routing error for model <provider>/<model>: no models available for routing`. This result is derived from the code. The message does not name the price cap.
 
-**If it fails:** A `400` error names the field that Starport refused. If step 2 returns a completion, compare the cap with the offering prices again. The cap is for one million tokens.
+**If it fails:** A `400` error names the field that Starport refused. If step 1 returns `503`, no route of the model is within both caps. Raise the caps to the prices of an offering that a provider credential can pay for. If step 2 returns a completion, compare the cap with the offering prices again. The cap is for one million tokens.
 
 **Related settings:** None. The prices come from the catalog.
 

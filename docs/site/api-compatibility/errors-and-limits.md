@@ -143,7 +143,9 @@ STARPORT_GUARDRAILS_MODERATION_THRESHOLD=0.5
 
 A refusal returns `400` with the type `guardrail_refusal`. In a stream, Starport checks the reply in windows of 8 KiB. A refusal in a stream stops the stream. On the OpenAI family, the `[DONE]` line does not come. On the OpenRouter family, one last chunk holds the error.
 
-The usage record of a checked request usually has `guardrail_verdict` (`allow`, `redact`, or `refuse`). A provider failure after the prompt check writes no verdict. When the usage backlog is full, Starport drops the record and logs `usage capture backlog is full`. Only a refused request also has `guardrail_check`, the name of the check that refused it, with `status_code` `400` and `error_class` `guardrail_refusal`. Each moderation call writes its own usage record with the operation `moderations`. The request ID of that record is the request ID of the checked request with `-guardrail` at the end. `GET /api/v1/admin/info` shows the configured checks in `guardrails.checks` and the PII mode in `guardrails.pii_mode`. This route needs the `admin` or `admin:read` scope.
+The usage record of a checked request usually has `guardrail_verdict` (`allow`, `redact`, or `refuse`). A provider failure after the prompt check writes no verdict. When the usage backlog is full, Starport drops the record and logs `usage capture backlog is full`. When the store write fails, Starport logs `usage record write failed`. Only a refused request also has `guardrail_check`, the name of the check that refused it, with `status_code` `400` and `error_class` `guardrail_refusal`. A recorded moderation call has its own usage record with the operation `moderations`. The request ID of that record is the request ID of the checked request with `-guardrail` at the end.
+
+`GET /api/v1/admin/info` shows the configured checks in `guardrails.checks` and the PII mode in `guardrails.pii_mode`. This route needs the `admin` or `admin:read` scope.
 
 ### Verify a guardrail
 
@@ -165,12 +167,18 @@ The usage record of a checked request usually has `guardrail_verdict` (`allow`, 
      REQUEST_ID="guardrail-$(date +%s)-$RANDOM"
      jq -n --arg model "$MODEL" --arg text "$1 Check $REQUEST_ID." \
        '{model: $model, messages: [{role: "user", content: $text}]}' > guardrail.json
-     curl -sS -w '\nHTTP %{http_code}\n' \
+     CODE=$(curl -sS -o reply.json -w '%{http_code}' \
        -H "Authorization: Bearer $STARPORT_API_KEY" \
        -H "Content-Type: application/json" \
        -H "X-Request-Id: $REQUEST_ID" \
        -d @guardrail.json \
-       "$STARPORT_URL/v1/chat/completions"
+       "$STARPORT_URL/v1/chat/completions") || return 1
+     echo "HTTP $CODE"
+     cat reply.json; echo
+     if [ "$CODE" != 200 ] && ! jq -e '.error.type == "guardrail_refusal"' reply.json > /dev/null 2>&1; then
+       echo "The request failed for another cause. The guardrail fields prove nothing."
+       return 1
+     fi
      for ID in "$REQUEST_ID" "$REQUEST_ID-guardrail"; do
        for attempt in 1 2 3 4 5 6 7 8 9 10; do
          curl --fail-with-body -sS \
@@ -227,7 +235,7 @@ In `refuse` mode, step 2 returns `HTTP 400`:
 
 - A record without a verdict: read its `status_code` first. A provider failure after the prompt check writes no verdict. If the status is `200`, ask the operator to read `guardrails.checks` in `GET /api/v1/admin/info`, and to restart the gateway after a change.
 - No record with your request ID after 10 reads: the gateway did not write the record. Make sure that the key has the `activity:read` scope, and look in the gateway log for a usage record message with your request ID.
-- No record that ends in `-guardrail`: an earlier check in `STARPORT_GUARDRAILS_CHECKS` refused the text, or the `moderation` check is not on. A refusal stops the checks that come after it.
+- No record that ends in `-guardrail`: one of these causes applies. An earlier check in `STARPORT_GUARDRAILS_CHECKS` refused the text, the `moderation` check is not on, or Starport did not store the record. A refusal stops the checks that come after it. Look in the gateway log for the two usage messages above.
 - A `400` refusal for each request, with `check could not evaluate` in the message, means that the moderation model cannot run. Make sure that the moderation model is in the model list and that a provider credential can pay for it. Refer to [Moderation](embeddings-and-ranking.md#moderation) to call the model directly.
 
 **Related settings:** `STARPORT_GUARDRAILS_CHECKS`, `STARPORT_GUARDRAILS_PII_MODE`, `STARPORT_GUARDRAILS_MODERATION_MODEL`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLD`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLDS`.

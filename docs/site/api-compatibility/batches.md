@@ -74,27 +74,31 @@ A failed line has the same shape. Its `status_code` is the error status, and its
    {"custom_id":"request-1","method":"POST","url":"/v1/chat/completions","body":{"model":"<provider>/<model>","messages":[{"role":"user","content":"Say hello"}]}}
    {"custom_id":"request-2","method":"POST","url":"/v1/chat/completions","body":{"model":"<provider>/<model>","messages":[{"role":"user","content":"Say goodbye"}]}}
    EOF
+   INPUT_ID=
    curl --fail-with-body -o input-file.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -F "purpose=batch" \
      -F "file=@batch.jsonl" \
-     "$STARPORT_URL/v1/files" && INPUT_ID=$(jq -r '.id' input-file.json)
+     "$STARPORT_URL/v1/files" && INPUT_ID=$(jq -er '.id' input-file.json) \
+     && echo "Input file ID: $INPUT_ID"
    ```
 
 2. Create the batch:
 
    ```bash
-   curl --fail-with-body -o batch.json \
+   BATCH_ID=
+   test -n "$INPUT_ID" && curl --fail-with-body -o batch.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d "{\"input_file_id\":\"$INPUT_ID\",\"endpoint\":\"/v1/chat/completions\",\"completion_window\":\"24h\"}" \
-     "$STARPORT_URL/v1/batches" && BATCH_ID=$(jq -r '.id' batch.json)
+     "$STARPORT_URL/v1/batches" && BATCH_ID=$(jq -er '.id' batch.json) \
+     && echo "Batch ID: $BATCH_ID"
    ```
 
 3. Read the batch until the status is `completed`, `failed`, or `cancelled`:
 
    ```bash
-   curl --fail-with-body -o batch.json \
+   test -n "$BATCH_ID" && curl --fail-with-body -o batch.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      "$STARPORT_URL/v1/batches/$BATCH_ID" \
      && jq '{status, request_counts, output_file_id, error_file_id}' batch.json
@@ -103,11 +107,11 @@ A failed line has the same shape. Its `status_code` is the error status, and its
 4. Read each result file that the batch has. A missing ID means that no line has that result:
 
    ```bash
-   BATCH=$(curl --fail-with-body \
+   test -n "$BATCH_ID" && curl --fail-with-body -o batch.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/batches/$BATCH_ID")
+     "$STARPORT_URL/v1/batches/$BATCH_ID" &&
    for FIELD in output_file_id error_file_id; do
-     RESULT_ID=$(jq -r --arg field "$FIELD" '.[$field] // empty' <<<"$BATCH")
+     RESULT_ID=$(jq -r --arg field "$FIELD" '.[$field] // empty' batch.json)
      if [ -z "$RESULT_ID" ]; then
        echo "$FIELD: none"
        continue
