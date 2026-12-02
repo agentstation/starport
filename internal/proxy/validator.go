@@ -126,7 +126,9 @@ func ValidateEmbeddingsRequest(req *EmbeddingsRequest) error {
 			return validationError(fmt.Sprintf("input[%d]", index), "token input cannot be empty")
 		}
 	}
-	if request.EncodingFormat != "" && request.EncodingFormat != "float" && request.EncodingFormat != "base64" {
+	switch request.EncodingFormat {
+	case "", inference.EmbeddingEncodingFloat, inference.EmbeddingEncodingBase64:
+	default:
 		return validationError("encoding_format", "encoding_format must be float or base64")
 	}
 	if request.Dimensions != nil && *request.Dimensions < 1 {

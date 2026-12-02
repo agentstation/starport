@@ -89,7 +89,7 @@ func TestOpenAIProtocolContract(t *testing.T) {
 		encoded, err := json.Marshal(EncodeEmbedding(inference.EmbeddingResponse{
 			Model: request.Model, Data: []inference.Embedding{{Index: 0, Vector: []float32{0.1, 0.2}}},
 			Usage: inference.Usage{InputTokens: 3, TotalTokens: 3},
-		}))
+		}, request.EncodingFormat))
 		require.NoError(t, err)
 		require.Contains(t, string(encoded), `"object":"list"`)
 	})

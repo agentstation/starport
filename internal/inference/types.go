@@ -2,8 +2,11 @@
 package inference
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"math"
 )
 
 // Role identifies a message participant.
@@ -513,10 +516,28 @@ type EmbeddingRequest struct {
 	User           string
 }
 
+// Embedding encoding formats a caller can name. The gateway always reads
+// float vectors from a provider and applies the caller's format at the
+// public response boundary.
+const (
+	EmbeddingEncodingFloat  = "float"
+	EmbeddingEncodingBase64 = "base64"
+)
+
 // Embedding is one normalized vector.
 type Embedding struct {
 	Index  int
 	Vector []float32
+}
+
+// Base64 returns the vector in the base64 embedding form of the OpenAI
+// API: each value as a little-endian IEEE 754 float32, in standard base64.
+func (e Embedding) Base64() string {
+	raw := make([]byte, 0, 4*len(e.Vector))
+	for _, value := range e.Vector {
+		raw = binary.LittleEndian.AppendUint32(raw, math.Float32bits(value))
+	}
+	return base64.StdEncoding.EncodeToString(raw)
 }
 
 // EmbeddingResponse is the canonical embedding response.
