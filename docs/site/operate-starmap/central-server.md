@@ -13,7 +13,8 @@ A central Starmap server reads the catalog source once and serves each Starport 
 
 | Setting | Purpose |
 | --- | --- |
-| `STARMAP_STATE_DIR` | Runtime state, retained generations, and the instance seed. Put it on a persistent volume. |
+| `STARMAP_STATE_ROOT` | The process state root. It holds the identity store in its `admin` directory. By default it also holds the catalog store and the runtime directory. Put it on a persistent volume. Use the same value for the `starmap admin` commands and `starmap serve`. |
+| `STARMAP_STATE_DIR` | The runtime directory: runtime state, retained generations, and the instance seed. The default is `catalog/runtime/<instance>` in the state root. If you set it outside the state root, put it on a persistent volume too. |
 | `STARMAP_CATALOG_WORKSPACE_PATH` | Catalog files that an operator maintains. It is not the state directory. |
 | `--rate-limit` | Requests each minute from one address. The default is `100`. `0` turns off the limit. |
 | `--sse-heartbeat-interval` | The stream heartbeat. Keep the default, because each replica expects it. |
@@ -54,7 +55,7 @@ The server has two authentication modes. The mode depends on the role of the ser
 
 An authority origin is a server that issues catalog permission for one authority. A subscriber is an identity that can read the catalog and its update stream. An administrator is an identity that can also create, rotate, and revoke identities.
 
-With server identities, `starmap admin init` writes an identity store in the `admin` directory of `STARMAP_STATE_DIR`. When that directory exists, `starmap serve` turns on authentication and checks each request against its identities. It then ignores `API_KEY`. An authority origin or a server that follows another Starmap server does not start without the identity store.
+With server identities, `starmap admin init` writes an identity store in the `admin` directory of the state root, `STARMAP_STATE_ROOT`. It does not use `STARMAP_STATE_DIR`. When that directory exists, `starmap serve` turns on authentication and checks each request against its identities. It then ignores `API_KEY`. An authority origin or a server that follows another Starmap server does not start without the identity store.
 
 Keep these credential groups in separate secrets.
 
@@ -88,14 +89,14 @@ Alert on `channel_freshness`, `source_check_freshness`, and `fallback` in the re
 **Before you start:**
 
 - Install the Starmap binary on the server host.
-- Create a persistent volume for `STARMAP_STATE_DIR`.
+- Create a persistent volume for `STARMAP_STATE_ROOT`.
 - Put a TLS reverse proxy in front of the server. `starmap serve` listens on plain HTTP, and Starport refuses a plain HTTP source URL that is not a loopback address. The external HTTPS URL of the proxy is the replica source URL. This procedure uses `https://starmap.internal.example`.
 - Have a secret store for the server credentials.
 - Install `jq`.
 
 **Steps:**
 
-1. Set `STARMAP_STATE_DIR` and the source settings on the server.
+1. Set `STARMAP_STATE_ROOT` to a directory on the persistent volume, and set the source settings on the server. Use the same `STARMAP_STATE_ROOT` for `starmap admin init`, `starmap admin create`, and `starmap serve`. A different value gives the server an empty identity store.
 2. Make the server credential. Use the step for the authentication mode of the server.
 
    - Server identities: stop the server, if it runs. Then initialize the identity store. The command prints the administrator credential once. Put the `credential` value in the secret store.
