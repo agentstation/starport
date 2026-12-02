@@ -1160,7 +1160,7 @@ name has no runtime alias. Startup fails and names the replacement.
 
 | Removed name | Replacement | Reason |
 | --- | --- | --- |
-| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_ACQUISITION_ENABLED` | The startup policy and the refresh mode decide the startup read. |
+| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | The source startup policy and `STARPORT_CATALOG_SOURCE_REFRESH_MODE` decide the startup source read. An offline network mode or a generation pin prevents it. |
 | `STARPORT_CATALOG_REFRESH_INTERVAL` | `STARPORT_CATALOG_ACQUISITION_INTERVAL` | Provider observation owns its own schedule. |
 | `STARPORT_CATALOG_REMOTE_URL` | `STARPORT_CATALOG_SOURCE_URL` | One source setting replaces the local and remote choice. |
 | `STARPORT_CATALOG_REMOTE_API_KEY` | `STARPORT_CATALOG_SOURCE_API_KEY` | One source setting replaces the local and remote choice. |

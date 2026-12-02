@@ -302,8 +302,8 @@ func (e *RemovedSettingError) Error() string {
 var removedCatalogSettings = []RemovedSettingError{
 	{
 		Name:        "STARPORT_CATALOG_REFRESH_ON_START",
-		Replacement: "STARPORT_CATALOG_ACQUISITION_ENABLED",
-		Reason:      "the connected runtime always reads its source at startup",
+		Replacement: "STARPORT_CATALOG_SOURCE_STARTUP_POLICY",
+		Reason:      "the source startup policy and STARPORT_CATALOG_SOURCE_REFRESH_MODE decide the startup source read, and an offline network mode or a generation pin prevents it",
 	},
 	{
 		Name:        "STARPORT_CATALOG_REFRESH_INTERVAL",
