@@ -171,7 +171,7 @@ Do these steps after the parity checks pass.
 
 ## Shared deployments of earlier releases
 
-This section is the upgrade procedure for a shared deployment. Complete it before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release does not read or copy unprefixed records.
+Complete this upgrade before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release does not read or copy unprefixed records.
 
 **A shared deployment of v1.3.0 or later.** Upgrade every replica together:
 
@@ -181,8 +181,8 @@ This section is the upgrade procedure for a shared deployment. Complete it befor
 4. Start one replica. At startup, it applies the new relational schema migrations. Check `/health/ready`.
 5. Start the other replicas, and check `/health/ready` on each.
 
-Do not run replicas of two releases in one fleet. A replica of an older release writes audit records without a chain position, and the audit chain then shows a break. After the migrations, an older release refuses to start, because startup rejects an unknown migration history. To roll back, restore the copies, and run the earlier release. After the upgrade, use [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment).
+Do not run replicas of two releases in one fleet, because the audit chain then shows a break. After the migrations, an older release refuses to start, because startup rejects an unknown migration history. To roll back, keep the approved Valkey process and its state, restore the SQL dump and the file bytes, and run the earlier release. For a new or restarted Valkey process, first do the recovery procedure of that release. After the upgrade, use [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment).
 
 **A shared deployment of v1.2.1 or earlier.** This release does not support a direct upgrade. The PostgreSQL schema of v1.2.1 does not have the recovery approval table, and no supported command prepares that schema for a capture. Do not start a gateway of this release on these stores.
 
-Instead, keep the deployment on its release. To move to this release, initialize a new deployment on new, empty stores with [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). Then create the gateway API keys, accounts, provider credentials, and other records again in the new deployment.
+Instead, keep the deployment on its release. To move to this release, initialize a new deployment on new, empty stores with [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). Then create the records again in the new deployment.
