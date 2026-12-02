@@ -60,7 +60,6 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
 
 - Decide on a topology. Refer to [Catalog source topologies](../architecture/topologies.md).
 - For a `starmap` source, get the server URL and a source API key.
-- For a fleet under shared management, write the source settings as the next shared revision, and restart each replica. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings).
 - Set `$STARPORT_URL` to the gateway address, for example `http://127.0.0.1:7827`.
 - Get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
@@ -75,27 +74,25 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
    starport config validate --json
    ```
 
-5. Restart the gateway.
-6. Read the source kind and the fallback flag.
+5. Under shared management, write the values as the next shared revision with `starport config apply`. The command writes the complete local catalog configuration, not only the changed values. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings) before you run it.
+6. Restart the gateway. In a fleet, restart each replica.
+7. Read the source kind, the source health, and the lease state.
 
    ```bash
-   curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
-     | jq '.runtime.source_kind, .runtime.fallback'
+   curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/catalog/status" \
+     && jq '.runtime.source_kind, .source_health, .runtime.lease' status.json
    ```
 
-**Expected result:** The admin catalog status shows the selected kind in `runtime.source_kind`. For a `public`, `github`, `starmap`, or `file` source, `runtime.fallback` is `false` after the first successful read. In a fleet, only the replica that holds the catalog lease reads the source, so check another replica with `/health/ready` and the accepted generation. Refer to [Initialize and run a fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). For a `starmap` source, the last command prints this:
+**Expected result:** The first line is the selected kind. For a `public`, `github`, `starmap`, or `file` source, `source_health` is `ok` after the first successful source read since the start. A start sets it to `unknown`, and a failed read sets it to `unavailable`. In a fleet, only the replica with `lease_held` reads the source. Read that replica. Check the other replicas with `/health/ready` and the accepted generation. If `source_health` stays `unknown`, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) on that gateway, and read it again. For a `starmap` source on one gateway, the last command prints this:
 
 ```text
 "starmap"
-false
+"ok"
+"lease_not_required"
 ```
 
-For the `embedded` source, `runtime.fallback` stays `true`, because the runtime has no upstream source. The last command prints this:
-
-```text
-"embedded"
-true
-```
+For the `embedded` source, the gateway reads no source, and `runtime.fallback` stays `true`.
 
 **If it fails:** An unknown source kind stops the start. A `starmap` or `file` source with no URL stops the start. For a stale source, read [Catalog failures](../troubleshoot/catalog-failures.md).
 
