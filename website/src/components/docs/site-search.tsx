@@ -221,7 +221,7 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
                   aria-selected={item === active}
                   onPointerMove={() => setActiveId(item.id)}
                   onClick={() => select(item)}
-                  className={`relative shrink-0 cursor-pointer overflow-hidden rounded-lg px-2.5 py-2 text-start text-sm select-none ${item === active ? 'bg-fd-accent text-fd-accent-foreground' : ''}`}
+                  className={`group relative shrink-0 cursor-pointer overflow-hidden rounded-lg px-2.5 py-2 text-start text-sm select-none ${item === active ? 'bg-fd-accent text-fd-accent-foreground' : ''}`}
                 >
                   <ItemBody item={item} />
                 </div>
@@ -238,7 +238,7 @@ function ItemBody({ item }: { item: Item }) {
   return (
     <>
       {item.breadcrumbs && item.breadcrumbs.length > 0 ? (
-        <div className="inline-flex items-center text-xs text-fd-muted-foreground">
+        <div className="inline-flex items-center text-xs text-fd-muted-foreground group-aria-selected:text-fd-accent-foreground/80">
           {item.breadcrumbs.map((crumb, i) => (
             <Fragment key={i}>
               {i > 0 ? <ChevronIcon className="size-4" /> : null}
