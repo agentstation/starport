@@ -615,11 +615,11 @@ starport config apply --resume "<operation-id>"
 ```
 
 Each command prints the operation ID, and generates one when `--operation` is
-absent. A reused operation ID with changed non-credential values refuses. The
-checksum excludes credentials, so a credential-only change under a reused
-operation ID commits nothing. It returns the earlier revision while that
-revision is the head, and it refuses after a later revision. Use a new
-operation ID for a credential change.
+absent. A reused operation ID with changed values refuses and commits nothing.
+This includes a change to a source credential only: the checksum excludes
+credentials, so the command compares the stored values. A retry with the same
+values returns the earlier revision while that revision is the head, and it
+refuses after a later revision. Use a new operation ID for each change.
 
 To roll back, apply the previous values. The rollback is a new revision.
 

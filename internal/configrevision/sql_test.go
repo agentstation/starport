@@ -391,6 +391,53 @@ func TestSealedCredentialFailsClosed(t *testing.T) {
 	}
 }
 
+// TestReusedOperationWithChangedCredentialConflicts proves that a reused
+// operation ID with only a changed source credential is a conflict, not a
+// replay. The checksum omits credentials, so only the unsealed values tell
+// the two apart.
+func TestReusedOperationWithChangedCredentialConflicts(t *testing.T) {
+	for name, selected := range backendConfigs(t) {
+		t.Run(name, func(t *testing.T) {
+			db := openDatabase(t, selected)
+			sealer, err := credentials.NewEncryptionService([]byte(strings.Repeat("k", 32)))
+			require.NoError(t, err)
+			store, _ := openStore(t, db, sealer)
+			withToken := func(token string) map[string]string {
+				return map[string]string{
+					catalogconfig.Source:              config.CatalogSourceGitHub,
+					catalogconfig.SourceToken:         token,
+					catalogconfig.AcquisitionInterval: "5m",
+				}
+			}
+			first, err := store.Initialize(t.Context(), withToken("token-one"), "operator:test", "initialize")
+			require.NoError(t, err)
+			_, err = store.Initialize(t.Context(), withToken("token-two"), "operator:test", "initialize")
+			require.ErrorIs(t, err, configrevision.ErrOperationConflict)
+			_, err = store.Migrate(t.Context(), configrevision.AuthorityShared, withToken("token-two"), "operator:test", "initialize")
+			require.ErrorIs(t, err, configrevision.ErrOperationConflict)
+
+			second, err := store.Commit(t.Context(), first.Sequence, withToken("token-three"), "operator:test", "commit-2")
+			require.NoError(t, err)
+			_, err = store.Commit(t.Context(), first.Sequence, withToken("token-four"), "operator:test", "commit-2")
+			require.ErrorIs(t, err, configrevision.ErrOperationConflict)
+			require.NotContains(t, err.Error(), "token-")
+
+			// An exact retry still replays the original revision.
+			replayed, err := store.Commit(t.Context(), first.Sequence, withToken("token-three"), "operator:test", "commit-2")
+			require.NoError(t, err)
+			require.Equal(t, second.Head, replayed.Head)
+			require.NoError(t, store.CheckOperationValues(t.Context(), "commit-2", withToken("token-three")))
+
+			current, err := store.Current(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, second.Head, current.Head)
+			require.Equal(t, "token-three", current.Values[catalogconfig.SourceToken])
+			heads, revisions, records := countRows(t, db)
+			require.Equal(t, [3]int{1, 2, 2}, [3]int{heads, revisions, records})
+		})
+	}
+}
+
 func renameAudit(db *sqlstore.DB, from, to string) string {
 	if db.Dialect() == sqlstore.TypeMySQL {
 		return "RENAME TABLE " + from + " TO " + to
