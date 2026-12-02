@@ -4,3 +4,13 @@
 # http to https redirect stays a zone setting (Always Use HTTPS).
 /*
   Strict-Transport-Security: max-age=15552000
+
+# Next.js puts a content hash in each file name under /_next/static/, so a
+# browser can keep these files for a year without a new request.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The font file names have no hash. A browser keeps them for one week and
+# then checks for a new copy.
+/fonts/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400

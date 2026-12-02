@@ -35,7 +35,7 @@ The 512 MiB envelope limit is a parser safety ceiling. It does not promise a 512
 
 The combined 96-entry, 2 GiB workload remains a separate qualification requirement. Passing the decoded regression or the individual limit checks does not qualify that workload, the complete application, or disaster-recovery RPO/RTO. The maximum procedure must preserve distinct accepted and candidate selections, rollback history, original reconstruction capsules, exact native import positions, and closed SQL ownership. It must record actual batches, transaction sizes, interruption and retry results, peak memory, and disk use.
 
-The maximum procedure has source and compilation checks. Its runtime qualification remains UNVERIFIED. Run `make test-catalog-maximum` only in its coordinated local or dedicated host window.
+The maximum procedure has source and compilation checks. Its runtime result is not yet measured. Run `make test-catalog-maximum` only in its coordinated local or dedicated host window.
 
 The profile sets a 12 GiB Go memory target, a 16 GiB sampled RSS stop, 24 GiB scratch disk, and a thirty-minute process deadline. Its nested Go test has a twenty-eight-minute deadline. The profile requires at least 24 GiB host RAM and 26 GiB free disk. Standard hosted CI does not execute it.
 

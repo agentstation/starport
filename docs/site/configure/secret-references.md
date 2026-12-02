@@ -2,10 +2,10 @@
 title: Secret references and secret managers
 area: configure
 order: 2
-summary: Resolve provider inference credentials from a secret manager, a file, or a named variable, or inject them with a command wrapper.
+summary: Resolve environment credentials from a secret manager, a file, or a named variable, or inject them with a command wrapper.
 ---
 
-Starport reads provider inference credentials from the environment by default. A secret reference tells Starport to read one credential field from a secret manager, a file, or another environment variable.
+Starport reads environment credentials from the process environment by default. A secret reference tells Starport to read one credential field from a secret manager, a file, or another environment variable. Refer to [Provider credentials](provider-credentials.md) for shared and BYOK credentials, the order of the sources, and an approved inference origin.
 
 ## Conventional names
 
@@ -19,7 +19,7 @@ For each credential field, Starport also derives a product name, such as `STARPO
 backend:resource?version=VERSION#field
 ```
 
-The version and the field are optional. Put quotes around a reference that contains `#` in a shell or an environment file.
+The version and the field are optional for the five secret stores. The `env` and `file` backends refuse a version and a field. Put quotes around a reference that contains `#` in a shell or an environment file.
 
 | Backend | Resource | Store authentication |
 | --- | --- | --- |
@@ -53,9 +53,15 @@ Read a mounted secret file:
 export STARPORT_OPENAI_API_KEY_REFERENCE='file:/run/secrets/openai-api-key'
 ```
 
-## Field selection
+## Version and field selection
 
-For Google, Azure, and AWS, `#field` selects one top-level JSON string. Without a field, Starport keeps the full payload. For Vault and OpenBao, `#field` selects one string field. Without a field, the KV v2 record must contain exactly one string value.
+| Backend | `?version=` value | `#field` |
+| --- | --- | --- |
+| `gcp-secret-manager` | A version number or an alias | One top-level JSON string. Without a field, Starport keeps the full payload. |
+| `azure-key-vault` | The secret version | One top-level JSON string. Without a field, Starport keeps the full payload. |
+| `aws-secrets-manager` | The `VersionId` | One top-level JSON string. Without a field, Starport keeps the full payload. |
+| `vault`, `openbao` | A positive KV v2 version | One string field. Without a field, the KV v2 record must contain exactly one string value. |
+| `env`, `file` | Not accepted | Not accepted |
 
 ## File references
 
@@ -69,11 +75,18 @@ An explicit reference wins over the conventional name and the product name. By d
 export STARPORT_OPENAI_API_KEY_REFERENCE_FALLBACK_AMBIENT=true
 ```
 
-Denied access, invalid material, an unavailable store, a timeout, and a cancellation never fall back. The fallback flag without a reference stops startup.
+Denied access, invalid material, an unavailable store, a timeout, and a cancellation never fall back. A fallback flag without its reference is a configuration failure for that provider. Startup logs the provider ID and continues without an environment credential for that provider.
 
 ## Refresh
 
-Starport resolves a reference before an inference request uses it. It keeps the result in memory. The next resolution after five minutes reads the store again. Set `STARPORT_CREDENTIAL_SOURCES_REMOTE_REFRESH_INTERVAL` to change the interval. Starport never logs or serializes the material.
+Starport resolves a reference before an inference request uses it, and keeps the result in memory. The refresh rule depends on the source:
+
+- A secret store that supplies an expiry or a lease: Starport reads the store again at the expiry or at the refresh time of the lease.
+- A secret store that supplies neither: the next resolution after five minutes reads the store again. Set `STARPORT_CREDENTIAL_SOURCES_REMOTE_REFRESH_INTERVAL` to change the interval.
+- A `file` reference: Starport detects a change to the file, as the previous section describes.
+- An `env` reference: the value does not change while the process runs. Restart the process to read a new value.
+
+Starport never logs or serializes the material.
 
 ## Command wrappers
 
@@ -110,5 +123,3 @@ For 1Password, `.env.starport` holds `NAME=op://vault/item/field` lines. A wrapp
 **If it fails:** Read the error name. Fix the store access or the reference. Do not add the fallback flag to hide an access failure.
 
 **Related settings:** `STARPORT_CREDENTIAL_SOURCES_REMOTE_REFRESH_INTERVAL`, the `_REFERENCE_FALLBACK_AMBIENT` flags.
-
-The [operator guide](../../OPERATOR-GUIDE.md#direct-secret-sources) lists the version rules for each backend.

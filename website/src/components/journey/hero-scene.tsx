@@ -8,7 +8,7 @@ import { WORLD_PARTS, type WorldPartId } from '@/lib/splash-facts';
 import { travelTo } from './journey';
 import { night } from './scene';
 import { type Viewport, chapterStop, chapters } from './timeline';
-import { type Part, drawFrame, parts, resolveFonts } from './world';
+import { HOST_LEFT, type Part, drawFrame, hostChipsBottom, parts, resolveFonts } from './world';
 
 // The hero frames the whole world at the server stop: every part of the
 // request path is on the host, so the diagram the reader lands on is the
@@ -18,18 +18,45 @@ const HERO_PROGRESS = chapterStop(chapters.findIndex((chapter) => chapter.id ===
 // The frame: the host and every part on it, centred and zoomed to fit the
 // still. The world span is the drawing's extent plus air.
 const HERO_FRAME = { x: 1025, y: 60, w: 2480, h: 1780 };
-// A phone frame crops the air around the host: text keeps its screen-pixel
-// floor, so the box needs the width.
-const HERO_FRAME_COMPACT = { x: 1025, y: 40, w: 2380, h: 1500 };
+// A phone frame shows the host alone. Text keeps its screen-pixel floor, so
+// at the whole-world zoom (0.15) the labels overlap. This frame keeps the
+// zoom near 0.22, where each label fits its part; the app and the providers
+// sit past the edges, and the journey below shows them. On the narrowest
+// phone the frame's width would take the zoom under COMPACT_ZOOM, so the
+// frame crops instead: it moves left until the host title clears the left
+// edge by TITLE_AIR screen pixels, and planning stays in at the right. The
+// still bleeds to both screen edges and takes the height of the rows there
+// (hero.css). The host chips keep
+// their screen size, so they take two rows on a phone, or three on the
+// narrowest. When the last row does not clear the bottom edge by CHIP_AIR
+// screen pixels, the frame drops to clear it and pulls back until the
+// console card above stays in view (COMPACT_TOP, its top less air).
+const HERO_FRAME_COMPACT = { x: 1070, y: 140, w: 1600, h: 2000 };
 const COMPACT_WIDTH = 520;
+const COMPACT_TOP = -800;
+const CHIP_AIR = 8;
+const COMPACT_ZOOM = 0.215;
+const TITLE_AIR = 12;
 
 // The camera for a still of the given size: the frame it shows and the zoom
 // that fits it. The scene draws with it, and the pointer maps through it.
 function heroCamera(width: number, height: number) {
-  const compact = width < COMPACT_WIDTH;
-  const frame = compact ? HERO_FRAME_COMPACT : HERO_FRAME;
-  const viewport: Viewport = compact ? 'compact' : 'wide';
-  return { frame, viewport, zoom: Math.min(width / frame.w, height / frame.h) };
+  if (width >= COMPACT_WIDTH) {
+    return { frame: HERO_FRAME, viewport: 'wide' as Viewport, zoom: Math.min(width / HERO_FRAME.w, height / HERO_FRAME.h) };
+  }
+  const viewport: Viewport = 'compact';
+  let zoom = Math.min(Math.max(width / HERO_FRAME_COMPACT.w, COMPACT_ZOOM), height / HERO_FRAME_COMPACT.h);
+  const chipsEnd = (at: number) => hostChipsBottom(at, viewport) + CHIP_AIR / at;
+  // A lower zoom can wrap the chips into one more row, so the fit repeats
+  // until the rows stop changing.
+  for (let pass = 0; pass < 4; pass += 1) {
+    const span = chipsEnd(zoom) - COMPACT_TOP;
+    if (span * zoom <= height) break;
+    zoom = height / span;
+  }
+  const x = Math.min(HERO_FRAME_COMPACT.x, HOST_LEFT - TITLE_AIR / zoom + width / 2 / zoom);
+  const y = Math.max(HERO_FRAME_COMPACT.y, chipsEnd(zoom) - height / 2 / zoom);
+  return { frame: { ...HERO_FRAME_COMPACT, x, y }, viewport, zoom };
 }
 
 const PART_COPY = new Map(WORLD_PARTS.map((part) => [part.id, part]));
@@ -45,11 +72,11 @@ const CARD_GAP = 10;
 const EDGE = 8;
 
 function partAt(width: number, height: number, sx: number, sy: number): Hover | null {
-  const { frame, zoom } = heroCamera(width, height);
+  const { frame, viewport, zoom } = heroCamera(width, height);
   const wx = frame.x + (sx - width / 2) / zoom;
   const wy = frame.y + (sy - height / 2) / zoom;
   let hit: Part | undefined;
-  for (const part of parts(zoom)) {
+  for (const part of parts(zoom, viewport)) {
     if (wx >= part.x0 && wx <= part.x1 && wy >= part.y0 && wy <= part.y1) hit = part;
   }
   if (!hit) return null;
@@ -99,6 +126,7 @@ function mountScene(canvas: HTMLCanvasElement) {
       ambient: !reduced.matches,
       centered: true,
       ground: night(),
+      omitMachine: true,
       camera: { x: frame.x, y: frame.y, zoom, anchorX: 0.5, anchorY: 0.5 },
     });
   };

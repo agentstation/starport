@@ -1,8 +1,11 @@
-import { createFromSource } from 'fumadocs-core/search/server';
+import { searchFiles } from '@/lib/docs-search-index';
 
-import { source } from '@/lib/source';
-
-// The build writes the search index to out/docs/search.json. The browser
-// loads that file and searches it, so the site has no search server.
+// The build writes the docs search index to out/docs/search.json. The
+// browser loads that file and searches it, so the site has no search
+// server. The format and the engine are in src/lib/docs-search.ts.
 export const revalidate = false;
-export const { staticGET: GET } = createFromSource(source, { language: 'english' });
+
+export async function GET() {
+  const { index } = await searchFiles();
+  return Response.json(index);
+}

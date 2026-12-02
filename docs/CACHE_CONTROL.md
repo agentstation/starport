@@ -27,7 +27,7 @@ type:
 
 ```json
 {
-  "model": "anthropic/claude-3-5-sonnet",
+  "model": "anthropic/claude-sonnet-4-6",
   "messages": [
     {
       "role": "system",

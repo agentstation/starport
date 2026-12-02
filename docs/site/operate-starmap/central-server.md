@@ -13,7 +13,8 @@ A central Starmap server reads the catalog source once and serves each Starport 
 
 | Setting | Purpose |
 | --- | --- |
-| `STARMAP_STATE_DIR` | Runtime state, retained generations, and the instance seed. Put it on a persistent volume. |
+| `STARMAP_STATE_ROOT` | The process state root. It holds the identity store in its `admin` directory. By default it also holds the catalog store and the runtime directory. Put it on a persistent volume. Use the same value for the `starmap admin` commands and `starmap serve`. |
+| `STARMAP_STATE_DIR` | The runtime directory: runtime state, retained generations, and the instance seed. The default is `catalog/runtime/<instance>` in the state root. If you set it outside the state root, put it on a persistent volume too. |
 | `STARMAP_CATALOG_WORKSPACE_PATH` | Catalog files that an operator maintains. It is not the state directory. |
 | `--rate-limit` | Requests each minute from one address. The default is `100`. `0` turns off the limit. |
 | `--sse-heartbeat-interval` | The stream heartbeat. Keep the default, because each replica expects it. |
@@ -22,35 +23,56 @@ One server on a plain persistent volume is a single-writer design. Two active se
 
 ## Source updates
 
-The server reads its own catalog source and can run its own provider acquisition.
+The server reads its own catalog source and can run its own provider acquisition. Acquisition is the read of provider model lists that makes a new catalog generation.
 
 | Setting | Effect on the server |
 | --- | --- |
 | `STARMAP_CATALOG_SOURCE` | The source kind of the server. The values are the same as in Starport. |
 | `STARMAP_CATALOG_SOURCE_POLL_INTERVAL` | The check period of the source |
-| `STARMAP_CATALOG_ACQUISITION_INTERVAL` | The period of provider observations |
-| `STARMAP_CATALOG_ACQUISITION_ENABLED` | `false` stops provider requests from the server |
+| `STARMAP_CATALOG_ACQUISITION_INTERVAL` | The period of scheduled provider observations |
+| `STARMAP_CATALOG_ACQUISITION_ENABLED` | `false` stops scheduled provider observations. An explicit refresh still runs each permitted acquisition input. |
+| `STARMAP_CATALOG_ACQUISITION_SOURCES` | Selects the permitted acquisition inputs. An explicit empty value turns off each input, also for an explicit refresh. |
 | `STARMAP_CATALOG_SOURCE_TOKEN` | A GitHub token that raises the rate limit of the channel |
 
 ## GitHub disabled
 
-To stop GitHub requests from the server, set `STARMAP_CATALOG_SOURCE=embedded` or `STARMAP_CATALOG_SOURCE=file`. Neither kind contacts a host. To stop every catalog request, also set `STARMAP_CATALOG_ACQUISITION_ENABLED=false`.
+To stop GitHub requests from the server, set `STARMAP_CATALOG_SOURCE=embedded` or `STARMAP_CATALOG_SOURCE=file`. Neither kind contacts a host. To stop each provider request too, set `STARMAP_CATALOG_ACQUISITION_SOURCES=` with an empty value. `STARMAP_CATALOG_ACQUISITION_ENABLED=false` alone stops only the scheduled observations.
+
+```dotenv
+STARMAP_CATALOG_SOURCE=file
+STARMAP_CATALOG_ACQUISITION_ENABLED=false
+STARMAP_CATALOG_ACQUISITION_SOURCES=
+```
 
 ## Authentication
 
-Keep three credential groups in separate secrets.
+The server has two authentication modes. The mode depends on the role of the server.
+
+| Mode | Use it when | Credential that a replica sends |
+| --- | --- | --- |
+| Server identities | The server is an authority origin (`STARMAP_CATALOG_AUTHORITY_ORIGIN`), or it follows another Starmap server (`STARMAP_CATALOG_SOURCE=starmap`). This mode is necessary for these servers. | A subscriber credential from `starmap admin create` |
+| Shared server API key | The server follows the `public`, `github`, `file`, or `embedded` source, and it is not an authority origin | The value of `API_KEY` on the server |
+
+An authority origin is a server that issues catalog permission for one authority. A subscriber is an identity that can read the catalog and its update stream. An administrator is an identity that can also create, rotate, and revoke identities.
+
+With server identities, `starmap admin init` writes an identity store in the `admin` directory of the state root, `STARMAP_STATE_ROOT`. It does not use `STARMAP_STATE_DIR`. When that directory exists, `starmap serve` turns on authentication and checks each request against its identities. It then ignores `API_KEY`. An authority origin or a server that follows another Starmap server does not start without the identity store.
+
+Keep these credential groups in separate secrets.
 
 | Credential | Name | Purpose |
 | --- | --- | --- |
-| Server API key | `API_KEY` on the server | The value that a replica sends |
+| Administrator credential | `STARMAP_ADMIN_TOKEN` for the `starmap admin` commands | Creates, rotates, and revokes identities |
+| Subscriber credential or server API key | `STARPORT_CATALOG_SOURCE_API_KEY` for the replicas | The value that a replica sends |
 | Source token | `STARMAP_CATALOG_SOURCE_TOKEN` | Reads the GitHub channel |
 | Provider credentials | The provider names, for example `OPENAI_API_KEY` | Acquisition inputs of the server |
 
-`--auth` makes the server require the server API key on each protected route. The health and readiness routes need no credential. A provider credential never acts as a server API key. Starport sends `STARPORT_CATALOG_SOURCE_API_KEY` in the `X-API-Key` header.
+The health, readiness, and OpenAPI routes need no credential. A provider credential never acts as a server credential. Starport sends `STARPORT_CATALOG_SOURCE_API_KEY` in the `Authorization: Bearer` header.
 
 ## Publication to replicas
 
-Each replica holds one stream connection to the server. The server sends each new publication on that stream, so a push hop adds no poll interval to the freshness age. A stream that fails three times in a row falls back to a poll. A `401` or a `403` stops the subscription until the credential changes.
+In the `automatic` source refresh mode, a replica opens one stream connection to the server at its first source read. In the `manual` mode, a replica reads the server once for each refresh run and opens no stream. In a fleet, the replica that holds the catalog lease reads the source. The server sends each new publication on that stream, so a push hop adds no poll interval to the freshness age. A stream that fails three times in a row falls back to a poll.
+
+A `401` or a `403` from the server stops the subscription of the replica. Starport has no channel that tells the subscription about a new credential. Correct `STARPORT_CATALOG_SOURCE_API_KEY` as in step 5 of the procedure below, and then restart the replica.
 
 | Route | Reports |
 | --- | --- |
@@ -58,52 +80,84 @@ Each replica holds one stream connection to the server. The server sends each ne
 | `GET /api/v1/ready` | Catalog readiness and the connected runtime fields |
 | `GET /api/v1/catalog/source-chain` | The hop list from the server to the origin |
 
-Alert on `channel_freshness`, `source_check_freshness`, and `fallback` in the readiness response.
+On the server, alert on `channel_freshness`, `source_check_freshness`, and `fallback` in the readiness response. On a replica, alert on `/health/ready` and on the accepted generation. Refer to [Freshness alerts](../operate-starport/catalog-updates.md#freshness-alerts).
 
 ## Connect replicas to a central server
 
-### Audience
+**Audience:** An operator who runs a Starport fleet and one Starmap server.
 
-An operator who runs a Starport fleet and one Starmap server.
-
-### Before you start
+**Before you start:**
 
 - Install the Starmap binary on the server host.
-- Create a persistent volume for `STARMAP_STATE_DIR`.
-- Put the server API key in a secret store.
+- Create a persistent volume for `STARMAP_STATE_ROOT`.
+- Put a TLS reverse proxy in front of the server. `starmap serve` listens on plain HTTP, and Starport refuses a plain HTTP source URL that is not a loopback address. The external HTTPS URL of the proxy is the replica source URL. This procedure uses `https://starmap.internal.example`.
+- Have a secret store for the server credentials.
+- Install `jq`.
 
-### Steps
+**Steps:**
 
-1. Set `API_KEY` and `STARMAP_STATE_DIR` on the server.
-2. Run `starmap serve --auth --host 0.0.0.0 --port 8080`.
-3. On each replica, set `STARPORT_CATALOG_SOURCE=starmap`.
-4. Set `STARPORT_CATALOG_SOURCE_URL` to the versioned base URL of the server.
-5. Set `STARPORT_CATALOG_SOURCE_API_KEY` from the secret store.
+1. Set `STARMAP_STATE_ROOT` to a directory on the persistent volume, and set the source settings on the server. Use the same `STARMAP_STATE_ROOT` for `starmap admin init`, `starmap admin create`, and `starmap serve`. A different value gives the server an empty identity store.
+2. Make the server credential. Use the step for the authentication mode of the server.
+
+   - Server identities: stop the server, if it runs. Then initialize the identity store. The command prints the administrator credential once. Put the `credential` value in the secret store.
+
+     ```bash
+     starmap admin init --id operator
+     ```
+
+     Set `STARMAP_ADMIN_TOKEN` from the secret store. Then create a subscriber identity for the fleet, and put its `credential` value in the secret store.
+
+     ```bash
+     starmap admin create --id starport-fleet --role subscriber
+     ```
+
+   - Shared server API key: put a long random value in the secret store, and supply it to the server process as `API_KEY`.
+
+3. Start the server on the loopback address behind the proxy. With server identities, the server turns on authentication without `--auth`.
+
+   ```bash
+   starmap serve --auth --host 127.0.0.1 --port 8080
+   ```
+
+4. Configure the proxy to send `https://starmap.internal.example` to `http://127.0.0.1:8080`.
+5. Set the source settings. Supply the subscriber credential or the server API key from the secret store as `STARPORT_CATALOG_SOURCE_API_KEY`. These settings have deployment scope. Under shared management, the default of the Valkey recipe, set them where you run `starport config apply`, and write them as the next shared revision. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). Under local management, set them on each replica.
+
+   ```dotenv
+   STARPORT_CATALOG_SOURCE=starmap
+   STARPORT_CATALOG_SOURCE_URL=https://starmap.internal.example/api/v1
+   ```
+
 6. Restart each replica.
+7. Read the server readiness and the server manifest with the replica credential. Then read the readiness and the catalog status of each replica. Set `$STARPORT_CATALOG_SOURCE_API_KEY` from the secret store. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
-```dotenv
-STARPORT_CATALOG_SOURCE=starmap
-STARPORT_CATALOG_SOURCE_URL=https://<starmap-host>/api/v1
-STARPORT_CATALOG_SOURCE_API_KEY=<server-api-key>
-```
+   ```bash
+   curl -fsS https://starmap.internal.example/api/v1/ready
+   curl -fsS -o manifest.json -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" \
+     https://starmap.internal.example/api/v1/catalog/manifest \
+     && jq -er '.generation_id' manifest.json
+   curl -fsS "$STARPORT_URL/health/ready"
+   curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/catalog/status" \
+     && jq '{source: .runtime.source_kind, lease: .runtime.lease, source_health, check: .freshness.source_check, accepted: .route_validation.accepted.generation_id}' status.json
+   ```
 
-### Expected result
+**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. The manifest request prints the generation ID of the server.
 
-Each replica reports `runtime.source_kind` as `starmap` and `runtime.fallback` as `false`.
+This request is the credential proof, because the manifest route refuses a request without a valid credential. The server readiness route is public, and a replica stays ready on its accepted head. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. Starport makes its own generation from the server generation, so the two IDs are different.
 
-### Verification
+The replica status does not prove a current read of the server. After one successful read, `source_health` can stay `ok` and `check` can stay `current` while the server fails. To prove publication, use the replica that shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway.
 
-```bash
-curl -fsS https://<starmap-host>/api/v1/ready
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" <gateway-url>/api/v1/admin/catalog/status | jq '.runtime.source_kind'
-```
+Record the accepted generation ID of that replica. When the manifest request shows a new generation ID, make sure that the accepted ID of that replica changes too. In the `manual` mode, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) first. The provider observations of the replica can also change the accepted ID.
 
-### If it fails
+**If it fails:**
 
-A non-loopback URL must use HTTPS. A `401` from the server means that the replica key does not match `API_KEY`. Read [Catalog failures](../troubleshoot/catalog-failures.md).
+- A non-loopback source URL must use HTTPS. Put the TLS reverse proxy in front of the server.
+- `starmap serve` stops with a message about `starmap admin init`: the server is an authority origin or follows another Starmap server. Initialize the identity store, and start the server again.
+- A `401` from the server means that the replica credential is not a valid subscriber credential or does not match `API_KEY`. Correct it, and restart the replica.
+- Read [Catalog failures](../troubleshoot/catalog-failures.md).
 
-### Related settings
+**Related settings:**
 
 - `STARPORT_CATALOG_SOURCE_MAX_HOPS` limits the publication chain. The default is `8`.
-- `STARPORT_CATALOG_ACQUISITION_ENABLED=false` keeps a replica off the provider APIs.
+- `STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops scheduled provider observations. To keep the replicas off the provider APIs, also set `STARPORT_CATALOG_ACQUISITION_SOURCES=` with an empty value. Both settings have deployment scope, as in step 5.
 - Refer to [Catalog source topologies](../architecture/topologies.md).

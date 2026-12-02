@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { Journey } from '../src/components/journey/journey';
-import { ConsoleDemo } from '../src/components/journey/console-demo';
+import { CONSOLE_POSTER_URL, CONSOLE_TRANSCRIPT_URL, ConsoleDemo } from '../src/components/journey/console-demo';
 import { Mascot, type MascotProps, type MascotState } from '../src/components/mascot';
 import {
   ACT_GROUNDS,
@@ -476,6 +476,13 @@ describe('journey timeline', () => {
     expect(consoleBeat).toContain('aria-label="Starport Console tour"');
   });
 
+  it('lets the afterword take focus, so "Skip to the end" can move focus there', () => {
+    const markup = renderToStaticMarkup(
+      createElement(Journey, { poster: { width: 1280, height: 800 }, build: { release: 'v0.0.0', starmap: 'v0.0.0' } }),
+    );
+    expect(markup).toMatch(/<footer class="afterword" id="afterword" tabindex="-1">/);
+  });
+
   it('moves the request through its states in order', () => {
     expect(requestStates.map((state) => state.label)).toEqual(Object.values(REQUEST_STATES));
     for (let index = 1; index < requestStates.length; index += 1) {
@@ -490,10 +497,16 @@ describe('Console recording', () => {
     expect(markup).toContain('controls=""');
     expect(markup).toContain('playsInline=""');
     expect(markup).toContain('preload="none"');
-    expect(markup).toContain('poster="/demo/console/poster.png"');
+    // The tour sits below the fold, so the page HTML names no poster: the
+    // component sets it when the tour nears the viewport. The fixed frame
+    // size keeps the box stable until then.
+    expect(markup).not.toContain('poster=');
+    expect(CONSOLE_POSTER_URL).toBe('/demo/console/poster.png');
+    expect(markup).toContain('width="1280"');
+    expect(markup).toContain('height="800"');
     expect(markup).toContain('type="video/mp4"');
     expect(markup).toContain('type="video/webm"');
-    expect(markup).toContain('href="/demo/console/TRANSCRIPT.md"');
+    expect(markup).toContain(`href="${CONSOLE_TRANSCRIPT_URL}"`);
     expect(markup).not.toMatch(/autoplay|loop=/i);
   });
 });

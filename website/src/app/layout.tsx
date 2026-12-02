@@ -26,9 +26,9 @@ export default function Layout({ children }: LayoutProps<'/'>) {
     <html lang="en" suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
         <RootProvider
-          // The build writes the search index as a static file, and the
-          // browser searches it. The site has no search server.
-          search={{ options: { type: 'static', api: '/docs/search.json' } }}
+          // The splash page has no search button, so the root leaves search
+          // off. The docs layout and the 404 page turn it on (SiteSearch).
+          search={{ enabled: false }}
         >
           {children}
         </RootProvider>

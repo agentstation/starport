@@ -1,11 +1,13 @@
 ---
 title: Initialize and run a fleet
 area: operate-starport
-order: 3
-summary: Approve fresh shared stores for a fleet, start the first replica, add replicas, and understand catalog retention in shared storage.
+order: 6
+summary: Approve fresh shared stores for a fleet, start the first replica, add replicas, recover after a Valkey promotion, and understand catalog retention in shared storage.
 ---
 
 A fleet is two or more gateways that share one deployment. The replicas share Valkey, PostgreSQL, and object storage. Each replica keeps its own local state directory and local admin token.
+
+`$STARPORT_URL` is the address of a replica, for example `http://127.0.0.1:7827`. `$STARPORT_ADMIN_KEY` is an admin gateway API key. Refer to [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
 
 ## Fleet requirements
 
@@ -18,11 +20,13 @@ A fleet is two or more gateways that share one deployment. The replicas share Va
 | Secrets | The same master key and credential sources on each replica |
 | Local state | One private directory for each replica, never shared |
 
+## Approval and the recovery epoch
+
+The shared stores hold an approval record. A gateway opens the deployment only while the approval is open. `starport fleet init` writes the first approval. `starport backup close` closes the approval before a backup or a recovery.
+
+The recovery epoch is a counter in the approval record in PostgreSQL. `starport backup close` increases it when the command closes an open approval. When the approval is already closed, the command returns the current record, and the epoch does not change. On a deployment with no approval record, the command writes a closed record at epoch 1. Each approval names its epoch, so an earlier approval cannot open the deployment again.
+
 `starport fleet init` approves fresh stores only. It refuses stores that hold application records or an earlier approval. It does not migrate data, approve a restored backend, or start a gateway.
-
-## Populated deployments
-
-For a deployment that already holds data, use the `starport backup` commands. `starport backup adopt` reopens a closed populated deployment with its live stores in place. It supports a Valkey restart and a Valkey promotion. Refer to [Back up and restore](../storage/backup-and-restore.md) and [the recovery document](../../RECOVERY.md#populated-adoption-in-place).
 
 Never delete approval records or catalog keys to force a fresh initialization. The command never clears records and never accepts a replacement backend automatically.
 
@@ -36,15 +40,19 @@ Starport keeps catalog generations in Valkey for the fleet. Collection never rem
 | Reader claims | 256 |
 | Encoded retained and staged bytes | 2 GiB |
 
-At a limit, the store refuses another upload. Run explicit collection or release protected generations, and then try again. No catalog chunk expires by time. Maintenance does not run on inference requests.
+At the publication limit or the byte limit, the store refuses another upload. At the reader claim limit, a replica cannot place a new reader claim, so it cannot load a pinned generation. Replicas still load the accepted head, which needs no reader claim. Collection runs each hour on its own, and Starport has no command that starts it. No catalog chunk expires by time. Maintenance does not run on inference requests.
+
+To make space, release protected generations. Then wait for the next collection, and try again:
+
+- **Reader claims:** While `STARPORT_CATALOG_GENERATION_PIN` has a value, each replica holds a reader claim on the pinned generation. To release the claims, clear the pin or change it in the shared configuration, and restart each replica with a graceful shutdown. Refer to [The generation pin](catalog-updates.md#the-generation-pin). A graceful shutdown tries to release the claim. If the release fails, the shutdown reports an error, and the claim stays. No claim expires. A replica that stops without a graceful shutdown keeps its claim, and Starport has no command that removes it.
+- **Accepted history:** Accepted history keeps the 32 most recent accepted generations. When the fleet accepts a new generation, the oldest generation leaves the history.
+- **Publications:** The current publication and the accepted publication stay protected. The gateway that runs the collection also protects its active generation and its embedded generation.
 
 ## Initialize a fresh fleet
 
-### Audience
+**Audience:** An operator who starts a new fleet on empty shared stores.
 
-An operator who starts a new fleet on empty shared stores.
-
-### Before you start
+**Before you start:**
 
 - Stop each gateway and each schema writer that can reach the stores.
 - Prepare an empty Valkey database, an empty PostgreSQL schema, and an object storage bucket.
@@ -52,13 +60,13 @@ An operator who starts a new fleet on empty shared stores.
 - Put each credential in the configured secret source.
 - Choose a stable operation ID and an audit reference that holds no secret.
 
-### Steps
+**Steps:**
 
 1. Set the same storage settings and deployment ID that the gateways will use.
 2. Approve the fresh stores.
 3. Write the first shared configuration revision.
-4. Create the first gateway API key in configured storage.
-5. Keep the printed key in your credential store.
+4. Create the first gateway API key in configured storage. Keep the printed key in your credential store.
+5. Rotate the local admin token. A gateway on an address that the network can reach does not start with the first-boot token. Refer to [Authentication and the local admin token](authentication.md#gateway-api-keys-and-the-local-admin-token).
 6. Start the first replica.
 
 ```dotenv
@@ -69,31 +77,79 @@ STARPORT_FILES_BACKEND=objectstore
 ```
 
 ```bash
-starport fleet init --operation initial-deployment --evidence <audit-reference> --json
+starport fleet init --operation "initial-deployment" --evidence "<audit-reference>" --json
 starport config init --shared --yes
-starport auth bootstrap --name primary-admin
+starport auth bootstrap --name "primary-admin"
+starport auth rotate --no-secret
 starport serve
 ```
 
 Run `starport config init --shared` without `--yes` to preview the namespace and checksum first.
 
-### Expected result
+**Expected result:** The `fleet init` result names the deployment, the recovery epoch, the backend identity, and the audit reference. Without `--json`, it says `Approved fresh fleet <deployment> at recovery epoch <n>.` The gateway starts and reads the shared configuration revision.
 
-The `fleet init` result names the deployment, the recovery epoch, the backend identity, and the audit reference. The gateway starts and reads the shared configuration revision.
-
-### Verification
+**Verification:**
 
 ```bash
+set -o pipefail
 starport doctor --probe --json | jq '.ok'
-curl -fsS <gateway-url>/api/v1/admin/catalog/status -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '.runtime.fallback'
+curl -fsS "$STARPORT_URL/health/ready"
+curl -fsS "$STARPORT_URL/api/v1/admin/catalog/status" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  | jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}'
 ```
 
-### If it fails
+The first command prints `true`. The readiness check prints `"status":"ok"`. The last command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. It stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
 
-Correct the reported failure, and then run the same command with the same operation ID. A retry works only while SQL is empty and Valkey holds only the claim of that operation. A completed initialization refuses a second fresh initialization. An uncertain SQL response does not prove a failure, because the approval can exist.
+**If it fails:** Correct the reported failure, and then run the same command with the same operation ID. A retry works only while SQL is empty and Valkey holds only the claim of that operation. A completed initialization refuses a second fresh initialization. An uncertain SQL response does not prove a failure, because the approval can exist.
 
-### Related settings
+**Related settings:**
 
-- To add a replica, use the same configuration and a new local state directory. Do not run `fleet init` or `auth bootstrap` again.
-- Run `starport auth rotate` on each new replica to make its local admin token.
+- Refer to [Storage backends](../storage/backends.md).
+
+## Add a replica
+
+Use the same configuration on the new host, with a new private local state directory and its own `STARPORT_INSTANCE_ID`. Do not run `fleet init` or `auth bootstrap` again, because the fleet already has its approval and its first gateway API key. Run `starport auth rotate --no-secret` on the new host to make its local admin token, and then run `starport serve`.
+
+To check the replica, run `starport doctor --probe --json | jq '.ok'` on its host, and send `GET /health/ready` to its address. Each replica uses the fleet catalog and the shared gateway API keys.
+
+## Recover after a Valkey restart or promotion
+
+Starport writes rate-limit counters to Valkey. After a Valkey restart or a promotion to a replica, a counter write can reach a Valkey process that the approval does not name. Then the gateway fences itself. It withdraws admission for each gateway API key, and it does not open it again while the process runs. A restart of the gateway does not repair this state.
+
+**Audience:** An operator whose fleet stops serving after a Valkey restart or promotion.
+
+**Before you start:**
+
+- Make sure that you see these symptoms:
+  - Each request with a gateway API key gets `503` with `server_error`, the message `Authorization is temporarily unavailable`, and `Retry-After: 1`.
+  - `GET /health/ready` returns `503` with `not_ready`.
+  - A new gateway does not start.
+- Make sure that the fleet uses Valkey, PostgreSQL, and object storage. Other backends refuse adoption.
+- Complete the **Before you start** list of [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place). It includes the private directories, a new catalog state directory, and the fencing proof.
+- Accept that Starport cannot find an acknowledged write that Valkey lost in the restart or the promotion. Adoption copies no record, so a lost write stays lost.
+
+**Steps:**
+
+1. Fence every writer externally: each gateway, each background worker, each source acquisition process, each database writer, and the old Valkey primary. `starport backup close` does not stop a process.
+2. Do steps 2 through 9 of [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place). These steps close the approval, capture the live deployment, record the identity of the current Valkey process, write the history package, and prepare, activate, and inspect the adoption. Step 6 gets the prior approval from the output of `backup close`.
+3. Start a fresh gateway with the same configuration and the new state directory.
+4. Remove the external fences only after the checks in **Verification** pass.
+
+**Expected result:** The fresh gateway opens the adopted stores and serves requests again.
+
+**Verification:**
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' "$STARPORT_URL/health/ready"
+curl -sS -D - -o /dev/null "$STARPORT_URL/v1/models" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  | grep -iE '^HTTP|^x-ratelimit'
+```
+
+The readiness check prints `200`. The request with a gateway API key gets `200`. When a rate rule applies to the key, the response has `X-RateLimit-*` headers, which prove that the counter writes work again.
+
+**If it fails:** Keep every external fence. A failed step does not prove that approval is closed, because activation can open approval before it reports an error. A failure before the first claim changes no record, object, or file. Keep the evidence of a failure after the claim, and run the step again with the unchanged request and the retained digests. Refer to [Back up and restore](../storage/backup-and-restore.md).
+
+**Related settings:**
+
+- `STARPORT_CATALOG_STATE_DIR` sets the catalog state directory.
 - Refer to [Storage backends](../storage/backends.md).

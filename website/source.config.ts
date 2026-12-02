@@ -43,6 +43,13 @@ export const docs = defineDocs({
 
 export default defineConfig({
   mdxOptions: {
+    // The default light theme (github-light) draws keywords at 4.05:1 and
+    // comments at 4.26:1 on the light code ground (#f1f1f1). The
+    // high-contrast light theme draws every token at 7.1:1 or more, except
+    // the comment grey at 4.46:1. The dark default passes.
+    rehypeCodeOptions: {
+      themes: { light: 'github-light-high-contrast', dark: 'github-dark' },
+    },
     remarkPlugins: (plugins) => [
       [remarkPageFrontMatter, { repoRoot }],
       [remarkDocsLinks, { repoRoot, ref: linkRef(release()) }],

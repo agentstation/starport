@@ -2,7 +2,7 @@
 // before the build. The repository keeps one copy of each file. Thus the
 // site cannot drift from the README demo, the console icon, or the console
 // fonts. public/ is not in git.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
 import { repoRoot } from "./release-facts.mjs";
@@ -13,7 +13,10 @@ const publicDir = path.join(repoRoot, "website", "public");
 export const ASSETS = [
   ["demo/first-use.gif", "docs/assets/first-use-v1.3.0/first-use.gif"],
   ["demo/poster.png", "docs/assets/first-use-v1.3.0/poster.png"],
-  ...["console.mp4", "console.webm", "console.gif", "poster.png", "title-preview.png", "record.json", "TRANSCRIPT.md"].map((file) => [
+  // The splash plays the Console tour from these files. The GIF, the title
+  // preview, the capture record, and the transcript stay in the repository,
+  // and the splash links to the transcript there.
+  ...["console.mp4", "console.webm", "poster.png"].map((file) => [
     `demo/console/${file}`, `docs/assets/console-demo/${file}`,
   ]),
   ["favicon.svg", "console/src/favicon.svg"],
@@ -33,6 +36,9 @@ export const ASSETS = [
   ].map((file) => [`fonts/${file}`, `console/src/fonts/${file}`]),
 ];
 
+// public/ holds only these copies, so the script clears it first. A file
+// that leaves the list then leaves the site too.
+rmSync(publicDir, { recursive: true, force: true });
 for (const [published, source] of ASSETS) {
   const target = path.join(publicDir, published);
   mkdirSync(path.dirname(target), { recursive: true });

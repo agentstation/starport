@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { contentRevision, listFiles, repoRoot, siteDir } from '../scripts/release-facts.mjs';
 import { docsUrl } from '../src/lib/docs-routes';
+import { DocsSearch, SEARCH_OPTIONS, type SearchIndex, type SearchPage, type SearchText, searchTextUrl } from '../src/lib/docs-search';
 import { SOCIAL_CARD } from '../src/lib/social-card';
 
 const websiteDir = path.join(repoRoot, 'website');
@@ -38,12 +40,13 @@ beforeAll(() => {
 });
 
 describe('site build', () => {
-  it('exports the exact Console media and transcript referenced by the splash', () => {
-    for (const file of ['console.mp4', 'console.webm', 'console.gif', 'poster.png', 'title-preview.png', 'record.json', 'TRANSCRIPT.md']) {
+  it('exports the exact Console media referenced by the splash and no other demo file', () => {
+    for (const file of ['console.mp4', 'console.webm', 'poster.png']) {
       const source = readFileSync(path.join(repoRoot, 'docs/assets/console-demo', file));
       const exported = readFileSync(path.join(outDir, 'demo/console', file));
       expect(exported.equals(source), file).toBe(true);
     }
+    expect(readdirSync(path.join(outDir, 'demo/console')).sort()).toEqual(['console.mp4', 'console.webm', 'poster.png']);
   });
 
   it('exports the exact security contact at the RFC 9116 path', () => {
@@ -68,10 +71,74 @@ describe('site build', () => {
     expect(missing).toEqual([]);
   });
 
-  it('writes the static search index', () => {
-    const index = JSON.parse(readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8'));
-    expect(index).toBeTypeOf('object');
-    expect(JSON.stringify(index)).toContain('/docs/start');
+  it('writes the search index without the page text, and one text file for each page', () => {
+    const index: SearchIndex = JSON.parse(readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8'));
+    expect(index.version).toBe(1);
+    expect(index.pages.map((page) => page.url).sort()).toEqual(pageUrls().sort());
+    const texts = readdirSync(path.join(outDir, 'docs', 'search-text')).sort();
+    expect(texts).toEqual([...new Set(index.pages.map((page) => `${page.text}.json`))].sort());
+    // The first query reads the index alone, so the index stays small: it
+    // holds no paragraph text, only the titles, headings, and term lists.
+    const body = readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8');
+    expect(gzipSync(body).length).toBeLessThan(120_000);
+    for (const page of index.pages) {
+      const text: SearchText = JSON.parse(readFileSync(path.join(outDir, searchTextUrl(page.text).slice(1)), 'utf8'));
+      expect(text.length, page.url).toBe(page.paragraphs.length);
+      const copied = text.filter((paragraph) => paragraph.length > 60 && body.includes(JSON.stringify(paragraph).slice(1, -1)));
+      expect(copied, page.url).toEqual([]);
+    }
+  });
+
+  // The dialog ranks as the Fumadocs search ranks. The test makes the
+  // Fumadocs search database from the same records, with the build's
+  // options, and both give the same results in the same order.
+  it('finds the same results in the same order as the Fumadocs search', async () => {
+    const index: SearchIndex = JSON.parse(readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8'));
+    const text = (page: SearchPage): SearchText =>
+      JSON.parse(readFileSync(path.join(outDir, searchTextUrl(page.text).slice(1)), 'utf8'));
+    const engine = new DocsSearch(index);
+    const { initAdvancedSearch } = await import('fumadocs-core/search/server');
+    const database = initAdvancedSearch({
+      ...SEARCH_OPTIONS,
+      indexes: index.pages.map((page) => {
+        const paragraphs = text(page);
+        // A lead paragraph on a page with headings is the description. On a
+        // page without headings, all paragraphs are contents, in order.
+        const lead = page.lead === 1 && page.headings.length > 0 ? 1 : 0;
+        return {
+          id: page.url,
+          url: page.url,
+          title: page.title,
+          breadcrumbs: page.breadcrumbs,
+          description: lead ? paragraphs[0] : undefined,
+          structuredData: {
+            headings: page.headings.map(([id, content]) => ({ id, content })),
+            contents: page.paragraphs.slice(lead).map(([heading], i) => ({
+              heading: heading || undefined,
+              content: paragraphs[lead + i],
+            })),
+          },
+        };
+      }),
+    });
+    const results = (query: string) =>
+      engine.search(query).map((result) => ({
+        id: result.id,
+        type: result.type,
+        url: result.url,
+        content: result.type === 'text' ? text(index.pages[result.page])[result.paragraph] : result.title,
+      }));
+    for (const query of ['routing', 'budget', 'backup', 'SCIM', 'rout', 'b', 'rate limit budget', 'openai-compatible', "it's", 'v1', 'zzzz']) {
+      const expected = (await database.search(query)).map(({ id, type, url, content }) => ({ id, type, url, content }));
+      expect(results(query), query).toEqual(expected);
+    }
+    const pages = (query: string) => engine.search(query).filter((result) => result.type === 'page').slice(0, 3).map((result) => result.url);
+    expect(pages('routing')[0]).toBe('/docs/api-compatibility/routing-and-presets');
+    expect(pages('backup')[0]).toBe('/docs/storage/backup-and-restore');
+    expect(pages('SCIM')[0]).toBe('/docs/operate-starport/identity');
+    for (const page of engine.search('routing').filter((result) => result.type === 'page')) {
+      expect(page.breadcrumbs.length).toBeGreaterThan(0);
+    }
   });
 
   it('writes the manifest with the console content revision', () => {
@@ -86,6 +153,7 @@ describe('site build', () => {
     expect(manifest.content_revision).toBe(contentRevision(listFiles(siteDir)));
     expect(manifest.files['index.html']).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.files['docs/search.json']).toMatch(/^[0-9a-f]{64}$/);
+    expect(Object.keys(manifest.files).filter((file) => file.startsWith('docs/search-text/')).length).toBeGreaterThan(40);
     expect(manifest.files['docs/manifest.json']).toBeUndefined();
   });
 
@@ -97,15 +165,17 @@ describe('site build', () => {
     expect(readFileSync(path.join(outDir, 'robots.txt'), 'utf8')).toContain(`Sitemap: ${siteUrl}/sitemap.xml`);
   });
 
-  it('gives each page a social card with its own title and URL', () => {
+  it('gives each page a title and a social card with its own title and URL', () => {
     const png = readFileSync(path.join(outDir, SOCIAL_CARD.url.slice(1)));
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([SOCIAL_CARD.width, SOCIAL_CARD.height]);
     const image = `${siteUrl}${SOCIAL_CARD.url}`;
     for (const [url, title, ogUrl] of [
       ['/', 'Starport', siteUrl],
+      ['/docs', 'Documentation · Starport', `${siteUrl}/docs`],
       ['/docs/start', 'Start · Starport', `${siteUrl}/docs/start`],
     ]) {
       const html = readFileSync(outputFile(url), 'utf8');
+      expect(html, url).toContain(`<title>${title}</title>`);
       expect(html, url).toContain(`<meta property="og:title" content="${title}"/>`);
       expect(html, url).toContain(`<meta property="og:url" content="${ogUrl}"/>`);
       expect(html, url).toContain(`<meta property="og:image" content="${image}"/>`);
@@ -118,6 +188,25 @@ describe('site build', () => {
     const pages = ['/', ...pageUrls()].map(outputFile).concat(path.join(outDir, '404.html'));
     const wrong = pages.filter((file) => (readFileSync(file, 'utf8').match(/<h1[\s>]/g) ?? []).length !== 1);
     expect(wrong).toEqual([]);
+  });
+
+  it('gives every page one main landmark', () => {
+    const pages = ['/', ...pageUrls()].map(outputFile).concat(path.join(outDir, '404.html'));
+    const wrong = pages.filter((file) => (readFileSync(file, 'utf8').match(/<main[\s>]|role="main"/g) ?? []).length !== 1);
+    expect(wrong).toEqual([]);
+  });
+
+  it('gives every docs page a main landmark, a skip link to it, and the build facts', () => {
+    const manifest = JSON.parse(readFileSync(path.join(outDir, 'docs', 'manifest.json'), 'utf8'));
+    for (const file of pageUrls().map(outputFile)) {
+      const html = readFileSync(file, 'utf8');
+      expect(html, file).toMatch(/<article[^>]*id="nd-page"[^>]*role="main"|<article[^>]*role="main"[^>]*id="nd-page"/);
+      expect(html, file).toContain('href="#nd-page"');
+      const fact = (key: string) => html.match(new RegExp(`data-fact="${key}"[^>]*>([^<]*)<`))?.[1];
+      expect(fact('release'), file).toBe(manifest.starport_release);
+      expect(fact('starmap'), file).toBe(manifest.starmap_module_version);
+      expect(fact('content'), file).toBe(manifest.content_revision.slice(0, 12));
+    }
   });
 
   it('leaves no Markdown link and resolves every documentation anchor', () => {
