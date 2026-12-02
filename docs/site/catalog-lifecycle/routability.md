@@ -48,7 +48,7 @@ The output of `starport doctor` also gives the number of provider adapters and r
 
 ## Remove a model from the routes of one deployment
 
-Starport has no store, route, command, or console screen that deletes a catalog record. Starmap owns the rename and restore behavior of catalog records. To remove a model from the routes of one deployment, change the account model access or the key model access. To remove it from each deployment, change the Starmap catalog.
+Starport has no removal targets. A removal target is a store, route, command, or console screen that deletes a catalog record. Starmap owns the rename and restore behavior of catalog records. To remove a model from the routes of one deployment, change the account model access or the key model access. To remove it from each deployment, change the Starmap catalog.
 
 ## Find why a model does not route
 
