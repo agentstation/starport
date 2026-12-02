@@ -556,8 +556,18 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
 
 **If it fails:**
 
-- A step that fails keeps the deployment closed and restricted. A failure before the first claim changes no record, object, or file. A failure after the claim keeps the claim. Do not delete its evidence.
-- For an exact retry, run `adopt activate` again with the unchanged request and both retained digests: `--prepared-sha256` and `--decision-sha256`. A retry after a lost reply places no new claim.
+- Keep every fence after a failure. A failure before the first claim changes no record, object, or file. A failure after the claim keeps the claim. Do not delete its evidence.
+- A failed `adopt activate` does not prove that approval is closed. The command can open the SQL approval and then fail before it records the last phase and prints the receipt. Keep every fence until step 9 reports `current_admission_valid` true and `restricted` false, and the readiness check of step 10 passes.
+- If the reply of step 8 is lost, get the decision digest from the sealed decision. Do steps 1 and 2 of [Recover a lost activation reply](#recover-a-lost-activation-reply) with the decision file of the adoption, `/private/adoption/activation/decision.json`. Then run the exact retry with the unchanged request and both retained digests. A retry after a lost reply places no new claim:
+
+  ```bash
+  starport backup adopt activate \
+    --request-file /private/adoption/adoption-request.json \
+    --prepared-sha256 "$RETAINED_PREPARED_SHA256" \
+    --decision-sha256 "$RETAINED_DECISION_SHA256" \
+    --timeout 15m --json > /private/adoption/activate.json
+  ```
+
 - Preparation and the first claim refuse a catalog state directory that has an owner record. The error names the directory, and the refusal changes nothing. Configure a new, empty directory.
 - A history package with a step before the final authorization steps refuses. Write a new package for the capture.
 - A restored SQL database can hold an approval record below the KV authority. Then `backup create` writes its manifest and refuses the capture, and `backup verify` refuses that capture. Delete the refused capture files, and inspect the SQL database.

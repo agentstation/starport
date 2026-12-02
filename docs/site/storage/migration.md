@@ -106,6 +106,7 @@ A local gateway does not read the recovery approval at startup, so `starport bac
 - Provision Valkey, PostgreSQL, and an object store bucket for the shared recipe. Each store must be empty. The [fleet requirements](../operate-starport/fleet.md#fleet-requirements) apply.
 - Do not run `starport fleet init` on these stores. The activation approves them.
 - Write the target configuration. Use the same `STARPORT_DEPLOYMENT_ID` and the same master key as the local deployment. The `deployment_id` value of the `backup create` output gives the local deployment ID.
+- Set `STARPORT_CONFIG_MANAGEMENT=local` in the target configuration. The Valkey recipe selects shared configuration management by default. The restore writes no shared configuration revision, and a gateway under shared management without a revision refuses to start. To use shared management after the move, refer to **Switch to shared management** below.
 - Give each shared gateway a new, empty catalog state directory.
 
 **Steps:**
@@ -130,7 +131,25 @@ A local gateway does not read the recovery approval at startup, so `starport bac
 - `backup create` refuses an open approval. Run `starport backup close` again.
 - After a failure, keep every fence. The local stores stay the rollback path.
 
-**Related settings:** `STARPORT_DEPLOYMENT_ID`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_SQL_MODE`, `STARPORT_FILES_BACKEND`, and `STARPORT_CATALOG_STATE_DIR`.
+**Related settings:** `STARPORT_DEPLOYMENT_ID`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_CONFIG_MANAGEMENT`, `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_SQL_MODE`, `STARPORT_FILES_BACKEND`, and `STARPORT_CATALOG_STATE_DIR`.
+
+**Switch to shared management:** Do this step after the parity checks pass.
+
+1. With the target configuration, write the first shared revision from the local catalog values:
+
+   ```bash
+   starport config migrate --to shared --json
+   ```
+
+2. Remove `STARPORT_CONFIG_MANAGEMENT=local` from the target configuration of each shared gateway, or set it to `shared`.
+3. Restart each shared gateway, and check `/health/ready`.
+4. Read the authority:
+
+   ```bash
+   starport config effective --json | jq '.management'
+   ```
+
+   The command prints `"shared"`. Refer to [Shared management](../configure/precedence.md#shared-management).
 
 **Join a second replica:** Use the same target configuration with a different `STARPORT_INSTANCE_ID` and a new, empty catalog state directory. Do not run `backup prepare`, `backup activate`, or `fleet init` again. The replica loads the catalog generation that the activation accepted and accepts the same keys. Run `starport auth rotate` on the replica to make its local admin token. Refer to [Add a replica](../operate-starport/fleet.md#add-a-replica).
 
