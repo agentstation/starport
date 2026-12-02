@@ -203,7 +203,7 @@ func (l *Loader) load(ctx context.Context, development bool, overrides []Overrid
 	if endpoint, ok := lookuper.Lookup("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"); ok && endpoint != "" {
 		cfg.Telemetry.TracesEndpoint = endpoint
 	} else if endpoint, ok := lookuper.Lookup("OTEL_EXPORTER_OTLP_ENDPOINT"); ok && endpoint != "" {
-		cfg.Telemetry.TracesEndpoint = endpoint
+		cfg.Telemetry.TracesEndpoint, cfg.Telemetry.TracesEndpointIsBase = endpoint, true
 	}
 	if development {
 		// No source selects Valkey. Remove its unused environment defaults.

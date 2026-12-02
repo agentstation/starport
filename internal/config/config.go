@@ -121,6 +121,10 @@ type TelemetryConfig struct {
 	// tracer stays a no-op. The loader fills this field; it carries no env
 	// tag because the gateway prefix does not apply.
 	TracesEndpoint string
+	// TracesEndpointIsBase reports that TracesEndpoint came from the general
+	// OTEL_EXPORTER_OTLP_ENDPOINT. The exporter sends spans to the /v1/traces
+	// path below a general endpoint and uses a trace-specific URL as is.
+	TracesEndpointIsBase bool
 
 	// UsageExport names where finalized usage records stream. An http or
 	// https URL posts NDJSON batches; any other value is a file path that
