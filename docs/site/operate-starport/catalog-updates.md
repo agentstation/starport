@@ -71,7 +71,7 @@ Each architecture target has a usual policy:
 | Catalog critical | `freshness.catalog` is `critical` | Page an operator. |
 | Channel stale | `freshness.channel` is `warn` or worse for 30 minutes | Examine the upstream publication chain. |
 | Source check stale | `freshness.source_check` is `critical` | Examine the network path to the source. |
-| Fallback active | `runtime.fallback` is `true` 15 minutes after start, on a single gateway with a source other than `embedded` | Restore the source. |
+| Fallback active | `runtime.fallback` is `true` 15 minutes after the `STARPORT_CATALOG_STARTUP_SPREAD` period, on a single gateway with automatic source reads: a source other than `embedded`, no generation pin, the `automatic` source refresh mode, and the `configured` network mode | Restore the source. |
 | Gateway not ready | `GET /health/ready` returns `503`, or `route_validation.accepted.generation_id` has no value | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 | New generation refused | `route_validation.state` is `rejected` | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 
