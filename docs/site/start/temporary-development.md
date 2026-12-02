@@ -5,7 +5,7 @@ order: 4
 summary: Start a gateway that keeps no data, and learn what it loses at shutdown and which settings it refuses.
 ---
 
-`starport dev --ephemeral` starts a scratch gateway that keeps all records in memory. Use it for a test that must leave no data, for example a client test or a recorded demonstration. This mode is architecture target T7. Without `--ephemeral`, `starport dev` keeps its keys and data between runs. Refer to [Run a persistent local gateway](local-persistent.md).
+`starport dev --ephemeral` starts a scratch gateway. It keeps its key-value and relational records in memory, and it keeps uploaded files and catalog state in scratch directories. Use it for a test that must leave no data, for example a client test or a recorded demonstration. This mode is target T7 in [Deployment recipes](../architecture/recipes.md#t7-ephemeral-development). Without `--ephemeral`, `starport dev` keeps its keys and data between runs. Refer to [Run a persistent local gateway](local-persistent.md).
 
 ## Start a scratch gateway
 
@@ -14,7 +14,7 @@ summary: Start a gateway that keeps no data, and learn what it loses at shutdown
 **Before you start:**
 
 - Install Starport. Refer to [Install Starport](local-persistent.md#install-starport).
-- Set one provider inference credential, for example `OPENAI_API_KEY`.
+- Set one environment credential, for example `OPENAI_API_KEY`.
 
 **Steps:**
 
@@ -61,7 +61,7 @@ The command exits with status 0.
 
 ## What the gateway loses at shutdown
 
-A scratch gateway uses in-memory Badger and in-memory SQLite. It reads the process environment but not `config.env`. It writes no configuration file.
+A scratch gateway uses in-memory Badger and in-memory SQLite. It puts uploaded files and catalog state in a private `starport-dev-` directory under the temporary directory of the operating system. It reads the process environment but not `config.env`. It writes no configuration file.
 
 When the process stops, Starport removes these items:
 
@@ -70,15 +70,15 @@ When the process stops, Starport removes these items:
 - The uploaded files, batches, and presets.
 - The catalog baseline and the runtime catalog state in the session scratch directories.
 
-Provider inference credentials stay in the process environment. Starport does not store or delete them.
+Environment credentials stay in the process environment. Starport does not store or delete them.
 
 ## Settings that development mode refuses
 
 Ephemeral development mode checks the environment before it opens storage. If the environment holds a persistent storage selector, startup stops. These settings cause the refusal:
 
-- KV selectors: `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_BADGER_PATH`, and the `STARPORT_STORAGE_VALKEY_` settings.
-- SQL selectors: `STARPORT_STORAGE_SQL_MODE`, the SQLite path, `STARPORT_STORAGE_SQL_POSTGRES_URL`, and `STARPORT_STORAGE_SQL_MYSQL_DSN`.
-- File selectors: `STARPORT_FILES_BACKEND`, the files path, and the `STARPORT_FILES_OBJECT_STORE_` settings.
+- KV selectors: `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_BADGER_PATH`, `STARPORT_STORAGE_VALKEY_URL`, `STARPORT_STORAGE_VALKEY_PASSWORD`, and `STARPORT_STORAGE_VALKEY_CLUSTER_MODE`. Other Valkey settings have no effect in this mode.
+- SQL selectors: `STARPORT_STORAGE_SQL_MODE`, `STARPORT_STORAGE_SQL_SQLITE_PATH`, `STARPORT_STORAGE_SQL_POSTGRES_URL`, and `STARPORT_STORAGE_SQL_MYSQL_DSN`.
+- File selectors: `STARPORT_FILES_BACKEND`, `STARPORT_FILES_PATH`, and the object store bucket, region, endpoint, prefix, access key ID, and secret access key settings (`STARPORT_FILES_OBJECT_STORE_BUCKET` and the others).
 - Cache selectors: `STARPORT_CACHE_BACKEND`, `STARPORT_CACHE_URL`, `STARPORT_CACHE_ALLOW_INSECURE`, and `STARPORT_CACHE_CA_FILE`.
 - Catalog selector: `STARPORT_CATALOG_STATE_DIR`.
 
@@ -90,7 +90,26 @@ A persistent selector points at storage that must outlive the process. A scratch
 
 ## Scratch directory recovery
 
-A scratch gateway that stops abnormally can leave scratch directories. The next development run removes an abandoned directory after it verifies ownership. It keeps the directories of live sessions. It also keeps changed or unknown directories for a manual decision. The [operator guide](../../OPERATOR-GUIDE.md#development-scratch-recovery) gives the recovery procedure.
+Each scratch session has a private `starport-dev-` directory under the temporary directory of the operating system. The directory contains `files/`, `catalog/`, and `cache/`. A record in `.starport-development/session.json` binds these directories to the session. The session holds the lock `.starport-development/session.lock` until it stops.
+
+A normal stop removes the directory. A scratch gateway that stops abnormally can leave it. The next development run removes an abandoned directory when it has a valid ownership record and can get the lock. The run keeps these directories:
+
+- The directories of live sessions.
+- A directory whose files changed identity, or that holds unknown files or records.
+- A directory from a start that failed before it wrote a complete ownership record.
+
+Each start examines at most 16,384 temporary entries and 256 sessions. A scan that reaches a limit logs `scan_limited`.
+
+**Audience:** A developer who sees a warning about preserved scratch directories.
+
+**Steps:**
+
+1. Read the directories that the warning names.
+2. Make sure that no `starport dev` process uses them.
+3. Copy any file that you want to keep.
+4. Remove each directory.
+
+**Expected result:** The next `starport dev --ephemeral` start logs no preserved directories.
 
 ## Move to a persistent gateway
 
