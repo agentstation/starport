@@ -31,12 +31,22 @@ Use `byok_only` to stop an account from spending the operator's credentials. A g
 
 When a provider has more than one shared credential, Starport uses the first credential in the list that the account can use.
 
-Starport tries the next source only in two cases:
+Starport tries the next source only in these cases:
 
 - The current source has no credential for the provider.
-- The provider refuses the credential with an authentication, permission, quota, billing, or rate-limit failure.
+- The provider refuses the credential with an authentication failure, a billing failure, or a permission failure that names the credential. A quota or rate-limit failure does not change the source.
+- The provider refused the environment credential with one of these failures on an earlier request, and the credential value did not change after that. Starport uses the environment credential again after you set a new value.
+- Starport cannot send the credential to the approved origin of the provider.
 
-A timeout, a cancellation, or an internal failure stops the request. Each try counts against the same attempt budget as the request. When no source can pay, the response is `401` with the message `Provider credentials are not configured.`
+Other provider failures do not change the source. Starport handles them with its usual retry and route fallback. A failure to read a credential stops the request, for example a secret manager that cannot give the credential, a timeout, or a cancellation. Each try counts against the same attempt budget as the request.
+
+When the last source in the order has no credential, the result depends on the earlier tries:
+
+- An earlier source failed: the response is the failure of that source, for example the provider authentication failure.
+- No earlier source failed, and the provider needs no credential: Starport sends the request without a credential.
+- No earlier source failed, and the provider needs a credential: the response is `401` with the message `Provider credentials are not configured.`
+
+When the request has more than one route, Starport tries the next route before it returns this failure.
 
 ## Set an environment credential
 
@@ -216,12 +226,17 @@ The validate routes only check that Starport stores a credential. They do not se
        -H "X-Request-Id: $REQUEST_ID" \
        -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}" \
        "$STARPORT_URL/api/v1/chat/completions"
-     sleep 1
-     curl --fail-with-body -sS -H "Authorization: Bearer $1" \
-       "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" \
-       | jq -c '.data[] | {request_id, status_code, credential_source, cache_status}'
+     for attempt in 1 2 3 4 5 6 7 8 9 10; do
+       curl --fail-with-body -sS -H "Authorization: Bearer $1" \
+         "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" > activity.json
+       jq -e '.data | length > 0' activity.json > /dev/null && break
+       sleep 1
+     done
+     jq -c '.data[] | {request_id, status_code, credential_source, cache_status}' activity.json
    }
    ```
+
+   Starport writes the usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
 
 3. Send the request as the account, and compare the source with the expected source:
 
@@ -245,7 +260,7 @@ The validate routes only check that Starport stores a credential. They do not se
 
 - `401` with `Provider credentials are not configured.` in step 3: no source that the account can use holds a credential. Check the access of the shared credential, the strategy, and the BYOK policy.
 - A provider authentication or permission failure: the provider refused the stored value. Replace the credential.
-- `"expected": false`: another source paid. An earlier source in the order has a credential, or the provider refused your credential and Starport tried the next source. Check the `credential_strategy` order and the provider status.
-- No record: read the activity again with the same request ID.
+- `"expected": false`: another source paid. An earlier source in the order has a credential, or the provider refused your credential with an authentication, billing, or permission failure and Starport tried the next source. Check the `credential_strategy` order and the provider status.
+- No record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 **Related settings:** `credential_strategy`, `byok_policy`.
