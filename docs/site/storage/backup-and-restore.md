@@ -5,7 +5,7 @@ order: 2
 summary: Capture a backup set of a stopped deployment, verify it, restore it through coordinated recovery, and adopt a closed shared deployment in place.
 ---
 
-A Starport backup set is a directory that holds each storage role of one stopped deployment. Verify each set before you trust it, and keep its digest outside the set.
+A Starport backup set is a directory that holds each storage role of one stopped deployment: a portable image of the KV store, an image of the relational store, an archive of the file bytes, and the selected local files. The manifest holds the SHA-256 digest of each artifact. The set holds only a reference to the master key, not the key. Verify each set before you trust it, and keep its digest outside the set. This release does not qualify restore or adoption for production.
 
 Select the procedure for your task:
 
@@ -13,7 +13,8 @@ Select the procedure for your task:
 | --- | --- |
 | Capture the state of a deployment before a change, or on a schedule | [Back up a stopped deployment](#back-up-a-stopped-deployment) |
 | Put a backup set into new, empty stores | [Restore a backup set](#restore-a-backup-set) |
-| Continue a restore after `backup activate` ended without a reply | [Recover a lost activation reply](#recover-a-lost-activation-reply) |
+| Move a local deployment to the shared recipe | [Local data to the shared recipe](migration.md#local-data-to-the-shared-recipe) |
+| Continue after `backup activate` or `backup adopt activate` ended without a reply | [Recover a lost activation reply](#recover-a-lost-activation-reply) |
 | Open a closed shared deployment with its live stores, for example after a Valkey restart | [Adopt a populated deployment in place](#adopt-a-populated-deployment-in-place) |
 | Copy the data of a local gateway | [Copy a local data directory](#copy-a-local-data-directory) |
 
@@ -28,17 +29,6 @@ Select the procedure for your task:
 | Import barrier | A marker that a restore writes into each target store. A gateway refuses a store with a barrier. The activation removes the barriers. |
 
 A local gateway does not read the recovery approval. A closed approval does not stop a local start, so the writer fence is mandatory for each recipe.
-
-## Contents of a backup set
-
-A backup set holds these artifacts. Each artifact has a SHA-256 digest in the manifest.
-
-- A portable image of the KV store.
-- An image of the relational store.
-- An archive of the file bytes.
-- The selected local files.
-
-The set does not hold the master key. It holds only a reference to the key. Without the key, verification and restore cannot decrypt the stored provider credentials.
 
 ## Back up a stopped deployment
 
@@ -67,7 +57,7 @@ The set does not hold the master key. It holds only a reference to the key. With
 3. Close recovery approval:
 
    ```bash
-   starport backup close
+   starport backup close --json
    ```
 
 4. Capture the stores and files:
@@ -92,7 +82,7 @@ The set does not hold the master key. It holds only a reference to the key. With
 
    Set `BACKUP_SHA256` to the retained `manifest_sha256` value before you run the command.
 
-**Expected result:** `backup close` prints `Recovery approval is closed for <deployment> at epoch <n>.` The verify command prints a line like this example:
+**Expected result:** `backup close` prints the record with `"Open": false`. The verify command prints a line like this example:
 
 ```text
 Verified <count> artifacts for <deployment> at recovery epoch <n>.
@@ -332,36 +322,30 @@ Each path must be absolute and canonical. Unknown JSON members, invalid paths, a
 
 ### Recover a lost activation reply
 
-**Audience:** an operator whose `backup activate` command ended without a reply, for example after a lost terminal session.
+**Audience:** an operator whose `backup activate` or `backup adopt activate` command ended without a reply, for example after a lost terminal session.
 
-**Before you start:** Keep every fence. Keep the original request file unchanged. Do not start a new operation, and do not send a provider request again.
+**Before you start:** Keep every fence. Keep the request file unchanged. Do not start a new operation. Set `ACTIVATION_DIR` to the `ActivationDirectory` of the request, `/private/recovery/activation` for a restore or `/private/adoption/activation` for an adoption.
 
 **Steps:**
 
-1. Read the sealed decision of the original run. Check that it names the retained backup and history digests:
+1. Look for the sealed decision:
+
+   ```bash
+   ls -l "$ACTIVATION_DIR/decision.json"
+   ```
+
+2. If the file does not exist, the run stopped before the seal. Run the original command again without a decision digest: step 9 of the restore, or step 8 of the adoption. The retry continues the same operation. Then stop here.
+3. If the file exists, check that it names the retained backup and history digests, and calculate its digest. Use `sha256sum` on Linux:
 
    ```bash
    jq -r '.preparation.request.Prepare.ManifestSHA256, .preparation.request.History.HistorySHA256' \
-     /private/recovery/activation/decision.json
-   ```
-
-2. Calculate the decision digest. Use `sha256sum` on Linux:
-
-   ```bash
-   shasum -a 256 /private/recovery/activation/decision.json
+     "$ACTIVATION_DIR/decision.json"
+   shasum -a 256 "$ACTIVATION_DIR/decision.json"
    ```
 
    Keep the digest outside the deployment as `RETAINED_DECISION_SHA256`.
 
-3. Read the status of the sealed decision:
-
-   ```bash
-   starport backup activation-status \
-     --request-file /private/recovery/activation-request.json \
-     --decision-sha256 "$RETAINED_DECISION_SHA256" --timeout 15m --json
-   ```
-
-4. If `completed_phases` is less than 3, run the same activation again with the retained digest:
+4. Run the original command again with the retained digest. For a restore:
 
    ```bash
    starport backup activate \
@@ -369,9 +353,18 @@ Each path must be absolute and canonical. Unknown JSON members, invalid paths, a
      --decision-sha256 "$RETAINED_DECISION_SHA256" --timeout 15m --json
    ```
 
-**Expected result:** Step 1 prints the retained `BACKUP_SHA256` and `HISTORY_SHA256` values. The status and the retry report the same `decision_sha256`. After the retry, `completed_phases` is 3.
+   For an adoption:
 
-**If it fails:** If step 1 prints other digests, or if `decision.json` is missing, do not trust the file as operator approval. Keep the fences and the evidence, and inspect the activation directory before you continue. A completed history journal that does not match the request also needs inspection. Do not delete its evidence to force a new activation.
+   ```bash
+   starport backup adopt activate \
+     --request-file /private/adoption/adoption-request.json \
+     --prepared-sha256 "$RETAINED_PREPARED_SHA256" \
+     --decision-sha256 "$RETAINED_DECISION_SHA256" --timeout 15m --json
+   ```
+
+**Expected result:** Step 3 prints the retained `BACKUP_SHA256` and `HISTORY_SHA256` values. The retry reports `completed_phases` 3. A sealed retry reports the same `decision_sha256`.
+
+**If it fails:** After the seal, a retry without the decision digest refuses. If step 3 prints other digests, do not trust the file as operator approval. Keep the fences and the evidence, and inspect the activation directory. Do not delete evidence to force a new activation.
 
 ### Activation result
 
@@ -394,14 +387,14 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
 **Before you start:**
 
 - The deployment uses Valkey, PostgreSQL, and object storage. Badger, SQLite, and the local filesystem refuse adoption. The shared configuration refuses MySQL with Valkey.
-- Before you close approval, keep a copy of the last open approval record outside the deployment. This record is the prior approval. Starport has no command that reads it. You need its deployment ID, epoch, backend identity, and evidence.
+- The prior approval is the last open approval record. Step 6 makes it from the output of `backup close` in step 3: the same record with `Epoch` one lower and `Open` true. If an earlier `backup close` closed the approval, step 3 prints that same record again. Activation refuses a prior approval that does not match the capture.
 - Configure a new, empty catalog state directory in `STARPORT_CATALOG_STATE_DIR`. The live directory holds the catalog of the prior approval, and adoption refuses it. Keep the old directory with the fenced gateway.
 - Keep the master key reference of the deployment, and a fencing evidence reference for this adoption.
 - Set `STARPORT_URL` to the URL of the gateway that you start after the adoption, and `STARPORT_API_KEY` to an existing gateway API key with the `models:read` scope.
 - Create the private directories of the adoption. Each path must be absolute. Keep the preparation directory apart from the activation, backup, file, history, journal, and scratch directories:
 
   ```bash
-  install -d -m 0700 /private/adoption \
+  install -d -m 0700 /private/backups /private/adoption \
     /private/adoption/scratch \
     /private/adoption/independent-history \
     /private/adoption/history-journal \
@@ -415,7 +408,7 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
 **Steps:**
 
 1. Fence every writer. This includes each gateway, each background worker, source acquisition, each database writer, and the old Valkey primary.
-2. Set the values of this adoption. Run every later command with the configuration of the deployment. Set the four `PRIOR_` values from the retained prior approval:
+2. Set the values of this adoption. Run every later command with the configuration of the deployment:
 
    ```bash
    export CAPTURE_OPERATION="adopt-capture-2026-12-01"
@@ -423,16 +416,12 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
    export FENCE_REF="change-1236"
    export KEY_REF="aws-secrets-manager:my-master-key"
    export BACKUP_DIR="/private/backups/$CAPTURE_OPERATION"
-   export PRIOR_DEPLOYMENT="prod-gateway"
-   export PRIOR_EPOCH="6"
-   export PRIOR_BACKEND="prior-backend-identity"
-   export PRIOR_EVIDENCE="prior-approval-evidence"
    ```
 
 3. Close approval, capture the live deployment, and verify the capture. This capture is the backup of the adoption:
 
    ```bash
-   starport backup close
+   starport backup close --json > /private/adoption/close.json
    starport backup create \
      --destination "$BACKUP_DIR" \
      --operation "$CAPTURE_OPERATION" \
@@ -443,7 +432,7 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
    starport backup verify --directory "$BACKUP_DIR" --manifest-sha256 "$BACKUP_SHA256"
    ```
 
-   Copy `BACKUP_SHA256` to a location outside the deployment.
+   Copy `BACKUP_SHA256` and `close.json` to a location outside the deployment.
 
 4. Record the identity of the current Valkey primary. Add the TLS options of your service to `valkey-cli`. After a restart or a promotion, this identity differs from the identity in the prior approval:
 
@@ -481,7 +470,7 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
 
    Keep `history_sha256` and `target_sha256` outside the package.
 
-6. Write the adoption request file. `Activation` is a complete [activation request](#activation-request) for the capture. `History.ExpectedTargetSHA256` is the `target_sha256` value of step 5. `PriorApproval` is the retained prior approval:
+6. Write the adoption request file. `Activation` is a complete [activation request](#activation-request) for the capture. `History.ExpectedTargetSHA256` is the `target_sha256` value of step 5. `PriorApproval` is the record of `close.json` with `Epoch` one lower and `Open` true:
 
    ```bash
    jq -n \
@@ -489,8 +478,7 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
      --arg op "$OPERATION" --arg fence "$FENCE_REF" \
      --arg history "$HISTORY_SHA256" --arg target "$TARGET_SHA256" \
      --arg incarnation "$VALKEY_INCARNATION" \
-     --arg deployment "$PRIOR_DEPLOYMENT" --argjson epoch "$PRIOR_EPOCH" \
-     --arg backend "$PRIOR_BACKEND" --arg evidence "$PRIOR_EVIDENCE" \
+     --slurpfile close /private/adoption/close.json \
      '{Activation: {
          Prepare: {Directory: $dir, ManifestSHA256: $manifest, ScratchDirectory: "/private/adoption/scratch",
            Operation: {ID: $op, FencingEvidence: $fence}, FilesDirectory: "/private/adoption/prepared-files"},
@@ -503,8 +491,7 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
              writers_fenced: true, admitted_work_accounted: true, complete_interval: true}},
          ActivationDirectory: "/private/adoption/activation",
          PreserveTargetWorkspace: true, ExpectedDecisionSHA256: ""},
-       PriorApproval: {DeploymentID: $deployment, Epoch: $epoch, Open: true,
-         BackendID: $backend, Evidence: $evidence},
+       PriorApproval: ($close[0] | .Epoch -= 1 | .Open = true),
        PreparationDirectory: "/private/adoption/preparation",
        ExpectedPreparedSHA256: ""}' \
      > /private/adoption/adoption-request.json
@@ -558,15 +545,7 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
 
 - Keep every fence after a failure. A failure before the first claim changes no record, object, or file. A failure after the claim keeps the claim. Do not delete its evidence.
 - A failed `adopt activate` does not prove that approval is closed. The command can open the SQL approval and then fail before it records the last phase and prints the receipt. Keep every fence until step 9 reports `current_admission_valid` true and `restricted` false, and the readiness check of step 10 passes.
-- If the reply of step 8 is lost, get the decision digest from the sealed decision. Do steps 1 and 2 of [Recover a lost activation reply](#recover-a-lost-activation-reply) with the decision file of the adoption, `/private/adoption/activation/decision.json`. Then run the exact retry with the unchanged request and both retained digests. A retry after a lost reply places no new claim:
-
-  ```bash
-  starport backup adopt activate \
-    --request-file /private/adoption/adoption-request.json \
-    --prepared-sha256 "$RETAINED_PREPARED_SHA256" \
-    --decision-sha256 "$RETAINED_DECISION_SHA256" \
-    --timeout 15m --json > /private/adoption/activate.json
-  ```
+- If the reply of step 8 is lost, refer to [Recover a lost activation reply](#recover-a-lost-activation-reply).
 
 - Preparation and the first claim refuse a catalog state directory that has an owner record. The error names the directory, and the refusal changes nothing. Configure a new, empty directory.
 - A history package with a step before the final authorization steps refuses. Write a new package for the capture.
@@ -576,10 +555,6 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
 **Related settings:** `STARPORT_CATALOG_STATE_DIR`, `STARPORT_STORAGE_VALKEY_URL`, and `STARPORT_DEPLOYMENT_ID`.
 
 Starport cannot detect a write that Valkey acknowledged and then lost in a restart or a promotion. Adoption copies no record, so a lost write stays lost. The attestation must cover the complete interval, which includes each lost write. After adoption, the closed approval stops dispatch through an old primary that stays reachable. It does not stop the old primary process.
-
-## Restore limits
-
-This release does not qualify restore or adoption for production. To move a populated local deployment to the shared recipe, refer to [Local data to the shared recipe](migration.md#local-data-to-the-shared-recipe).
 
 ## Copy a local data directory
 
