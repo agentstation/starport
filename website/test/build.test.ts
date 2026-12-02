@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { contentRevision, listFiles, repoRoot, siteDir } from '../scripts/release-facts.mjs';
 import { docsUrl } from '../src/lib/docs-routes';
@@ -73,6 +73,27 @@ describe('site build', () => {
     const index = JSON.parse(readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8'));
     expect(index).toBeTypeOf('object');
     expect(JSON.stringify(index)).toContain('/docs/start');
+  });
+
+  // The index indexes the two fields the dialog searches and groups by, and
+  // the dialog's own client still finds pages and their sections in it, with
+  // the url, type, and page breadcrumbs it reads from the stored documents.
+  it('indexes the content and the page alone, and the dialog search still finds pages and sections', async () => {
+    const body = readFileSync(path.join(outDir, 'docs', 'search.json'), 'utf8');
+    expect(JSON.parse(body).index.searchablePropertiesWithTypes).toEqual({ content: 'string', page_id: 'string' });
+    const { staticClient } = await import('fumadocs-core/search/client/orama-static');
+    vi.stubGlobal('fetch', async () => new Response(body));
+    try {
+      const results = await staticClient({ from: '/docs/search.json' }).search('routing');
+      const pages = results.filter((result) => result.type === 'page');
+      const sections = results.filter((result) => result.type !== 'page');
+      expect(pages.length).toBeGreaterThan(0);
+      expect(sections.length).toBeGreaterThan(0);
+      for (const result of results) expect(result.url).toMatch(/^\/docs\//);
+      for (const page of pages) expect(page.breadcrumbs?.length).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('writes the manifest with the console content revision', () => {
