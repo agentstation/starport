@@ -313,8 +313,11 @@ The outbound surfaces are:
    `STARPORT_EVENTS_WEBHOOK_URLS`. HMAC-SHA256 signs each delivery
    with `STARPORT_EVENTS_WEBHOOK_SECRET` under `X-Starport-Signature`.
    An empty secret authenticates nothing, so set the secret with each
-   endpoint. A payload carries
-   identifiers and states only, never key material or prompt content.
+   endpoint. A payload carries identifiers and states, never key
+   material or prompt content. One event is an exception: an
+   `audit.recorded` payload carries the complete audit record. That
+   record includes the `source_ip` and `user_agent` of the request and the
+   chain fields `seq`, `prev_hash`, `hash`, and `chain_version`.
    Evidence: `TestDispatcherDeliversSignedEvents` and
    `TestKeyLifecycleEmitsNamedEvents`.
 3. Provider status-page polling, on by default for providers whose
