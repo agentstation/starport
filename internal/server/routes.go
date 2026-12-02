@@ -165,7 +165,7 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			r.With(s.enforceBudgets, s.requireAnyScope("audio:write")).Post("/audio/speech", s.controllers.OpenRouterMedia.Speech)
 			r.With(s.enforceBudgets, s.requireAnyScope("audio:write")).Post("/audio/transcriptions", s.controllers.OpenRouterMedia.Transcribe)
 
-			// Videos. The same four paths under this family's prefix, because
+			// Videos. The same six routes under this family's prefix, because
 			// a job identifier a caller polls has to be reachable from the
 			// family the caller submitted it through.
 			r.Route("/videos", func(r chi.Router) {
