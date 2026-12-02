@@ -5,7 +5,7 @@ order: 4
 summary: Find the console pages, search with the command palette, and compare two to four models on one prompt.
 ---
 
-The console is the web interface of the gateway at `/console`. This topic names its pages, tells you how to search with the command palette, and tells you how to compare models side by side. To open the console, refer to [Opening the console](authentication.md#opening-the-console).
+The console is the web interface of the gateway at the root path `/`. Each page has its own path, for example `/chat` or `/models`. This topic names its pages, tells you how to search with the command palette, and tells you how to compare models side by side. To open the console, refer to [Opening the console](authentication.md#opening-the-console).
 
 ## Console pages
 

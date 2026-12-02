@@ -34,6 +34,8 @@ make build
 ./starport --version
 ```
 
+`make build` writes the binary to `./starport` in the repository. The other commands call `starport`, so copy the binary to a directory on your `PATH`, for example `sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also type `./starport` in place of `starport`.
+
 ## Initialize and start the gateway
 
 **Audience:** a developer or an operator who runs one gateway process on one machine.

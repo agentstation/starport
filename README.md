@@ -108,6 +108,11 @@ make build
 ./starport --version
 ```
 
+`make build` writes the binary to `./starport` in the repository. The other
+commands call `starport`, so copy the binary to a directory on your `PATH`, for
+example `sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also
+type `./starport` in place of `starport`.
+
 ## Quick start
 
 The quick start runs `starport dev`, a local gateway that keeps its keys and
@@ -573,9 +578,9 @@ Version 1 includes:
   It writes to a local filesystem or an S3-compatible bucket.
 - A `file-parser` plugin that reads an attached document before the chat model
   sees it. The `native` engine reads a text layer in process and charges
-  nothing. The `recognition` engine sends a scanned page to a catalog model
-  that serves `documents-recognition`, and the record reports what the pages
-  cost.
+  nothing. If one page or more has no text layer, the `recognition` engine
+  sends the full document to a catalog model that serves
+  `documents-recognition`, and the record reports what the pages cost.
 - Reranking at `/v1/rerank` and `/api/v1/rerank`, which scores a document list
   against one query. It needs the `rerank:write` scope, and Starmap owns the
   offerings, the billing basis, and the price.

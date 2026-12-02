@@ -47,13 +47,14 @@ The URL uses port 7827, or a fallback port that `dev` prints. When port 7827 is 
 
 The console opens in a browser. The launch link is not a key. The gateway accepts the link one time and gives the browser a session. Add `--no-open` to print the link and keep the browser closed.
 
-**Verification:**
+**Verification:** In a second terminal, set `STARPORT_URL` to the URL that `dev` printed. Then check readiness:
 
 ```bash
-curl --fail http://127.0.0.1:7827/health/ready
+export STARPORT_URL="http://127.0.0.1:7827"
+curl --fail "$STARPORT_URL/health/ready"
 ```
 
-The command exits with status 0.
+The `curl` command exits with status 0.
 
 **If it fails:** Read the error. If the error names storage settings, remove those settings from the shell, or run `starport serve` with those settings. Refer to [Settings that development mode refuses](#settings-that-development-mode-refuses).
 
