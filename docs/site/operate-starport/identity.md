@@ -81,11 +81,16 @@ Starport sends the value of `STARPORT_IDENTITY_OAUTH_GITHUB_CLIENT_SECRET` to th
 
 **Verification:**
 
-```bash
-curl --fail-with-body -sS "$STARPORT_URL/console/identity/providers" | jq '.providers'
-```
+1. Do a check of the provider registration. This command does not prove that a sign-in works:
 
-The output lists each configured provider name, for example `["github"]`. With no provider, the list is empty.
+   ```bash
+   set -o pipefail
+   curl --fail-with-body -sS "$STARPORT_URL/console/identity/providers" | jq '.providers'
+   ```
+
+   The output lists each configured provider name, for example `["github"]`. With no provider, the list is empty.
+
+2. Open the console in a browser, select the provider, and complete the sign-in. The console opens with a session.
 
 **If it fails:**
 
@@ -179,38 +184,41 @@ The directory owns what it provisions:
 4. Assign one test user to the Starport application in the directory.
 
 ```bash
+set -o pipefail
 curl --fail-with-body -sS "$STARPORT_URL/api/v1/admin/scim" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '{configured, base_url}'
 
 SCIM_TOKEN=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/scim/token" \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq -r '.secret')
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq -er '.secret') && echo "SCIM token issued"
 ```
 
 Each `POST` to `/api/v1/admin/scim/token` issues a new token and then deletes each earlier token. A directory that has the earlier token stops at once, so update the directory immediately.
 
-**Expected result:** `configured` is `true`, and `base_url` ends in `/scim/v2`. The directory creates the test user in Starport.
+**Expected result:** `configured` is `true`, and `base_url` ends in `/scim/v2`. The output shows `SCIM token issued`. The directory creates the test user in Starport.
 
 **Verification:**
 
 ```bash
 curl --fail-with-body -sS -G "$STARPORT_URL/scim/v2/Users" \
   -H "Authorization: Bearer $SCIM_TOKEN" \
-  --data-urlencode 'filter=userName eq "ada@example.com"' \
-  | jq '{totalResults, id: .Resources[0].id, active: .Resources[0].active}'
+  --data-urlencode 'filter=userName eq "ada@example.com"' -o users.json \
+  && jq '{totalResults, id: .Resources[0].id, active: .Resources[0].active}' users.json \
+  && jq -e '.totalResults == 1 and .Resources[0].active == true' users.json
 ```
 
-Use the `userName` of the test user. The output has `"totalResults": 1` and `"active": true`. To check deactivation, unassign the user in the directory, or send the same change yourself with the `id` from the output:
+Use the `userName` of the test user. The output has `"totalResults": 1` and `"active": true`, and the last line is `true`. To check deactivation, unassign the user in the directory, or send the same change yourself with the `id` from the output:
 
 ```bash
+set -o pipefail
 USER_ID="<id-from-the-users-read>"
 curl --fail-with-body -sS -X PATCH "$STARPORT_URL/scim/v2/Users/$USER_ID" \
   -H "Authorization: Bearer $SCIM_TOKEN" \
   -H "Content-Type: application/scim+json" \
   -d '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}' \
-  | jq '.active'
+  | jq -e '.active == false'
 ```
 
-The output is `false`. A console session of that user then gets `403`.
+The output is `true`, because `active` is now `false`. A console session of that user then gets `403`.
 
 **If it fails:**
 
