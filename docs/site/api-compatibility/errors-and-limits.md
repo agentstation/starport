@@ -51,8 +51,10 @@ Starport refuses some requests before it calls a provider. Other errors come fro
 | `401` | `authentication_error` | `Missing API key`, `Invalid API key`, or `API key has expired` | The gateway API key is missing, unknown, or expired. |
 | `401` | `authentication_error` | `Not authenticated` or `Authentication is required` | The route needs a caller and the request has none. |
 | `401` | `authentication_error` | `Provider credentials are not configured.` | The gateway API key is valid, but the gateway has no provider credential for the selected provider. Add a provider credential, or select another model. |
+| `401` | `authentication_error` | `Provider credentials are unavailable.` | The provider refused this environment credential before, so Starport does not send it again. Replace the environment credential. |
 | `402` | `permission_error` | `Insufficient quota: <scope> <dimension> budget exhausted for the current <interval> window` | A gateway budget is empty. Refer to [Budgets](#budgets). |
 | `402` | `permission_error` | `The request exceeds available budget capacity.` | The budget that is left cannot hold the largest possible cost of the request. Refer to [Budgets](#budgets). |
+| `402` | `permission_error` | `Reading <file> would pass this account's spend budget.` or `Reranking with <model> would pass this account's spend budget.` | The spend budget that is left cannot hold the lowest catalog price of the document read or the rerank. |
 | `403` | `permission_error` | `Insufficient API key scope`, `Admin access required`, `API key is disabled`, or `Account or key access denied` | The key cannot use the route. |
 | `404` | `not_found_error` | `The requested endpoint does not exist`, or a message that names the missing resource | The route, model, preset, file, or job does not exist for this account. |
 | `405` | `invalid_request_error` | `Method not allowed` | The route does not accept the HTTP method. |
@@ -80,7 +82,7 @@ Starport changes each provider failure into one status. The message comes from t
 | `503` | `service_unavailable` | The provider is not available. |
 | `504` | `service_unavailable` | The provider did not answer in time. |
 
-A `401`, `402`, or `429` error with a message from the gateway refusal table is a gateway refusal. For example, a `402` refusal with the `Insufficient quota:` message is a gateway budget. A `429` refusal with the `Rate limit exceeded:` message and a `Retry-After` header is a gateway request limit. A `429` refusal with the `outstanding job limit exceeded:` message is the gateway job limit. Other `401`, `402`, and `429` errors come from the provider.
+A `401`, `402`, or `429` error with a message from the gateway refusal table is a gateway refusal. Other `401`, `402`, and `429` errors come from the provider.
 
 ## Rate limits
 
@@ -94,7 +96,7 @@ The tightest limit sets these response headers:
 | `X-RateLimit-Remaining` | The requests that remain in the window |
 | `X-RateLimit-Reset` | The end of the window, in Unix seconds |
 | `X-RateLimit-Scope` | `account` or `key` |
-| `Retry-After` | Seconds to wait. Only a `429` refusal from the gateway request limit adds it. |
+| `Retry-After` | Seconds to wait. A `429` refusal from the gateway request limit adds it. |
 
 | Setting | Default |
 | --- | --- |
@@ -102,7 +104,7 @@ The tightest limit sets these response headers:
 | `STARPORT_RATE_LIMITING_DEFAULT_REQUESTS_PER_MINUTE` | `60` |
 | `STARPORT_RATE_LIMITING_WINDOW_SIZE` | `1m` |
 
-After a gateway `429` refusal, send the request again after the `Retry-After` value. A provider `429` error has no `Retry-After` header. Use a backoff in the client for it.
+After a `429` refusal with the `Rate limit exceeded:` message, wait for the `Retry-After` value, and then send the request again. The job limit refusal and a provider `429` error have no `Retry-After` header. Use a backoff in the client for them.
 
 ## Budgets
 
@@ -154,13 +156,13 @@ The usage record of each checked request has `guardrail_verdict` (`allow`, `reda
 
 **Steps:**
 
-1. Set a chat model. Define a function that sends one chat request with its own request ID, and then reads the usage records of that request and of its moderation calls:
+1. Set a chat model. Define a function that sends one chat request with its own request ID in the prompt, so that the response cache cannot answer. The function then reads the usage records of that request and of its moderation calls:
 
    ```bash
    MODEL="<provider>/<model>"
    send_checked() {
      REQUEST_ID="guardrail-$(date +%s)-$RANDOM"
-     jq -n --arg model "$MODEL" --arg text "$1" \
+     jq -n --arg model "$MODEL" --arg text "$1 Check $REQUEST_ID." \
        '{model: $model, messages: [{role: "user", content: $text}]}' > guardrail.json
      curl -sS -w '\nHTTP %{http_code}\n' \
        -H "Authorization: Bearer $STARPORT_API_KEY" \
@@ -222,9 +224,9 @@ In `refuse` mode, step 2 returns `HTTP 400`:
 
 **If it fails:**
 
-- A record without a verdict means that the gateway did not load the check. Ask the operator to read `guardrails.checks` in `GET /api/v1/admin/info`, and to restart the gateway after a change.
+- A record without a verdict: read its `status_code` first. A provider failure after the prompt check writes no verdict. If the status is `200`, ask the operator to read `guardrails.checks` in `GET /api/v1/admin/info`, and to restart the gateway after a change.
 - No record with your request ID after 10 reads: the gateway did not write the record. Make sure that the key has the `activity:read` scope, and look in the gateway log for a usage record message with your request ID.
-- No record that ends in `-guardrail`: the `moderation` check is not on.
+- No record that ends in `-guardrail`: an earlier check in `STARPORT_GUARDRAILS_CHECKS` refused the text, or the `moderation` check is not on. A refusal stops the checks that come after it.
 - A `400` refusal for each request, with `check could not evaluate` in the message, means that the moderation model cannot run. Make sure that the moderation model is in the model list and that a provider credential can pay for it. Refer to [Moderation](embeddings-and-ranking.md#moderation) to call the model directly.
 
 **Related settings:** `STARPORT_GUARDRAILS_CHECKS`, `STARPORT_GUARDRAILS_PII_MODE`, `STARPORT_GUARDRAILS_MODERATION_MODEL`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLD`, `STARPORT_GUARDRAILS_MODERATION_THRESHOLDS`.

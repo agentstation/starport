@@ -215,24 +215,25 @@ The validate routes only check that Starport stores a credential. They do not se
    EXPECTED_SOURCE=shared
    ```
 
-2. Define a function that sends one small request with its own request ID and a new prompt text, and then reads the usage record of that request. The new prompt text makes sure that the response cache does not answer:
+2. Define a function that sends one small request with its own request ID and a new prompt text, and then prints the HTTP status and the usage record of that request as one JSON line. The new prompt text makes sure that the response cache does not answer:
 
    ```bash
    check_source() {
      REQUEST_ID="credential-$(date +%s)-$RANDOM"
-     curl -sS -o /dev/null -w 'HTTP %{http_code}\n' \
+     HTTP_STATUS=$(curl -sS -o response.json -w '%{http_code}' \
        -H "Authorization: Bearer $1" \
        -H "Content-Type: application/json" \
        -H "X-Request-Id: $REQUEST_ID" \
        -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}" \
-       "$STARPORT_URL/api/v1/chat/completions"
+       "$STARPORT_URL/api/v1/chat/completions")
      for attempt in 1 2 3 4 5 6 7 8 9 10; do
        curl --fail-with-body -sS -H "Authorization: Bearer $1" \
          "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" > activity.json
        jq -e '.data | length > 0' activity.json > /dev/null && break
        sleep 1
      done
-     jq -c '.data[] | {request_id, status_code, credential_source, cache_status}' activity.json
+     jq -c --arg http "$HTTP_STATUS" \
+       '.data[] | {http_status: $http, request_id, status_code, credential_source, cache_status}' activity.json
    }
    ```
 
@@ -241,10 +242,11 @@ The validate routes only check that Starport stores a credential. They do not se
 3. Send the request as the account, and compare the source with the expected source:
 
    ```bash
-   check_source "$TEAM_A_KEY" | jq -c --arg want "$EXPECTED_SOURCE" '. + {expected: ($want == .credential_source)}'
+   check_source "$TEAM_A_KEY" > record.json
+   jq -c --arg want "$EXPECTED_SOURCE" '. + {expected: ($want == .credential_source)}' record.json
    ```
 
-4. For a shared credential with **Only granted accounts**, also send the request as an account without a grant. Use a key of that account with the same scopes:
+4. For a shared credential with **Only granted accounts**, also send the request as an account without a grant. Do this step only when the provider has this one shared credential, no environment credential, and no BYOK credential for that account. Otherwise another source can pay. Use a key of that account with the same scopes:
 
    ```bash
    export OTHER_ACCOUNT_KEY="<gateway-api-key-of-an-account-without-a-grant>"
@@ -253,12 +255,13 @@ The validate routes only check that Starport stores a credential. They do not se
 
 **Expected result:**
 
-- Step 3 prints `HTTP 200` and one record with your request ID, `"status_code": 200`, `"credential_source"` equal to `EXPECTED_SOURCE`, `"cache_status": "MISS"` or `null`, and `"expected": true`.
-- Step 4 prints `HTTP 401` and a record with `"status_code": 401`, when no other source can pay for that account. If another source can pay, step 4 prints `HTTP 200` and a `credential_source` other than `shared`. The account without a grant never spends the granted credential.
+- Step 3 prints one record with your request ID, `"http_status": "200"`, `"status_code": 200`, `"credential_source"` equal to `EXPECTED_SOURCE`, `"cache_status": "MISS"` or `null`, and `"expected": true`.
+- Step 4 prints a record with `"http_status": "401"` and `"status_code": 401`.
 
-**If it fails:**
+**If it fails:** read the error message in `response.json`.
 
 - `401` with `Provider credentials are not configured.` in step 3: no source that the account can use holds a credential. Check the access of the shared credential, the strategy, and the BYOK policy.
+- `401` with `Provider credentials are unavailable.`: the provider refused the environment credential before. Replace it.
 - A provider authentication or permission failure: the provider refused the stored value. Replace the credential.
 - `"expected": false`: another source paid. An earlier source in the order has a credential, or the provider refused your credential with an authentication, billing, or permission failure and Starport tried the next source. Check the `credential_strategy` order and the provider status.
 - No record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
