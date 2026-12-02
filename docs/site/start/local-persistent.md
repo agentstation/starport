@@ -19,7 +19,7 @@ starport --version
 
 To upgrade an installed cask, run `brew update` and then `brew upgrade --cask agentstation/tap/starport`.
 
-Checksummed release archives for macOS, Linux, and Windows are on [GitHub Releases](https://github.com/agentstation/starport/releases). The macOS release binary is not notarized. After you extract a macOS archive, remove the quarantine attribute before the first run. The Homebrew cask does this step for you.
+Each release of the `agentstation/starport` repository on GitHub has checksummed archives for macOS, Linux, and Windows. The macOS release binary is not notarized. After you extract a macOS archive, remove the quarantine attribute before the first run. The Homebrew cask does this step for you.
 
 ```bash
 xattr -d com.apple.quarantine ./starport
