@@ -134,3 +134,39 @@ func TestAGatewayWithNoLocalTokenRefusesEveryLaunch(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, response.StatusCode)
 	assert.Empty(t, sessionCookie(response))
 }
+
+// TestALaunchBehindATLSProxyGetsSecureCookies is the regression for a proxy
+// that terminates TLS and sets no forwarded scheme. The request names the host
+// of the configured https origin, so both cookies must carry Secure. A launch
+// from loopback on the same gateway keeps cookies a plain-HTTP browser holds.
+func TestALaunchBehindATLSProxyGetsSecureCookies(t *testing.T) {
+	token := launchToken(t, 2)
+	gate := localauth.NewGate(token, "127.0.0.1")
+	gate.UsePublicOrigin("https://gateway.example.com")
+	controller := NewLaunchController(gate)
+
+	launch := func(host string) *http.Response {
+		ticket, err := localauth.MintTicket(token, time.Now())
+		require.NoError(t, err)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet,
+			"http://"+host+"/launch?"+localauth.TicketParam+"="+ticket, nil)
+		controller.Launch(recorder, request)
+		return recorder.Result()
+	}
+
+	public := launch("gateway.example.com")
+	defer public.Body.Close()
+	require.Equal(t, http.StatusSeeOther, public.StatusCode)
+	require.Len(t, public.Cookies(), 2)
+	for _, cookie := range public.Cookies() {
+		assert.True(t, cookie.Secure, "%s must be Secure on the public https host", cookie.Name)
+	}
+
+	loopback := launch("127.0.0.1:7827")
+	defer loopback.Body.Close()
+	require.Equal(t, http.StatusSeeOther, loopback.StatusCode)
+	for _, cookie := range loopback.Cookies() {
+		assert.False(t, cookie.Secure, "%s must stay usable on the loopback console", cookie.Name)
+	}
+}

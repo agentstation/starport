@@ -128,7 +128,7 @@ func (c *ConsoleIdentityController) Callback(w http.ResponseWriter, r *http.Requ
 		c.refuse(w, r, err)
 		return
 	}
-	for _, cookie := range localauth.SessionCookies(value, session, requestIsSecure(r)) {
+	for _, cookie := range localauth.SessionCookies(value, session, c.gate.SecureCookies(r)) {
 		http.SetCookie(w, cookie)
 	}
 	log.Info().
@@ -154,7 +154,7 @@ func (c *ConsoleIdentityController) unconfigured(w http.ResponseWriter) {
 // do: a refusal with a stale cookie would leave the console claiming a
 // session while every request behind it fails.
 func (c *ConsoleIdentityController) refuse(w http.ResponseWriter, r *http.Request, cause error) {
-	for _, cookie := range localauth.ClearedSessionCookies(requestIsSecure(r)) {
+	for _, cookie := range localauth.ClearedSessionCookies(c.gate.SecureCookies(r)) {
 		http.SetCookie(w, cookie)
 	}
 	log.Warn().Err(cause).Msg("Refused an identity console session")

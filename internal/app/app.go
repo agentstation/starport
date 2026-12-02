@@ -574,7 +574,15 @@ func (b *runtimeBuilder) openAccountAccess() error {
 	if err := requireAPIKey(context.Background(), b.apiKeys, b.auth.setting.Mode); err != nil {
 		return err
 	}
-	return b.resolveLocalToken(context.Background())
+	if err := b.resolveLocalToken(context.Background()); err != nil {
+		return err
+	}
+	// The identity callback base is the one public origin an operator
+	// configures. Console session cookies follow its scheme on requests that
+	// name its host, so a TLS proxy without a forwarded scheme still gets
+	// Secure cookies.
+	b.gate.UsePublicOrigin(b.config.Identity.CallbackBaseURL)
+	return nil
 }
 
 // openFileService joins the two stores one stored file needs: the record
