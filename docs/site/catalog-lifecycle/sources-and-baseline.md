@@ -32,7 +32,7 @@ Each Starport binary contains an embedded catalog baseline. The startup policy d
 | `require_authority` | Keep diagnostics. Refuse new inference until the configured authority permits it. |
 | `prefer_local` | Start from the retained catalog or the baseline. |
 
-While the gateway serves the baseline, `runtime.fallback` is `true` in the admin catalog status. The accepted head is the newest generation that Starport validated and routes on. A restart starts from it. A gateway that cannot reach its source still routes on its last accepted head. With the `require_authority` startup policy, the gateway keeps that head but refuses new requests after the authority permission expires. Refer to [Authority](observations-and-authority.md#authority).
+`runtime.fallback` in the admin catalog status is `true` while the runtime has no generation from its upstream source, for example before the first successful read. The flag does not name the generation that routes. `route_validation.accepted.generation_id` names it. The accepted head is the newest generation that Starport validated and routes on. A restart starts from it. A gateway that cannot reach its source still routes on its last accepted head. With the `require_authority` startup policy, the gateway keeps that head but refuses new requests after the authority permission expires. Refer to [Authority](observations-and-authority.md#authority).
 
 ## The publication channel
 

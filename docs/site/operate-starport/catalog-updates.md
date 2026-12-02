@@ -74,7 +74,7 @@ Each architecture target has a usual policy:
 | Fallback active | `runtime.fallback` is `true` 15 minutes after start | Restore the source. |
 | New generation refused | `route_validation.state` is `rejected` | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 
-A `critical` grade with `runtime.fallback` as `false` means that the accepted head still routes. With `runtime.fallback` as `true`, the gateway serves the embedded baseline.
+A `critical` grade with `runtime.fallback` as `false` means that the accepted head still routes. With `runtime.fallback` as `true`, the runtime has no generation from its source. `runtime.fallback_reason` gives the cause: `awaiting_source` or `source_unavailable`.
 
 One exception applies to the startup policy `require_authority`, which you set with `STARPORT_CATALOG_SOURCE_STARTUP_POLICY`. With this policy, the gateway keeps its accepted catalog, but it refuses each new attempt after the authority permission expires. The refusal says `Catalog permission is unavailable.` A stream that started before the expiry continues to its end.
 
@@ -141,13 +141,16 @@ STATUS=$(starport catalog baseline-status --json)
 jq '{packaged, retained, head_revision, promotable, refusal}' <<<"$STATUS"
 HEAD_REVISION=$(jq -r '.head_revision' <<<"$STATUS")
 
-starport catalog promote-baseline \
+RECEIPT=$(starport catalog promote-baseline \
   --operation-id "promote-2026-12-01" \
   --expected-revision "$HEAD_REVISION" \
-  --json | jq '{status, previous, promoted, refusal}'
+  --json)
+PROMOTE_EXIT=$?
+echo "exit status: $PROMOTE_EXIT"
+jq '{status, previous, promoted, refusal}' <<<"$RECEIPT"
 ```
 
-**Expected result:** The receipt shows `"status": "applied"`. `promoted.generation_id` is the `packaged` generation from the status. `previous` is the retained head before the promotion.
+**Expected result:** The command prints `exit status: 0`. The receipt shows `"status": "applied"`. `promoted.generation_id` is the `packaged` generation from the status. `previous` names the retained baseline before the promotion: its `generation_id`, its `checksum`, and the fleet head `revision` before the promotion.
 
 **Verification:**
 

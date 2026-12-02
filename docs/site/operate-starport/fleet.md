@@ -24,7 +24,7 @@ A fleet is two or more gateways that share one deployment. The replicas share Va
 
 The shared stores hold an approval record. A gateway opens the deployment only while the approval is open. `starport fleet init` writes the first approval. `starport backup close` closes the approval before a backup or a recovery.
 
-The recovery epoch is a counter in the approval record in PostgreSQL. Each `starport backup close` increases it. Each approval names its epoch, so an earlier approval cannot open the deployment again.
+The recovery epoch is a counter in the approval record in PostgreSQL. `starport backup close` increases it when the command closes an open approval. When the approval is already closed, the command returns the current record, and the epoch does not change. On a deployment with no approval record, the command writes a closed record at epoch 1. Each approval names its epoch, so an earlier approval cannot open the deployment again.
 
 `starport fleet init` approves fresh stores only. It refuses stores that hold application records or an earlier approval. It does not migrate data, approve a restored backend, or start a gateway.
 
@@ -92,10 +92,11 @@ Run `starport config init --shared` without `--yes` to preview the namespace and
 
 ```bash
 starport doctor --probe --json | jq '.ok'
-curl -fsS "$STARPORT_URL/api/v1/admin/catalog/status" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '.runtime.fallback'
+curl -fsS "$STARPORT_URL/api/v1/admin/catalog/status" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  | jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}'
 ```
 
-The first command prints `true`. The second command prints `false`, because the replica serves the fleet catalog and not the embedded baseline.
+The first command prints `true`. The second command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. It stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
 
 **If it fails:** Correct the reported failure, and then run the same command with the same operation ID. A retry works only while SQL is empty and Valkey holds only the claim of that operation. A completed initialization refuses a second fresh initialization. An uncertain SQL response does not prove a failure, because the approval can exist.
 
@@ -145,7 +146,7 @@ curl -sS -D - -o /dev/null "$STARPORT_URL/v1/models" -H "Authorization: Bearer $
 
 The readiness check prints `200`. The request with a gateway API key gets `200`. When a rate rule applies to the key, the response has `X-RateLimit-*` headers, which prove that the counter writes work again.
 
-**If it fails:** A failed step leaves the deployment closed and restricted. A failure before the first claim changes no record, object, or file. Keep the evidence of a failure after the claim, and run the step again with the unchanged request. Refer to [Back up and restore](../storage/backup-and-restore.md).
+**If it fails:** Keep every external fence. A failed step does not prove that approval is closed, because activation can open approval before it reports an error. A failure before the first claim changes no record, object, or file. Keep the evidence of a failure after the claim, and run the step again with the unchanged request and the retained digests. Refer to [Back up and restore](../storage/backup-and-restore.md).
 
 **Related settings:**
 
