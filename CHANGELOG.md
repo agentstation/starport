@@ -4,6 +4,49 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 ## Unreleased
 
+### Identity and access
+
+- Identity users get one of three roles: member, auditor, or admin. An auditor gets the new `admin:read` scope, which allows only GET and HEAD on admin routes. Map groups and verified emails to roles with `STARPORT_IDENTITY_ROLES_{ADMIN,AUDITOR}_{GROUPS,EMAILS}`. An admin can set the role of an unmapped user (#539).
+- Starport signs people in through any OpenID Connect issuer, for example Okta, Entra ID, or Keycloak. It verifies the ID token signature, the issuer, the audience, and the expiry, and it keeps an email only when the issuer verified it. Configure it with `STARPORT_IDENTITY_OIDC_*` (#543).
+- `/scim/v2` provisions users and groups from a directory over SCIM 2.0. The SCIM token is a gateway key with only the `scim` scope. `active: false` ends a live session at its next request and keeps the grants dormant (#544).
+- The store enforces a unique SCIM `userName` without regard to case. A duplicate gets 409 `uniqueness`. User filters run in SQL. `STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` limits SCIM requests, 600 a minute by default (#549).
+- The console session cookie is Secure behind a TLS proxy that sends no `X-Forwarded-Proto`, when the request host is the host of a configured https public origin (#548).
+
+### Audit
+
+- Each audit record is in a SHA-256 hash chain. `starport audit verify` and `GET /api/v1/admin/audit/verify` report the first broken record. A prune keeps an anchor, and it runs at most once an hour (#542).
+- `GET /api/v1/admin/audit/export` streams the records of a time window as NDJSON with the chain fields. Each record also goes out as an `audit.recorded` webhook event (#542).
+- Each record stores the TCP peer address and the User-Agent (#542).
+- Upgrade all replicas together. An older replica writes records that break the chain (#542).
+
+### Shared storage
+
+- A Valkey failover test measures budgets and rate limits across a primary promotion. Budgets had no overspend. A rate limit of 20 admitted 28 (#540).
+- Rate-limit counter writes are fenced across a Valkey promotion. After a promotion, a request that a rate limit meters gets 503 with `Retry-After: 1` until an operator approves the promoted node (#550).
+
+### Console
+
+- A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
+- Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
+
+### Catalog
+
+- Source selection, the tokenizer hint, and response evidence read Starmap facts through `internal/catalog` (#541).
+- The release workflow refuses a Starmap pin that is not a tag, unless the change after the nearest tag is only catalog data (#541).
+- A catalog sync that pins a Starmap commit with code changes gets the `starmap-code-change` label and does not auto-merge (#541).
+- A catalog sync updates the bundled Starmap catalog (#533).
+
+### Security
+
+- An advanced CodeQL workflow replaces the default setup. A `codeql[<query-id>]` comment above a line removes that result before upload. Each run lists the removed results in its step summary (#547).
+- Reviewed comments close eight CodeQL false positives (#552).
+- The security posture document matches the code. A budget storage error refuses the request (#536).
+
+### Build and CI
+
+- The Compose probe deadline is 90 seconds, and the macOS artifact upload retries one time (#537).
+- Each native test group gets a timeout inside the step deadline, so a hung test fails with output before the job limit. On windows-2025, CI logs runner resources each minute (#545).
+
 ## v1.4.2
 
 ### Catalog
