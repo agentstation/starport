@@ -25,9 +25,6 @@ const (
 // loopbackHost is the bind host of every development profile.
 const loopbackHost = "127.0.0.1"
 
-// logOutputStdout is the log output of every development profile.
-const logOutputStdout = "stdout"
-
 // ErrDevelopmentStorage rejects persistent storage before development access.
 var ErrDevelopmentStorage = errors.New("development requires isolated storage")
 

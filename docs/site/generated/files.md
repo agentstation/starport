@@ -47,7 +47,7 @@ This page lists the files and directories that Starport can use with the default
 | `tls-key` | file | Not selected | disabled | owner-only | `STARPORT_SECURITY_TLS_KEY_PATH` |
 | `cache-ca` | file | Not selected | disabled | deployment-controlled | `STARPORT_CACHE_CA_FILE` |
 | `valkey-ca` | file | Not selected | disabled | deployment-controlled | `STARPORT_STORAGE_VALKEY_CA_FILE` |
-| `logs` | file | Not selected | planned | owner-only | `STARPORT_LOGGING_FILE_PATH` |
+| `logs` | file | Not selected | disabled | owner-only | `STARPORT_LOGGING_FILE_PATH` |
 | `source-http` | tree | `~/.cache/starport/models.dev` | available | deployment-controlled | `STARPORT_CACHE_DIR`, `STARPORT_CATALOG_ACQUISITION_SOURCES` |
 | `source-checkout` | tree | `~/.cache/starport/sources/models.dev-git` | disabled | deployment-controlled | `STARPORT_CACHE_DIR`, `STARPORT_CATALOG_ACQUISITION_SOURCES` |
 
@@ -89,7 +89,7 @@ This page lists the files and directories that Starport can use with the default
 | `tls-key` | file | Not selected | disabled | owner-only | `STARPORT_SECURITY_TLS_KEY_PATH` |
 | `cache-ca` | file | Not selected | disabled | deployment-controlled | `STARPORT_CACHE_CA_FILE` |
 | `valkey-ca` | file | Not selected | disabled | deployment-controlled | `STARPORT_STORAGE_VALKEY_CA_FILE` |
-| `logs` | file | Not selected | planned | owner-only | `STARPORT_LOGGING_FILE_PATH` |
+| `logs` | file | Not selected | disabled | owner-only | `STARPORT_LOGGING_FILE_PATH` |
 | `source-http` | tree | `~/Library/Caches/starport/models.dev` | available | deployment-controlled | `STARPORT_CACHE_DIR`, `STARPORT_CATALOG_ACQUISITION_SOURCES` |
 | `source-checkout` | tree | `~/Library/Caches/starport/sources/models.dev-git` | disabled | deployment-controlled | `STARPORT_CACHE_DIR`, `STARPORT_CATALOG_ACQUISITION_SOURCES` |
 
@@ -131,6 +131,6 @@ This page lists the files and directories that Starport can use with the default
 | `tls-key` | file | Not selected | disabled | owner-only | `STARPORT_SECURITY_TLS_KEY_PATH` |
 | `cache-ca` | file | Not selected | disabled | deployment-controlled | `STARPORT_CACHE_CA_FILE` |
 | `valkey-ca` | file | Not selected | disabled | deployment-controlled | `STARPORT_STORAGE_VALKEY_CA_FILE` |
-| `logs` | file | Not selected | planned | owner-only | `STARPORT_LOGGING_FILE_PATH` |
+| `logs` | file | Not selected | disabled | owner-only | `STARPORT_LOGGING_FILE_PATH` |
 | `source-http` | tree | `%LocalAppData%\starport\cache\models.dev` | available | deployment-controlled | `STARPORT_CACHE_DIR`, `STARPORT_CATALOG_ACQUISITION_SOURCES` |
 | `source-checkout` | tree | `%LocalAppData%\starport\cache\sources\models.dev-git` | disabled | deployment-controlled | `STARPORT_CACHE_DIR`, `STARPORT_CATALOG_ACQUISITION_SOURCES` |

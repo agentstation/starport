@@ -392,17 +392,26 @@ type SecurityConfig struct {
 // one otherwise.
 func (c SecurityConfig) LocalTokenReadOnly() bool { return c.localTokenReadOnly }
 
-// LoggingConfig defines logging settings
+// LoggingConfig defines logging settings. Gateway startup applies the level,
+// format, and output. Logs go to standard error by default, so standard output
+// keeps the one-time key and the console link. No writer rotates a log file,
+// so startup warns that the rotation settings have no effect.
 type LoggingConfig struct {
 	Level      string `env:"LEVEL,default=info"`
 	Format     string `env:"FORMAT,default=json"`
-	Output     string `env:"OUTPUT,default=stdout"`
+	Output     string `env:"OUTPUT,default=stderr"`
 	FilePath   string `env:"FILE_PATH"`
 	MaxSize    int    `env:"MAX_SIZE,default=100"`
 	MaxBackups int    `env:"MAX_BACKUPS,default=3"`
 	MaxAge     int    `env:"MAX_AGE,default=7"`
 	Compress   bool   `env:"COMPRESS,default=true"`
 }
+
+// Log outputs. Every development profile writes to logOutputStderr.
+const (
+	logOutputStderr = "stderr"
+	logOutputFile   = "file"
+)
 
 // CacheConfig defines cache settings
 type CacheConfig struct {

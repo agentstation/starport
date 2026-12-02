@@ -24,7 +24,7 @@ func TestPersistentDevelopmentChangesOnlyHostLogsAndTLS(t *testing.T) {
 
 	require.Equal(t, "127.0.0.1", cfg.Server.Host)
 	require.Equal(t, 18123, cfg.Server.Port)
-	require.Equal(t, "stdout", cfg.Logging.Output)
+	require.Equal(t, "stderr", cfg.Logging.Output)
 	require.Empty(t, cfg.Logging.FilePath)
 	require.False(t, cfg.Security.EnableTLS)
 	require.Empty(t, cfg.Security.TLSCertPath)

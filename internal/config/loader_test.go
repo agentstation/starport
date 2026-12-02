@@ -446,7 +446,7 @@ func TestDevelopmentLoaderUsesProcessSettingsAndGuardedRuntime(t *testing.T) {
 	if cfg.Security.MasterKey != "" || cfg.Security.EnableTLS || cfg.Security.EnableCORS {
 		t.Fatalf("development security = %#v", cfg.Security)
 	}
-	if cfg.Logging.Output != "stdout" || cfg.Logging.FilePath != "" {
+	if cfg.Logging.Output != "stderr" || cfg.Logging.FilePath != "" {
 		t.Fatalf("development local settings were not guarded")
 	}
 	credential, found := cfg.providerEnvironment.Lookup("OPENAI_API_KEY")

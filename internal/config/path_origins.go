@@ -30,7 +30,7 @@ func pathSelections(cfg *Config) []pathSelection {
 		{cacheCAFileRole, cacheCAFileEnvironment, "", "", &cfg.Cache.CAFile, false},
 		{valkeyCAFileRole, valkeyCAFileEnvironment, "", "", &cfg.Storage.Valkey.CAFile, false},
 		{fileRoleTLSKey, tlsKeyEnvironment, "", "", &cfg.Security.TLSKeyPath, false},
-		{"logs", "STARPORT_LOGGING_FILE_PATH", "", "", &cfg.Logging.FilePath, false},
+		{fileRoleLogs, "STARPORT_LOGGING_FILE_PATH", "", "", &cfg.Logging.FilePath, false},
 	}
 	if cfg.Catalog.Source == CatalogSourceFile {
 		selections = append(selections, pathSelection{fileRoleSourceFile, "", catalogconfig.SourceURL, "", &cfg.Catalog.SourceURL, true})
