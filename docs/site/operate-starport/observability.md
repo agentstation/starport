@@ -43,7 +43,7 @@ Each metric name starts with `starport_`. Labels name the protocol, operation, p
 
 ## Traces
 
-Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_ENDPOINT`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. The service name is always `starport`. Starport samples each trace that has no parent, and it follows the sampling decision of an inbound parent.
+Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`. Each variable alone turns on the export. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. The service name is always `starport`. Starport samples each trace that has no parent, and it follows the sampling decision of an inbound parent.
 
 One chat request makes the spans `starport.request`, `starport.route_plan`, `starport.attempt`, and `starport.provider_call`. An inbound W3C `traceparent` header continues the trace of the caller.
 
@@ -113,6 +113,7 @@ Delivery is asynchronous and never blocks a request. Each event gets three attem
 4. Create a gateway API key with one narrow scope to make a `key.created` event. Make sure that the response has a key ID, and then delete the key.
 
 ```bash
+set -o pipefail
 curl -fsS "$STARPORT_URL/metrics" | grep -c '^starport_'
 curl --fail-with-body -sS -o webhooks.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/webhooks" && jq '{configured, queue, dead_letters}' webhooks.json
@@ -120,13 +121,12 @@ curl --fail-with-body -sS -o webhooks.json -H "Authorization: Bearer $STARPORT_A
 REQUEST_ID="signals-$(date +%s)-$RANDOM"
 TRACE_ID=$(openssl rand -hex 16)
 PARENT_ID=$(openssl rand -hex 8)
-curl -sS -D chat-headers.txt -o chat.json "$STARPORT_URL/v1/chat/completions" \
+curl --fail-with-body -sS -D chat-headers.txt -o chat.json "$STARPORT_URL/v1/chat/completions" \
   -H "Authorization: Bearer $STARPORT_API_KEY" -H "Content-Type: application/json" \
   -H "X-Request-Id: $REQUEST_ID" \
   -H "traceparent: 00-$TRACE_ID-$PARENT_ID-01" \
-  -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}"
-jq '.model' chat.json
-grep -i '^x-cache:' chat-headers.txt
+  -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}" \
+  && jq -e '.model' chat.json && grep -i '^x-cache:' chat-headers.txt
 echo "request $REQUEST_ID trace $TRACE_ID"
 
 KEY_ID=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
@@ -152,8 +152,8 @@ fi
    jq -c --arg id "$REQUEST_ID" 'select(.request_id == $id) | {request_id, model_used, provider, status}' "$USAGE_FILE"
    for attempt in 1 2 3 4 5 6 7 8 9 10; do
      curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-       "$STARPORT_URL/api/v1/admin/activity/export?request_id=$REQUEST_ID" > export.ndjson
-     [ -s export.ndjson ] && break
+       "$STARPORT_URL/api/v1/admin/activity/export?request_id=$REQUEST_ID" > export.ndjson \
+       && [ -s export.ndjson ] && break
      sleep 1
    done
    jq -c '{request_id, model_used, provider, status}' export.ndjson
@@ -161,7 +161,7 @@ fi
 
    Each command prints one line with your request ID. The two lines are the same.
 
-2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. An exact cache hit has no child spans. A semantic cache lookup sends an embedding request, so its trace can have these spans.
+2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. An exact cache hit sends no request to a chat provider. A moderation guardrail and a semantic cache lookup send their own requests, so the trace of a cache hit can have these spans.
 
 3. At the receiver, find the `key.created` delivery. Its `data.key_id` is `$KEY_ID`. Save its raw body in `body.json` and its header value in `$SIGNATURE`. Then compute the signature:
 
@@ -175,6 +175,7 @@ fi
 4. Read the audit records of the test key. The `action` filter selects one action, and the `subject` of each record is the key ID:
 
    ```bash
+   set -o pipefail
    for ACTION in key.create key.delete; do
      curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
        "$STARPORT_URL/api/v1/admin/audit?action=$ACTION&limit=1000" \
