@@ -535,7 +535,7 @@
      machine row, at the zoom its labels need. */
   .splash .hero-scene {
     aspect-ratio: auto;
-    height: clamp(300px, 116vw, 460px);
+    height: clamp(440px, 116vw, 460px);
   }
 
   .splash .hero-scroll {
@@ -560,6 +560,13 @@
     display: grid;
     grid-template-columns: max-content max-content;
     justify-items: start;
+  }
+
+  /* The still bleeds to both screen edges, as it bleeds into the right
+     gutter on a wide screen: the gutters are the width its labels need. */
+  .splash .hero-scene {
+    width: auto;
+    margin-inline: calc(-1 * var(--gutter));
   }
 }
 

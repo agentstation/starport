@@ -8,7 +8,7 @@ import { WORLD_PARTS, type WorldPartId } from '@/lib/splash-facts';
 import { travelTo } from './journey';
 import { night } from './scene';
 import { type Viewport, chapterStop, chapters } from './timeline';
-import { type Part, drawFrame, hostChipsBottom, parts, resolveFonts } from './world';
+import { HOST_LEFT, type Part, drawFrame, hostChipsBottom, parts, resolveFonts } from './world';
 
 // The hero frames the whole world at the server stop: every part of the
 // request path is on the host, so the diagram the reader lands on is the
@@ -21,7 +21,12 @@ const HERO_FRAME = { x: 1025, y: 60, w: 2480, h: 1780 };
 // A phone frame shows the host alone. Text keeps its screen-pixel floor, so
 // at the whole-world zoom (0.15) the labels overlap. This frame keeps the
 // zoom near 0.22, where each label fits its part; the app and the providers
-// sit past the edges, and the journey below shows them. The host chips keep
+// sit past the edges, and the journey below shows them. On the narrowest
+// phone the frame's width would take the zoom under COMPACT_ZOOM, so the
+// frame crops instead: it moves left until the host title clears the left
+// edge by TITLE_AIR screen pixels, and planning stays in at the right. The
+// still bleeds to both screen edges and takes the height of the rows there
+// (hero.css). The host chips keep
 // their screen size, so they take two rows on a phone, or three on the
 // narrowest. When the last row does not clear the bottom edge by CHIP_AIR
 // screen pixels, the frame drops to clear it and pulls back until the
@@ -30,6 +35,8 @@ const HERO_FRAME_COMPACT = { x: 1070, y: 140, w: 1600, h: 2000 };
 const COMPACT_WIDTH = 520;
 const COMPACT_TOP = -800;
 const CHIP_AIR = 8;
+const COMPACT_ZOOM = 0.215;
+const TITLE_AIR = 12;
 
 // The camera for a still of the given size: the frame it shows and the zoom
 // that fits it. The scene draws with it, and the pointer maps through it.
@@ -38,7 +45,7 @@ function heroCamera(width: number, height: number) {
     return { frame: HERO_FRAME, viewport: 'wide' as Viewport, zoom: Math.min(width / HERO_FRAME.w, height / HERO_FRAME.h) };
   }
   const viewport: Viewport = 'compact';
-  let zoom = Math.min(width / HERO_FRAME_COMPACT.w, height / HERO_FRAME_COMPACT.h);
+  let zoom = Math.min(Math.max(width / HERO_FRAME_COMPACT.w, COMPACT_ZOOM), height / HERO_FRAME_COMPACT.h);
   const chipsEnd = (at: number) => hostChipsBottom(at, viewport) + CHIP_AIR / at;
   // A lower zoom can wrap the chips into one more row, so the fit repeats
   // until the rows stop changing.
@@ -47,8 +54,9 @@ function heroCamera(width: number, height: number) {
     if (span * zoom <= height) break;
     zoom = height / span;
   }
+  const x = Math.min(HERO_FRAME_COMPACT.x, HOST_LEFT - TITLE_AIR / zoom + width / 2 / zoom);
   const y = Math.max(HERO_FRAME_COMPACT.y, chipsEnd(zoom) - height / 2 / zoom);
-  return { frame: { ...HERO_FRAME_COMPACT, y }, viewport, zoom };
+  return { frame: { ...HERO_FRAME_COMPACT, x, y }, viewport, zoom };
 }
 
 const PART_COPY = new Map(WORLD_PARTS.map((part) => [part.id, part]));

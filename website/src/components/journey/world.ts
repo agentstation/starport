@@ -287,6 +287,10 @@ function hostRows(titleWidth: number, chipWidth: (label: string) => number, zoom
   return { rowX, rows };
 }
 
+// The left edge, in world units, of the host frame and of its title under
+// the frame.
+export const HOST_LEFT = HOST.x0;
+
 // The lower edge, in world units, of the host's last chip row as a frame at
 // this zoom draws it. A chip is 22 px tall.
 export function hostChipsBottom(zoom: number, viewport: Viewport) {
