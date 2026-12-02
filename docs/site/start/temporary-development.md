@@ -50,7 +50,7 @@ The console opens in a browser. The launch link is not a key. The gateway accept
 **Verification:** In a second terminal, set `STARPORT_URL` to the URL that `dev` printed. Then check readiness:
 
 ```bash
-export STARPORT_URL="http://127.0.0.1:7827"
+export STARPORT_URL="<printed-url>"
 curl --fail "$STARPORT_URL/health/ready"
 ```
 

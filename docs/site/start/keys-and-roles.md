@@ -37,7 +37,7 @@ Many pages send admin requests with `$STARPORT_ADMIN_KEY`. This variable holds a
 1. Set the two variables. Use the URL from the start output:
 
    ```bash
-   export STARPORT_URL="http://127.0.0.1:7827"
+   export STARPORT_URL="<printed-url>"
    export STARPORT_ADMIN_KEY="$STARPORT_API_KEY"
    ```
 

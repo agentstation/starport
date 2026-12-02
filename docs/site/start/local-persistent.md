@@ -78,7 +78,7 @@ The console opens in a browser with a session that this machine issued. The laun
 To check the gateway, set the printed URL in a second terminal and send the health requests:
 
 ```bash
-export STARPORT_URL="http://127.0.0.1:7827"
+export STARPORT_URL="<printed-url>"
 curl --fail "$STARPORT_URL/health/live"
 curl --fail "$STARPORT_URL/health/ready"
 ```
@@ -155,7 +155,7 @@ Always check the exit status of the command:
 - In a second terminal, set the printed URL and the gateway API key:
 
   ```bash
-  export STARPORT_URL="http://127.0.0.1:7827"
+  export STARPORT_URL="<printed-url>"
   export STARPORT_API_KEY="<printed-gateway-api-key>"
   ```
 
