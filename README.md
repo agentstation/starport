@@ -91,7 +91,7 @@ cask does this step for you.
 xattr -d com.apple.quarantine ./starport
 ```
 
-CI tests each candidate archive on a native runner for each supported target.
+CI tests each release archive on a native runner for each supported target.
 The job checks the checksum and the version and runs the two catalog commands below.
 It also starts a temporary gateway and stops it.
 
