@@ -2,10 +2,22 @@
 title: Back up and restore
 area: storage
 order: 2
-summary: Capture a backup set of a stopped deployment, verify it against a retained digest, and restore it through coordinated recovery.
+summary: Capture a backup set of a stopped deployment, verify it, restore it through coordinated recovery, and adopt a closed shared deployment in place.
 ---
 
 A Starport backup set is a directory that holds each storage role of one stopped deployment. Verify each set before you trust it, and keep its digest outside the set.
+
+## Recovery terms
+
+| Term | Meaning |
+| --- | --- |
+| Writer fence | An external control that stops a process that writes to the stores and prevents its restart. Examples are a stopped service unit, a scaled-down deployment, or a blocked network path. Starport cannot make a fence. |
+| Fencing evidence | A text reference to the proof of the fence, such as a change ticket. It is not a secret. |
+| Recovery approval | A record in the stores that permits a shared gateway to start. `starport backup close` closes it. A recovery activation opens it again. |
+| Recovery epoch | A number in the recovery approval record. A recovery selects a higher epoch, so an older approval cannot open the deployment again. |
+| Import barrier | A marker that a restore writes into each target store. A gateway refuses a store with a barrier. The activation removes the barriers. |
+
+A local gateway does not read the recovery approval. A closed approval does not stop a local start, so the writer fence is mandatory for each recipe.
 
 ## Contents of a backup set
 
@@ -20,101 +32,434 @@ The set does not hold the master key. It holds only a reference to the key. With
 
 ## Back up a stopped deployment
 
-### Audience
+**Audience:** an operator who must capture the state of a deployment before a change, or on a schedule.
 
-An operator who must capture the state of a deployment before a change, or on a schedule.
-
-### Before you start
+**Before you start:**
 
 - Make sure that the deployment uses persistent storage. `starport dev --ephemeral` has no backup.
 - Use the same configuration as the gateway. The command reads the stores from the configuration.
-- Keep the master key in a secret source. Write down its reference, such as `aws-secrets-manager:<secret-name>`.
-- Create a private parent directory. The destination must be a new absolute directory under it.
-- Select an operation ID and a reference to your fencing proof, such as a change ticket. These values are not secrets.
+- Keep the master key in a secret source. Write down its reference, such as `aws-secrets-manager:my-master-key`.
+- Create a private parent directory with mode `0700`. The destination must be a new absolute directory under it.
+- Select an operation ID and a fencing evidence reference.
 
-### Steps
+**Steps:**
 
-1. Close recovery approval:
+1. Stop every writer: each gateway, each background worker, and each source acquisition process. Fence the writers so that they cannot start again.
+2. Set the values of this operation:
+
+   ```bash
+   export OPERATION="backup-2026-12-01"
+   export FENCE_REF="change-1234"
+   export KEY_REF="aws-secrets-manager:my-master-key"
+   export BACKUP_DIR="/private/backups/$OPERATION"
+   ```
+
+3. Close recovery approval:
 
    ```bash
    starport backup close
    ```
 
-2. Stop every writer: each gateway, each background worker, and each source acquisition process. Fence the writers so that they cannot start again. `backup close` does not stop a process.
-
-3. Capture the stores and files:
+4. Capture the stores and files:
 
    ```bash
    starport backup create \
-     --destination /private/backups/<operation-id> \
-     --operation <operation-id> \
-     --fencing-evidence <change-ticket> \
-     --key-reference '<master-key-reference>' \
+     --destination "$BACKUP_DIR" \
+     --operation "$OPERATION" \
+     --fencing-evidence "$FENCE_REF" \
+     --key-reference "$KEY_REF" \
      --json
    ```
 
-4. Copy the manifest digest from the output to a location outside the backup set.
-
-5. Verify the set:
+5. Copy `manifest_sha256` and `deployment_id` from the output to a location outside the backup set.
+6. Verify the set:
 
    ```bash
    starport backup verify \
-     --directory /private/backups/<operation-id> \
-     --manifest-sha256 <retained-digest>
+     --directory "$BACKUP_DIR" \
+     --manifest-sha256 "$BACKUP_SHA256"
    ```
 
-### Expected result
+   Set `BACKUP_SHA256` to the retained `manifest_sha256` value before you run the command.
 
-`backup close` prints `Recovery approval is closed for <deployment> at epoch <n>.` The verify command prints a line like this example:
+**Expected result:** `backup close` prints `Recovery approval is closed for <deployment> at epoch <n>.` The verify command prints a line like this example:
 
 ```text
 Verified <count> artifacts for <deployment> at recovery epoch <n>.
 ```
 
-The output also shows counts of credential values, file records, accounts, users, teams, keys, and budget records.
+The output also shows counts of credential values, file records, accounts, users, teams, keys, and budget records. Compare the counts with the size of the deployment. Read each line about unconfirmed provider submissions, held reservations, and unknown budget histories. Keep unresolved work for reconciliation. Verification does not approve recovery or a retry.
 
-### Verification
+**If it fails:**
 
-Compare the printed counts with the size of the deployment. Read each line about unconfirmed provider submissions, held reservations, and unknown budget histories. Keep unresolved work for reconciliation. Verification does not approve recovery or a retry.
-
-### If it fails
-
-- `backup create` refuses an open approval. Run step 1 again.
+- `backup create` refuses an open approval. Run step 3 again.
 - `backup create` refuses a destination that exists. Select a new directory.
 - `backup verify` refuses a missing, changed, or extra file. Do not use that set.
 - `backup create` and `backup verify` need the configured master key. Supply the same key as the source deployment.
 
-### Related settings
+**Related settings:** `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_DEPLOYMENT_ID`, `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_SQL_MODE`, and `STARPORT_FILES_BACKEND`.
 
-`STARPORT_SECURITY_MASTER_KEY`, `STARPORT_DEPLOYMENT_ID`, `STARPORT_STORAGE_MODE`, `STARPORT_STORAGE_SQL_MODE`, and `STARPORT_FILES_BACKEND`.
-
-## After a backup
-
-With the shared recipe, a gateway reads the approval at startup. A closed approval stops the start. To open a closed shared deployment in place, use `starport backup adopt`. Adoption needs Valkey, PostgreSQL, and object storage. Refer to [Populated adoption in place](../../RECOVERY.md#populated-adoption-in-place).
+The approval stays closed after a backup. A shared gateway then refuses to start. To open a closed shared deployment with its live stores, [adopt it in place](#adopt-a-populated-deployment-in-place). To put the set into other stores, [restore it](#restore-a-backup-set). A local gateway starts again without an approval change.
 
 ## Restore a backup set
 
-A restore is a coordinated recovery. Keep every writer fenced until the activation is complete and a new gateway is ready. The [recovery guide](../../RECOVERY.md#activation-and-exact-retries) gives the full procedure. In summary:
+A restore is a coordinated recovery. It imports the backup set into empty target stores, writes a history package, and activates the target. Keep every writer fenced until the activation is complete and a new gateway is ready.
 
-1. Verify the set against the retained digest.
-2. Restore into the configured target stores with `starport backup prepare`. This step does not approve admission.
-3. Make the target local admin token with `starport auth rotate --no-secret`. Activation refuses a target without a current token.
-4. Inspect the closed import with `starport backup inspect-import`.
-5. Write the history package with `starport backup write-history`. Supply the target digest and the same operation ID.
-6. Run `starport backup activate` with a private request file. The file is 64 KiB or smaller, with mode `0600` in a `0700` directory.
-7. Keep the `decision_sha256` value from the reply outside the deployment.
-8. Start a new gateway with the same target configuration. Check `/health/ready` before you permit traffic or remove a fence.
+**Audience:** an operator who must restore a deployment, or move a local deployment to the shared recipe.
 
-The activation releases the blob store first, the KV store second, and the SQL store last. After a lost reply, run `starport backup activation-status` with the retained decision digest. Do not start a new operation. Refer to [Retained inputs](../../RECOVERY.md#retained-inputs) for the request file fields.
+**Before you start:**
+
+- Keep the verified backup set and its retained `manifest_sha256` value.
+- Write the target configuration. Use the same `STARPORT_DEPLOYMENT_ID` and the same master key as the source deployment. The target KV, SQL, and blob stores must be empty. Give each gateway a new, empty catalog state directory.
+- Do not run `starport fleet init` on the target stores. The activation approves them.
+- Keep the source deployment fenced. Keep every target gateway stopped.
+- Select a new restore operation ID. Use it for every step of this restore and for each retry.
+- Set `STARPORT_URL` to the URL of the target gateway, such as `http://127.0.0.1:7827`.
+- Create the private directories. Each path must be absolute. Keep each directory separate from the backup set:
+
+  ```bash
+  install -d -m 0700 /private/recovery \
+    /private/recovery/scratch \
+    /private/recovery/independent-history \
+    /private/recovery/history-journal \
+    /private/recovery/activation \
+    /private/recovery/evidence
+  ```
+
+- Put a copy of the fencing proof of the source writers into `/private/recovery/evidence/source-stop.log`. The history package records its digest.
+
+**Steps:**
+
+1. Set the values of this restore. Run every later command with the target configuration:
+
+   ```bash
+   export BACKUP_DIR="/private/backups/backup-2026-12-01"
+   export BACKUP_SHA256="retained-manifest-sha256"
+   export OPERATION="restore-2026-12-01"
+   export FENCE_REF="change-1235"
+   ```
+
+2. Verify the set against the retained digest:
+
+   ```bash
+   starport backup verify --directory "$BACKUP_DIR" --manifest-sha256 "$BACKUP_SHA256"
+   ```
+
+3. Import the set into the target stores:
+
+   ```bash
+   starport backup prepare \
+     --directory "$BACKUP_DIR" \
+     --manifest-sha256 "$BACKUP_SHA256" \
+     --scratch /private/recovery/scratch \
+     --files-directory /private/recovery/prepared-files \
+     --operation "$OPERATION" \
+     --fencing-evidence "$FENCE_REF" \
+     --json > /private/recovery/prepare.json
+   jq '.prepared.boundary' /private/recovery/prepare.json
+   ```
+
+   The boundary has `DeploymentID`, `Epoch`, `Evidence`, and `BackendID`. Keep these values. The import barriers stay, so a gateway refuses to start.
+
+4. Make the local admin token of the target. The token in the backup stays inactive, and the activation refuses a target without a current token:
+
+   ```bash
+   starport auth rotate --no-secret
+   ```
+
+5. With Valkey, record the identity of the Valkey primary. Add the TLS options of your service to `valkey-cli`. With Badger, set the value to an empty string:
+
+   ```bash
+   RUN_ID=$(valkey-cli -u "$STARPORT_STORAGE_VALKEY_URL" INFO server | tr -d '\r' | sed -n 's/^run_id://p')
+   REPLID=$(valkey-cli -u "$STARPORT_STORAGE_VALKEY_URL" INFO replication | tr -d '\r' | sed -n 's/^master_replid://p')
+   export VALKEY_INCARNATION="$RUN_ID:$REPLID"
+   ```
+
+6. Inspect the closed import. Supply the boundary values from step 3. A restore that has not replayed history uses sequence `0` for each store. The destination must be a new directory:
+
+   ```bash
+   starport backup inspect-import \
+     --directory "$BACKUP_DIR" \
+     --manifest-sha256 "$BACKUP_SHA256" \
+     --scratch /private/recovery/scratch \
+     --operation "$OPERATION" \
+     --fencing-evidence "$FENCE_REF" \
+     --destination /private/recovery/inspection \
+     --expected-deployment "$(jq -r '.prepared.boundary.DeploymentID' /private/recovery/prepare.json)" \
+     --expected-recovery-epoch "$(jq -r '.prepared.boundary.Epoch' /private/recovery/prepare.json)" \
+     --expected-recovery-evidence "$(jq -r '.prepared.boundary.Evidence' /private/recovery/prepare.json)" \
+     --expected-recovery-backend "$(jq -r '.prepared.boundary.BackendID' /private/recovery/prepare.json)" \
+     --kv-replay-sequence 0 --sql-replay-sequence 0 --blob-replay-sequence 0 \
+     --valkey-incarnation "$VALKEY_INCARNATION" \
+     --json > /private/recovery/inspection.json
+   export TARGET_SHA256="$(jq -r '.target_sha256' /private/recovery/inspection.json)"
+   ```
+
+7. Write the history package. The values of `--through`, `--highest-epoch`, and the references come from your records of the source stop. Refer to [History package](#history-package):
+
+   ```bash
+   starport backup write-history \
+     --directory "$BACKUP_DIR" \
+     --manifest-sha256 "$BACKUP_SHA256" \
+     --scratch /private/recovery/scratch \
+     --operation "$OPERATION" \
+     --fencing-evidence "$FENCE_REF" \
+     --history-directory /private/recovery/independent-history \
+     --expected-target-sha256 "$TARGET_SHA256" \
+     --valkey-incarnation "$VALKEY_INCARNATION" \
+     --mode planned_migration --disposition replay_complete \
+     --through 2026-12-01T18:00:00Z \
+     --end-reference "change-1235/source-stopped" \
+     --highest-epoch 7 --epoch-reference "change-1235/epoch-record" \
+     --epoch-operator "ops-oncall" \
+     --evidence-file source-stop=/private/recovery/evidence/source-stop.log=change-1235 \
+     --epoch-evidence source-stop \
+     --operator "ops-oncall" \
+     --attestation-reference "change-1235/interval-review" \
+     --writers-fenced --admitted-work-accounted --complete-interval \
+     --json > /private/recovery/history.json
+   export HISTORY_SHA256="$(jq -r '.history_sha256' /private/recovery/history.json)"
+   ```
+
+   Keep `history_sha256` outside the package.
+
+8. Write the activation request file. Refer to [Activation request](#activation-request) for each field:
+
+   ```bash
+   jq -n \
+     --arg dir "$BACKUP_DIR" --arg manifest "$BACKUP_SHA256" \
+     --arg op "$OPERATION" --arg fence "$FENCE_REF" \
+     --arg history "$HISTORY_SHA256" --arg target "$TARGET_SHA256" \
+     --arg incarnation "$VALKEY_INCARNATION" \
+     '{Prepare: {Directory: $dir, ManifestSHA256: $manifest, ScratchDirectory: "/private/recovery/scratch",
+         Operation: {ID: $op, FencingEvidence: $fence}, FilesDirectory: "/private/recovery/prepared-files"},
+       History: {Directory: $dir, ManifestSHA256: $manifest, ScratchDirectory: "/private/recovery/scratch",
+         Operation: {ID: $op, FencingEvidence: $fence},
+         HistoryDirectory: "/private/recovery/independent-history", HistorySHA256: $history,
+         ExpectedTargetSHA256: $target, JournalDirectory: "/private/recovery/history-journal",
+         ValkeyIncarnation: $incarnation,
+         Attestation: {operator: "ops-oncall", reference: "change-1235/interval-review",
+           writers_fenced: true, admitted_work_accounted: true, complete_interval: true}},
+       ActivationDirectory: "/private/recovery/activation",
+       PreserveTargetWorkspace: true, ExpectedDecisionSHA256: ""}' \
+     > /private/recovery/activation-request.json
+   chmod 0600 /private/recovery/activation-request.json
+   ```
+
+9. Activate the target:
+
+   ```bash
+   starport backup activate \
+     --request-file /private/recovery/activation-request.json \
+     --timeout 15m --json
+   ```
+
+   Keep `decision_sha256` from the reply outside the deployment. If the reply is lost, refer to [Recover a lost activation reply](#recover-a-lost-activation-reply).
+
+10. Start one gateway with the target configuration. Check readiness before you permit traffic or remove a fence:
+
+    ```bash
+    curl -fsS "$STARPORT_URL/health/ready"
+    ```
+
+11. Send one request with a gateway API key of the source deployment. Set `STARPORT_API_KEY` to a key with the `models:read` scope:
+
+    ```bash
+    curl -sS -o /dev/null -w '%{http_code}\n' \
+      -H "Authorization: Bearer $STARPORT_API_KEY" \
+      "$STARPORT_URL/v1/models"
+    ```
+
+**Expected result:** `backup activate` reports `completed_phases` 3, `historically_complete` true, `current_admission_valid` true, and `restricted` false. `/health/ready` returns `200`. The request with the restored gateway API key returns `200`, which proves that the target admits the restored key.
+
+**If it fails:**
+
+- `backup prepare` refuses a KV store, a SQL store, or an object store that holds records. The refusal does not change those records. Use empty stores.
+- `backup prepare` refuses a target with a different deployment ID or a different master key.
+- `backup inspect-import` refuses a destination that exists. Select a new directory.
+- `backup write-history` refuses a target with a different digest. After a failure, remove the partial history directory, create it again empty, and run the step again.
+- `backup inspect-import` and `backup activate` refuse a SQL approval record that changed after preparation.
+- `backup activate` refuses a target without a current local admin token. Run step 4, and then run step 9 again.
+- The readiness check fails. Keep every fence. Read [Activation result](#activation-result) and run `backup activation-status`.
+- The request returns `401`. The target does not hold the key. Compare the key counts of `backup verify` and `backup inspect-import`.
+
+**Related settings:** `STARPORT_DEPLOYMENT_ID`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_CATALOG_STATE_DIR`, and the storage settings of the target.
+
+The activation keeps admission closed through history replay and catalog preparation. It releases the blob store first, the KV store second, and the SQL store last. It does not start a gateway or send provider requests. The `--timeout` value limits one run of the command. It is not a recovery-time objective.
+
+### History package
+
+The history package records the external facts of the interval between the backup and the restore. `starport backup write-history` writes it. The package holds two steps: the final KV authorization from the backup, and the final SQL authorization from the closed target. The command records the SHA-256 digest and size of each evidence file. It does not copy the files. It changes no target store and approves no admission.
+
+| Option | Values and rules |
+| --- | --- |
+| `--mode` | `planned_migration` for a controlled stop, or `disaster_recovery` after a loss. |
+| `--disposition` | `replay_complete` permits activation. `remain_restricted` records the interval, and activation then refuses. Use it when you cannot account for the interval. |
+| `--through` | The RFC 3339 end of the interval. It cannot be before the backup finished. |
+| `--highest-epoch` | The highest recovery epoch that any source used. It cannot be below the backup epoch. |
+| `--evidence-file` | `id=path` or `id=path=reference`. Repeat it for each file. The path cannot contain `=`. |
+| `--writers-fenced`, `--admitted-work-accounted`, `--complete-interval` | Attestations of external facts. Starport cannot prove them. Set them only after you check the complete interval and each request that the source admitted. |
+
+The command writes no step for activity after the backup. If the source admitted work after the backup, this package cannot account for it. A missing history cannot prove zero spend, restored permission, or a safe provider retry.
+
+`starport backup apply-history` alone does not prepare the catalog or activate stores. Do not run it before this procedure.
+
+### Activation request
+
+The request file is a private JSON file of 64 KiB or smaller. On POSIX systems, the file has mode `0600` in a directory with mode `0700`. On Windows, use a private directory with owner-only access control lists. Do not put the master key in the file.
+
+| Field | Rule |
+| --- | --- |
+| `Prepare` | The backup directory, manifest digest, scratch directory, operation, and files directory of step 3. |
+| `History` | The same backup directory, manifest digest, scratch directory, and operation as `Prepare`. It adds the history directory and digest, the target digest of step 6, the history journal directory, the Valkey identity, and the attestation. |
+| `History.Attestation.complete_interval` | Must be `true`. |
+| `ActivationDirectory` | A private directory apart from the backup, file, history, and journal directories. |
+| `PreserveTargetWorkspace` | Must be `true`. |
+| `ExpectedDecisionSHA256` | An empty string for the first run. |
+
+Each path must be absolute and canonical. Unknown JSON members, invalid paths, and conflicting digests fail before the command loads the configuration. Keep the request, the decision, the history, and the native receipts unchanged across retries.
+
+### Recover a lost activation reply
+
+**Audience:** an operator whose `backup activate` command ended without a reply, for example after a lost terminal session.
+
+**Before you start:** Keep every fence. Keep the original request file unchanged. Do not start a new operation, and do not send a provider request again.
+
+**Steps:**
+
+1. Read the sealed decision of the original run. Check that it names the retained backup and history digests:
+
+   ```bash
+   jq -r '.preparation.request.Prepare.ManifestSHA256, .preparation.request.History.HistorySHA256' \
+     /private/recovery/activation/decision.json
+   ```
+
+2. Calculate the decision digest. Use `sha256sum` on Linux:
+
+   ```bash
+   shasum -a 256 /private/recovery/activation/decision.json
+   ```
+
+   Keep the digest outside the deployment as `RETAINED_DECISION_SHA256`.
+
+3. Read the status of the sealed decision:
+
+   ```bash
+   starport backup activation-status \
+     --request-file /private/recovery/activation-request.json \
+     --decision-sha256 "$RETAINED_DECISION_SHA256" --timeout 15m --json
+   ```
+
+4. If `completed_phases` is less than 3, run the same activation again with the retained digest:
+
+   ```bash
+   starport backup activate \
+     --request-file /private/recovery/activation-request.json \
+     --decision-sha256 "$RETAINED_DECISION_SHA256" --timeout 15m --json
+   ```
+
+**Expected result:** Step 1 prints the retained `BACKUP_SHA256` and `HISTORY_SHA256` values. The status and the retry report the same `decision_sha256`. After the retry, `completed_phases` is 3.
+
+**If it fails:** If step 1 prints other digests, or if `decision.json` is missing, do not trust the file as operator approval. Keep the fences and the evidence, and inspect the activation directory before you continue. A completed history journal that does not match the request also needs inspection. Do not delete its evidence to force a new activation.
+
+### Activation result
+
+| Result field | Meaning |
+| --- | --- |
+| `completed_phases` | The recorded native release phases, from 0 through 3. |
+| `historically_complete` | The retained decision completed its release phases. |
+| `current_admission_valid` | The current catalog permission and the deployment approval pass inspection. |
+| `restricted` | The deployment must stay restricted. |
+| `next_action` | The operator action that the current inspection requires. |
+
+Historical completion does not prove current permission. A later withdrawal can leave `historically_complete` true and `current_admission_valid` false. Status does not renew permission or change recovery state. An error prints no completion receipt. A ready gateway does not prove caller credentials, account permission, or budget. Keep uncertain provider work and held reservations for audited reconciliation.
+
+## Adopt a populated deployment in place
+
+Adoption opens a closed shared deployment with its live stores in place. It copies no data. Use it when the live stores hold the data that the deployment must keep, for example after a Valkey restart or a Valkey promotion. It uses the phases of activation: catalog preparation, the final authorization steps, the decision seal, ordered release, and approval.
+
+**Audience:** an operator of a shared deployment that is closed after a Valkey restart, a Valkey promotion, or a backup.
+
+**Before you start:**
+
+- The deployment uses Valkey, PostgreSQL, and object storage. Badger, SQLite, and the local filesystem refuse adoption. The shared configuration refuses MySQL with Valkey.
+- Before you close approval, keep a copy of the last open approval record outside the deployment. This record is the prior approval. Starport has no command that reads it.
+- Configure a new, empty catalog state directory in `STARPORT_CATALOG_STATE_DIR`. The live directory holds the catalog of the prior approval, and adoption refuses it. Keep the old directory with the fenced gateway.
+- Create a private preparation directory, `/private/recovery/adoption-preparation`, apart from the activation, backup, file, history, journal, and scratch directories.
+
+**Steps:**
+
+1. Fence every writer. This includes each gateway, each background worker, source acquisition, each database writer, and the old Valkey primary.
+2. Close approval with `starport backup close`, and capture the live deployment with `starport backup create`. Refer to [Back up a stopped deployment](#back-up-a-stopped-deployment). This capture is the backup of the adoption.
+3. Record the identity of the current Valkey primary, as in step 5 of [Restore a backup set](#restore-a-backup-set). After a restart or a promotion, it differs from the identity in the prior approval.
+4. Write the history package for the capture, as in step 7 of the restore. Omit `--expected-target-sha256`, because adoption has no import inspection. Supply the current identity to `--valkey-incarnation`.
+5. Write the adoption request file with the rules of the [activation request](#activation-request). `Activation` holds a complete activation request: `Prepare.Directory` names the capture, and `History.ValkeyIncarnation` holds the current identity. Set `Epoch` to the epoch of the prior approval:
+
+   ```json
+   {
+     "Activation": { "Prepare": {}, "History": {}, "ActivationDirectory": "/private/recovery/activation", "PreserveTargetWorkspace": true, "ExpectedDecisionSHA256": "" },
+     "PriorApproval": {
+       "DeploymentID": "prod-gateway",
+       "Epoch": 6,
+       "Open": true,
+       "BackendID": "prior-backend-identity",
+       "Evidence": "prior-approval-evidence"
+     },
+     "PreparationDirectory": "/private/recovery/adoption-preparation",
+     "ExpectedPreparedSHA256": ""
+   }
+   ```
+
+   Fill `Prepare` and `History` with the fields of the activation request. Save the file at `/private/recovery/adoption-request.json` with mode `0600`.
+
+6. Prepare the adoption. Preparation places no claim. Keep `prepared_sha256` from the output as `RETAINED_PREPARED_SHA256`:
+
+   ```bash
+   starport backup adopt prepare \
+     --request-file /private/recovery/adoption-request.json --timeout 15m --json
+   ```
+
+7. Activate the adoption. Keep `decision_sha256` from the output as `RETAINED_DECISION_SHA256`:
+
+   ```bash
+   starport backup adopt activate \
+     --request-file /private/recovery/adoption-request.json \
+     --prepared-sha256 "$RETAINED_PREPARED_SHA256" --timeout 15m --json
+   ```
+
+8. Inspect the adoption before you start a gateway:
+
+   ```bash
+   starport backup adopt inspect \
+     --request-file /private/recovery/adoption-request.json \
+     --prepared-sha256 "$RETAINED_PREPARED_SHA256" \
+     --decision-sha256 "$RETAINED_DECISION_SHA256" --timeout 15m --json
+   ```
+
+9. Start one gateway with the same configuration and the new catalog state directory. Check `/health/ready`, and send the request of step 11 of the restore.
+10. Remove the fences only after the readiness check and the request pass.
+
+**Expected result:** Step 8 reports `historically_complete` true, `current_admission_valid` true, and `restricted` false. The gateway is ready, and the request with an existing gateway API key returns `200`.
+
+**If it fails:**
+
+- A step that fails keeps the deployment closed and restricted. A failure before the first claim changes no record, object, or file. A failure after the claim keeps the claim. Do not delete its evidence.
+- For an exact retry, run `adopt activate` again with the unchanged request and both retained digests: `--prepared-sha256` and `--decision-sha256`. A retry after a lost reply places no new claim.
+- Preparation and the first claim refuse a catalog state directory that has an owner record. The error names the directory, and the refusal changes nothing. Configure a new, empty directory.
+- A history package with a step before the final authorization steps refuses. Write a new package for the capture.
+- A restored SQL database can hold an approval record below the KV authority. Then `backup create` writes its manifest and refuses the capture, and `backup verify` refuses that capture. Delete the refused capture files, and inspect the SQL database.
+- After the gateway starts its catalog, `adopt inspect` reports `restricted` true and `current_admission_valid` false. Run inspection and retries before the start. After the start, the readiness check is the current evidence.
+
+**Related settings:** `STARPORT_CATALOG_STATE_DIR`, `STARPORT_STORAGE_VALKEY_URL`, and `STARPORT_DEPLOYMENT_ID`.
+
+Starport cannot detect a write that Valkey acknowledged and then lost in a restart or a promotion. Adoption copies no record, so a lost write stays lost. The attestation must cover the complete interval, which includes each lost write. After adoption, the closed approval stops dispatch through an old primary that stays reachable. It does not stop the old primary process.
 
 ## Restore limits
 
 - The tests cover a local recipe to a local recipe and a shared recipe to a shared recipe. A topology test covers a minimal local deployment to a fleet and a fleet to a local deployment.
 - The tests cover a populated local deployment to the shared recipe. Refer to [Local data to the shared recipe](migration.md#local-data-to-the-shared-recipe).
-- A missing history cannot prove zero spend, restored permission, or a safe provider retry.
-- A ready gateway does not prove caller credentials, account permission, or budget. Refer to [Completion and permission](../../RECOVERY.md#completion-and-permission).
-- This release does not qualify this recovery procedure for production.
+- This release does not qualify restore or adoption for production.
 
 ## Copy a local data directory
 
-For the local recipe, the operator guide also permits a file copy. Stop Starport, then copy the Badger directory, the SQLite file and its `-wal` and `-shm` files, and the files directory. Copy the configuration file and keep the master key with them. Refer to [Files and paths](../configure/paths.md) for each location.
+For the local recipe, a file copy is also a backup. Stop Starport, then copy the Badger directory, the SQLite file and its `-wal` and `-shm` files, and the files directory. Copy the configuration file and keep the master key with them. Refer to [Files and paths](../configure/paths.md) for each location.
