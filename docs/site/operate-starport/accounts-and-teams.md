@@ -190,7 +190,8 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 **Before you start:**
 
 - The gateway has an identity provider. Refer to [Identity providers and account selection](identity.md).
-- Use `$STARPORT_ADMIN_KEY` and `$ALLOWED_MODEL` from the procedure above. The catalog must have a price for the model.
+- Use `$STARPORT_ADMIN_KEY` and `$ALLOWED_MODEL` from the procedure above. The catalog offering of the model must have token limits and a text chat price. A price alone is not sufficient.
+- Make sure that no spend budget of the canonical account is exhausted for its current window.
 
 **Steps:**
 
@@ -237,7 +238,8 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 **If it fails:**
 
 - `503` with `Identity is not configured for this gateway` in step 1: the gateway has no identity provider.
-- `503` with `no verified billing bound` in step 2: the catalog has no price for the model. Select another model.
+- `503` with `no verified billing bound` in step 2: the catalog offering has no token limits or no text chat price for the model. Select another model.
+- `402` with `Insufficient quota:` and `budget exhausted` in step 2: a budget was already exhausted before the request. The message names its scope. Starport refuses this request before it writes a usage record, so step 3 shows no record. Wait for the next window, or use a budget that has capacity.
 - No record in step 3 after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 **Related settings:**
