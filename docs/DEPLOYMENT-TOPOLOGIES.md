@@ -342,11 +342,25 @@ balancer. A failover ends the stream, and the replica reconnects through the
 balancer to the server that holds the lease. The accepted head of each replica
 does not move during the failover.
 
-Each Starport instance keeps its own state directory. The instance identity
-is a hash of the seed in that directory with the product, deployment, and
-instance names, unless `STARPORT_SCHEDULER_IDENTITY` sets an explicit identity.
-Two replicas that share a state directory derive one identity, and the lease
-then fences nothing. `STARPORT_CATALOG_STATE_DIR` is never a shared volume.
+Each Starport instance keeps its own private state directory.
+`STARPORT_CATALOG_STATE_DIR` is never a shared volume. The instance identity
+is a hash of the seed in that directory with the owner tuple: the product,
+deployment, and instance names. `STARPORT_SCHEDULER_IDENTITY` sets an explicit
+identity instead. The directory also records its owner tuple. Startup holds an
+exclusive lock on the directory and checks the recorded owner under that
+lock:
+
+- A second process that opens the directory while the first holds it fails
+  with `another process owns this directory`.
+- A process with a different owner tuple fails with a runtime directory owner
+  conflict.
+
+These checks do not stop a copy. A replica that starts from a copy of another
+replica's directory, for example from a cloned volume or a disk image, has the
+same seed and the same owner tuple. When it also has the same deployment and
+instance names, it derives the same identity, and the lease then fences
+nothing. Give each replica a new empty state directory and its own
+`STARPORT_INSTANCE_ID`.
 
 ## Related documents
 
