@@ -204,7 +204,7 @@ The validate routes only check that Starport stores a credential. They do not se
 - Make sure that no earlier source in the order can pay. Otherwise the earlier source pays, and the check does not prove your credential:
   - To check a shared credential, the gateway must have no environment credential for the provider. An environment credential comes before each shared credential in each order.
   - To check a BYOK credential, set the `credential_strategy` of the account to `byok_first` or `byok_only`.
-- The usage record names the source that paid, not the credential. When a provider has more than one shared credential that the account can use, Starport uses the first one in the list.
+- The usage record names the source that paid, not the credential. Starport uses the first shared credential of the provider that the account can use. To check one shared credential, use an account that can use no other shared credential of the provider. Otherwise the check proves only that a shared credential paid.
 
 **Steps:**
 
