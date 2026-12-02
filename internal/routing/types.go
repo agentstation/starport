@@ -29,6 +29,11 @@ var (
 	// wraps beside ErrNoCandidate so a caller answering every routing failure
 	// with a 503 can still separate this one, which no retry changes.
 	ErrOperationUnsupported = errors.New("model does not serve the requested operation")
+	// ErrPriceExceeded reports that the request price cap alone refused every
+	// route that met the other request conditions. A higher cap changes the
+	// answer and a retry does not, so it wraps beside ErrNoCandidate for the
+	// same reason as the two refusals above.
+	ErrPriceExceeded = errors.New("no offering is within the request price cap")
 )
 
 // Route identifies one provider offering in one immutable catalog generation.

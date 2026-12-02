@@ -58,9 +58,9 @@ The catalog gives the price of one token. Multiply it by 1,000,000 to compare it
 
 2. Send the request again with a cap that is lower than the price of each offering, for example `{"prompt":0.000001,"completion":0.000001}`.
 
-**Expected result:** Step 1 returns a chat completion when a callable offering has prices at or below both caps. The `provider` field of the response names the provider that served it. Step 2 returns `503` with the type `service_unavailable` and a message that starts with `routing error for model <provider>/<model>: no models available for routing`. This result is derived from the code. The message does not name the price cap.
+**Expected result:** Step 1 returns a chat completion when a callable offering has prices at or below both caps. The `provider` field of the response names the provider that served it. Step 2 returns `400` with the type `invalid_request_error`, the param `provider.max_price`, and a message that contains `no offering is within the request price cap` and names the prompt or completion price. The message does not name an offering. Starport returns this refusal only when the cap is the only condition that refused a route of the model. This result is derived from the code.
 
-**If it fails:** A `400` error names the field that Starport refused. If step 1 returns `503`, no route of the model is within both caps. Raise the caps to the prices of an offering that a provider credential can pay for. If step 2 returns a completion, compare the cap with the offering prices again. The cap is for one million tokens.
+**If it fails:** A `400` error names the field that Starport refused. If step 1 returns `400` with the param `provider.max_price`, no route of the model is within both caps. Raise the caps to the prices of an offering that a provider credential can pay for. If step 1 returns `503`, Starport has no available route for the model, whatever the cap. If step 2 returns a completion, compare the cap with the offering prices again. The cap is for one million tokens.
 
 **Related settings:** None. The prices come from the catalog.
 
