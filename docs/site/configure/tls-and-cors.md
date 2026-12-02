@@ -1,0 +1,94 @@
+---
+title: HTTPS and browser clients
+area: configure
+order: 6
+summary: Serve the gateway over HTTPS with your own certificate, and let a browser application on another origin call the gateway.
+---
+
+By default, the gateway listens with plain HTTP and sends no cross-origin headers. A browser blocks a call from another origin when the response has no such headers.
+
+`starport dev` always turns TLS off. `starport dev --ephemeral` also turns cross-origin access off. Use `starport serve` for the procedures on this page.
+
+## Serve HTTPS
+
+**Audience:** An operator who exposes the gateway to clients that need HTTPS.
+
+**Before you start:**
+
+- Get a certificate and its private key in PEM format. The certificate must name the host that clients use.
+- Use absolute paths, or set `STARPORT_RELATIVE_PATH_BASE=config`. Refer to [Configuration sources and precedence](precedence.md#relative-paths).
+- Make the key file readable only by the gateway user.
+
+**Steps:**
+
+1. Set the TLS values in the configuration file or the gateway environment:
+
+   ```dotenv
+   STARPORT_SECURITY_ENABLE_TLS=true
+   STARPORT_SECURITY_TLS_CERT_PATH=/etc/starport/tls/cert.pem
+   STARPORT_SECURITY_TLS_KEY_PATH=/etc/starport/tls/key.pem
+   ```
+
+2. Start the gateway:
+
+   ```bash
+   starport serve
+   ```
+
+3. Check readiness over HTTPS. For a certificate from a private authority, add `--cacert` with the authority certificate:
+
+   ```bash
+   export STARPORT_URL="https://gateway.example.com:7827"
+   curl --fail-with-body "$STARPORT_URL/health/ready"
+   ```
+
+**Expected result:** The startup log shows `"scheme":"https"`. The readiness check returns `200` with `"status":"ok"`. The gateway accepts TLS 1.2 and later.
+
+**If it fails:**
+
+- Startup stops with `TLS cert path required when TLS is enabled`, or the same message for the key: set both paths.
+- Startup stops with `TLS cert file not found` or `TLS key file not found`: correct the path.
+- A plain `http://` request returns `400`: the listener serves HTTPS only. Use `https://`.
+- `curl` reports a certificate failure: the certificate does not name the host, or the client does not trust its authority.
+
+**Related settings:** `STARPORT_SECURITY_ENABLE_TLS`, `STARPORT_SECURITY_TLS_CERT_PATH`, `STARPORT_SECURITY_TLS_KEY_PATH`.
+
+## Allow a browser application on another origin
+
+**Audience:** An operator whose browser application calls the gateway from another origin.
+
+**Before you start:** Get the exact origin of the application, such as `https://app.example.com`. An origin is the scheme, the host, and the port. It has no path.
+
+**Steps:**
+
+1. Set the cross-origin values. Separate more than one origin with commas:
+
+   ```dotenv
+   STARPORT_SECURITY_ENABLE_CORS=true
+   STARPORT_SECURITY_ALLOWED_ORIGINS=https://app.example.com
+   ```
+
+2. Restart the gateway.
+
+3. Send the preflight request that a browser sends before a chat request:
+
+   ```bash
+   curl -sS -i -X OPTIONS \
+     -H "Origin: https://app.example.com" \
+     -H "Access-Control-Request-Method: POST" \
+     -H "Access-Control-Request-Headers: Authorization, Content-Type" \
+     "$STARPORT_URL/v1/chat/completions"
+   ```
+
+**Expected result:** The response contains `access-control-allow-origin: https://app.example.com` and `access-control-allow-methods: POST`. For a named origin, it also contains `access-control-allow-credentials: true`.
+
+**If it fails:**
+
+- The response has no `access-control-allow-origin` header: the origin is not in the list, or `STARPORT_SECURITY_ENABLE_CORS` is not `true`. Compare the scheme, the host, and the port.
+- Startup stops with `invalid origin format`: each origin must start with `http://` or `https://`.
+
+**Related settings:** `STARPORT_SECURITY_ENABLE_CORS`, `STARPORT_SECURITY_ALLOWED_ORIGINS`.
+
+The gateway allows the methods `GET`, `POST`, `PUT`, `DELETE`, and `OPTIONS`. It allows the request headers `Accept`, `Authorization`, `Content-Type`, `X-CSRF-Token`, `X-API-Key`, and `X-Starport-Account-ID`. A browser caches a preflight result for 300 seconds.
+
+The value `*` allows every origin, but then the gateway does not allow credentials. A browser then does not send cookies. Name each origin when the application sends a console session. Refer to [Identity providers and account selection](../operate-starport/identity.md) for a console on another origin.
