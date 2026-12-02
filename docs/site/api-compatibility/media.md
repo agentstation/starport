@@ -11,7 +11,7 @@ Starport serves media in two ways. The dedicated media routes generate an image 
 
 `/v1/models` does not show what a model reads or writes. Use `GET /api/v1/models`. This route needs a gateway API key with the `models:read` scope:
 
-- `architecture.input_modalities` lists what a chat model reads, for example `text`, `image`, `audio`, `file`, or `video`.
+- `architecture.input_modalities` lists what a chat model reads, for example `text`, `image`, `audio`, `pdf`, or `video`. A file part needs `pdf`.
 - `architecture.output_modalities` lists what a model writes.
 - `offerings[].operations` lists the routes that an offering serves: `images-generations`, `images-edits`, `audio-speech`, `audio-transcriptions`, `audio-translations`, and `chat-completions`.
 

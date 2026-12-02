@@ -5,7 +5,7 @@ order: 7
 summary: Turn an attached PDF into text in the gateway with the file-parser plugin, before the chat model reads it.
 ---
 
-The `file-parser` plugin reads an attached PDF in the gateway and puts its text into the request. The chat model then gets text, not a file. A model that reads only text can then answer about a PDF.
+The `file-parser` plugin reads an attached PDF in the gateway and puts its text into the request. The chat model then gets text, not a file. The plugin does not change the route. Starport routes the request only to a chat model that reads documents: its `architecture.input_modalities` in `GET /api/v1/models` has `pdf`.
 
 ## Turn on the parser
 
@@ -27,7 +27,7 @@ Add a `plugins` list to a request on `POST /api/v1/chat/completions`. Only the O
 }
 ```
 
-The file part can also name a [stored file](files.md) with `"file_id": "file-<id>"`. A request without `plugins` sends the file to the model as a file. The model must then read `file` input.
+The file part can also name a [stored file](files.md) with `"file_id": "file-<id>"`. A request without `plugins` sends the file to the model as a file.
 
 ## Engines
 
@@ -68,7 +68,15 @@ The chat response does not show the parser result. The activity record of the re
 
 **Before you start:**
 
-- Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `chat:write` and `activity:read` scopes.
+- Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `chat:write`, `activity:read`, and `models:read` scopes.
+- Select a chat model that reads documents:
+
+  ```bash
+  curl --fail-with-body -sS -o models.json \
+    -H "Authorization: Bearer $STARPORT_API_KEY" \
+    "$STARPORT_URL/api/v1/models" &&
+    jq -r '.data[] | select(any(.architecture.input_modalities[]?; . == "pdf")) | .id' models.json
+  ```
 - For the `native` engine, have a PDF with a text layer, for example `report.pdf`.
 - For the `recognition` engine, have a scanned PDF with no text layer, for example `scan.pdf`. The catalog must have a model with the `documents-recognition` operation, and a provider credential of the account must pay for it. A PDF in which each page has a text layer gets no recognition, also with the `recognition` engine.
 - To check reuse, keep the extraction cache on and send each request to the same gateway process.
@@ -92,12 +100,13 @@ The chat response does not show the parser result. The activity record of the re
        ]}],
        plugins: [{id: "file-parser", pdf: {engine: $engine}}]
      }' > request.json
-     curl --fail-with-body \
+     curl --fail-with-body -sS -o reply.json \
        -H "Authorization: Bearer $STARPORT_API_KEY" \
        -H "Content-Type: application/json" \
        -H "X-Request-Id: $REQUEST_ID" \
        -d @request.json \
-       "$STARPORT_URL/api/v1/chat/completions" | jq -r '.choices[0].message.content'
+       "$STARPORT_URL/api/v1/chat/completions"
+     jq -r '.choices[0].message.content // .error.message' reply.json
      for attempt in 1 2 3 4 5 6 7 8 9 10; do
        curl --fail-with-body -sS \
          -H "Authorization: Bearer $STARPORT_API_KEY" \
@@ -105,7 +114,7 @@ The chat response does not show the parser result. The activity record of the re
        jq -e '.data | length > 0' activity.json > /dev/null && break
        sleep 1
      done
-     jq '.data[] | {request_id, cache_status, parser_engine, document_pages, native_pages, recognized_pages, extraction_cached, extraction_cost}' activity.json
+     jq '.data[] | {request_id, cache_status, parser_engine, document_pages, native_pages, recognized_pages, extraction_cached, extraction_cost, cost_unavailable_reason}' activity.json
    }
    ```
 
@@ -136,11 +145,12 @@ The chat response does not show the parser result. The activity record of the re
 
 - Step 2: `"parser_engine": "native"`, `document_pages` equal to the page count of the PDF, `native_pages` equal to `document_pages`, and `null` for `recognized_pages` and `extraction_cost`.
 - Step 3: `"extraction_cached": true` and the same `document_pages`. `native_pages` and `recognized_pages` are `null`, because a cached reading adds no read pages.
-- Step 4, first request: `"parser_engine": "recognition"` and `recognized_pages` equal to `document_pages`, because Starport sends the full document to the recognition model. `extraction_cost` shows the recognition cost when the catalog has a price for the recognition model.
+- Step 4, first request: `"parser_engine": "recognition"` and `recognized_pages` equal to `document_pages`, because Starport sends the full document to the recognition model. `extraction_cost` shows the recognition cost when the catalog has a price for the recognition offering and the provider reported the billed pages or tokens. Otherwise `extraction_cost` is `null`, and `cost_unavailable_reason` gives the cause.
 - Step 4, second request: `"extraction_cached": true`, and `null` for `recognized_pages` and `extraction_cost`. The second request did not pay for recognition.
 
 **If it fails:**
 
+- `400` with `model does not read document input` means that the chat model does not have `pdf` in `architecture.input_modalities`. Select another chat model.
 - `400` with `plugin is not enforced by this gateway` means that the `id` is not `file-parser`. Starport refuses each other plugin.
 - `400` with `file-parser engine is not served by this gateway` means that the engine is not `native` or `recognition`.
 - `400` with `document exceeds the page budget` means that the PDF has more than 200 pages.
