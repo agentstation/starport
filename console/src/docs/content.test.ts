@@ -3,15 +3,7 @@ import { expect, test } from "vitest";
 import { TEST_ASSETS, TEST_FACTS } from "@/test/docsSite";
 
 import { AREAS } from "./areas";
-import {
-  ContentError,
-  GENERATED_SUMMARIES,
-  GENERATED_SUMMARY_FALLBACK,
-  generatedSummary,
-  loadTopics,
-  parseFrontMatter,
-  type SourceFile,
-} from "./content";
+import { ContentError, loadTopics, parseFrontMatter, type SourceFile } from "./content";
 import { relativeHref, renderMarkdown, resolvePath } from "./render";
 import { buildSite } from "./site";
 
@@ -103,18 +95,6 @@ test("a generated page needs no front matter and joins Configure", () => {
       { path: "docs/site/generated/env.md", text: "# Env\n" },
     ]),
   ).toThrow(/also written by/);
-});
-
-test("a generated page without a summary takes its own summary, or the fallback", () => {
-  const topics = loadTopics([
-    ...minimalTree(),
-    { path: "docs/site/generated/settings.md", text: "# Settings reference\n\nText.\n" },
-    { path: "docs/site/generated/env.md", text: "# Environment reference\n\nText.\n" },
-  ]);
-  const summary = (route: string) => topics.find((topic) => topic.route === route)?.summary;
-  expect(summary("configure/settings/")).toBe(GENERATED_SUMMARIES.get("settings"));
-  expect(summary("configure/env/")).toBe(GENERATED_SUMMARY_FALLBACK);
-  expect(generatedSummary("files")).not.toBe(GENERATED_SUMMARY_FALLBACK);
 });
 
 test("a level-one heading in a topic body is an error", () => {

@@ -3,7 +3,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { GENERATED_SUMMARIES, generatedSummary } from '../../console/src/docs/content';
 import { contentRevision, listFiles, repoRoot, siteDir } from '../scripts/release-facts.mjs';
 import { docsUrl } from '../src/lib/docs-routes';
 import { SOCIAL_CARD } from '../src/lib/social-card';
@@ -132,13 +131,6 @@ describe('site build', () => {
       expect(fact('release'), file).toBe(manifest.starport_release);
       expect(fact('starmap'), file).toBe(manifest.starmap_module_version);
       expect(fact('content'), file).toBe(manifest.content_revision.slice(0, 12));
-    }
-  });
-
-  it('describes each generated page with the summary the console shows', () => {
-    for (const slug of GENERATED_SUMMARIES.keys()) {
-      const html = readFileSync(outputFile(`/docs/configure/${slug}`), 'utf8');
-      expect(html).toContain(`<meta name="description" content="${generatedSummary(slug)}"/>`);
     }
   });
 

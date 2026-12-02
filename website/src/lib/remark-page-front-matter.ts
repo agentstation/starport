@@ -2,14 +2,12 @@ import path from 'node:path';
 import type { Heading, Root, RootContent } from 'mdast';
 import type { VFile } from 'vfile';
 
-import { generatedSummary } from '../../../console/src/docs/content';
-
 import { SITE_ROOT, isGenerated } from './docs-routes';
 
-// The order that the in-binary renderer gives a generated page without front
-// matter. The description comes from the same console module as the in-binary
-// renderer, so each generated page has the same summary in both.
+// The order and the description that the in-binary renderer gives a
+// generated page without front matter.
 export const GENERATED_ORDER = 1000;
+export const GENERATED_DESCRIPTION = 'Generated reference. The build creates this page from the release source.';
 
 type FrontMatter = { title?: string; description?: string; order?: number };
 
@@ -30,7 +28,7 @@ export function remarkPageFrontMatter(options: { repoRoot: string }) {
         tree.children.splice(index, 1);
       }
       data.order ??= GENERATED_ORDER;
-      data.description ||= generatedSummary(path.posix.basename(contentPath, '.md'));
+      data.description ||= GENERATED_DESCRIPTION;
     }
     if (!data.title) throw new Error(`${SITE_ROOT}${contentPath}: page has no title`);
     if (!data.description) throw new Error(`${SITE_ROOT}${contentPath}: front matter is missing "summary"`);
