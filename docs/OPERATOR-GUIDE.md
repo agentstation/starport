@@ -617,9 +617,11 @@ starport config apply --resume "<operation-id>"
 Each command prints the operation ID, and generates one when `--operation` is
 absent. A reused operation ID with changed non-credential values refuses. The
 checksum excludes credentials, so a credential-only change under a reused
-operation ID returns the earlier revision and does not commit the new
-credential. Use a new operation ID for a credential change. To roll back, apply
-the previous values. The rollback is a new revision.
+operation ID commits nothing. It returns the earlier revision while that
+revision is the head, and it refuses after a later revision. Use a new
+operation ID for a credential change.
+
+To roll back, apply the previous values. The rollback is a new revision.
 
 These commands change catalog deployment settings only. The configuration
 routes can change only the source credentials of a shared deployment. Refer to
@@ -641,16 +643,14 @@ managed Git checkout uses `sources/models.dev-git/`.
 `STARPORT_CATALOG_ACQUISITION_SOURCES` selects the permitted provider and
 metadata sources. An explicit empty value turns them all off.
 
-`starport config show` shows the effective configuration without secret
-values. `starport config validate` checks the configuration that
-`starport serve` loads. `starport doctor` runs passive startup checks: it loads
-configuration and Starmap facts and compiles the configured adapter and catalog
-intersection. It opens no configured storage and sends no provider inference
-request. A selected cloud identity or direct secret reference can use its
-authentication network during credential resolution. Each command accepts
-`--json`, and a failed check returns a nonzero exit status. Refer to
-[CLI inspection commands](site/troubleshoot/recovery.md#cli-inspection-commands)
-and [Startup inspection commands](site/operate-starport/observability.md#startup-inspection-commands).
+[Inspect the configuration](site/configure/index.md#inspect-the-configuration)
+gives what `config show`, `config validate`, and `config effective` read.
+`starport doctor` loads configuration and Starmap facts and compiles the
+configured adapter and catalog intersection. It opens no configured storage
+and sends no provider inference request. A cloud identity or a secret reference
+can reach its authentication network. Each command accepts `--json`, and a
+failed check returns a nonzero exit status. Refer to
+[CLI inspection commands](site/troubleshoot/recovery.md#cli-inspection-commands).
 
 `starport doctor --probe` opens Badger or Valkey in read-only mode. It verifies
 the current catalog generation and the gateway identity state. It never writes
@@ -1023,8 +1023,8 @@ kind. Starport validates each new generation that the runtime holds against its
 own routes, and the accepted head advances under a lease epoch.
 [Catalog source topologies](site/architecture/topologies.md) maps the
 topologies onto the settings below, and
-[Starport deployment topologies](DEPLOYMENT-TOPOLOGIES.md) gives the request
-budget and the load arithmetic.
+[Starport deployment topologies](DEPLOYMENT-TOPOLOGIES.md) gives the sizing
+notes.
 
 The five source kinds are `public`, `github`, `starmap`, `file`, and
 `embedded`. A private source never falls back to the public channel. The
@@ -1079,7 +1079,7 @@ and keeps no policy history.
 | `STARPORT_CATALOG_SOURCE_REPOSITORY` | `agentstation/starmap` | GitHub repository | Read by the `public` and `github` kinds. |
 | `STARPORT_CATALOG_SOURCE_CHANNEL` | `catalog/v2` | Attested channel name | Read by the `public` and `github` kinds. |
 | `STARPORT_CATALOG_SOURCE_SIGNER_WORKFLOW` | empty | Expected GitHub workflow identity | An empty value selects the publisher preset. |
-| `STARPORT_CATALOG_SOURCE_TOKEN` | empty | GitHub API token | Raises the hourly limit from 60 for each egress address to 5,000 for each token. It also reads a private repository. |
+| `STARPORT_CATALOG_SOURCE_TOKEN` | empty | GitHub API token | A personal access token moves requests from 60 an hour for each IP address to the 5,000 an hour of the token's user, which app requests for that user share. It also reads a private repository. |
 | `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` | `1h` | Nonnegative duration | Each polling hop adds one interval to the freshness age. A push hop adds none. A value of `0` with a source that reports no changes runs no source worker, so no automatic read occurs. |
 | `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | `prefer_source` | `prefer_source`, `require_source`, `require_authority`, `prefer_local` | `prefer_source` starts on the embedded baseline and adopts the source at the first successful read. `require_source` fails startup when the instance has no source state. With automatic source reads off, each instance, a follower too, needs retained source state. With automatic reads on, an instance that holds or takes the refresh lease reads the source one time at open, and a failed read fails startup even with retained state. A follower that does not get the lease skips that read. A generation pin skips the check. `require_authority` keeps diagnostics available and requires current authority permission before new inference. `prefer_local` starts from the retained catalog, or from the embedded baseline when no catalog is retained. It does not stop the source worker. With the default `STARPORT_CATALOG_SOURCE_REFRESH_MODE=automatic`, the worker reads the source after the startup spread when the retained source layer is missing or old. It then reads at each poll interval, or when the source reports a change. Set `STARPORT_CATALOG_SOURCE_REFRESH_MODE=manual` to apply a source generation only on an explicit refresh. |
 | `STARPORT_CATALOG_SOURCE_AUTHORITY_ID` | empty | Stable authority identity | Required with `require_authority`. Rejected with another startup policy. The source must be `starmap` and acquisition must be off. |
@@ -1218,10 +1218,11 @@ retained generation, and the runtime serves that generation.
 the source input. It does not pin a generation, and acquisition keeps its own
 schedule. To load a saved payload, set `STARPORT_CATALOG_SOURCE=file`, point
 `STARPORT_CATALOG_SOURCE_URL` at the payload, restart, and start a refresh.
-After the restart, the gateway serves the earlier accepted head until a refresh
-succeeds. After each change, make sure that
-`route_validation.accepted.generation_id` names the expected generation. A
-gateway that cannot reach its source continues to route on its accepted head.
+The gateway serves the earlier accepted head until a refresh accepts the
+payload. With `require_source` and automatic reads, the lease holder reads the
+payload at startup, and a failed read stops startup. After each change, make
+sure that `route_validation.accepted.generation_id` names the expected
+generation.
 
 To check the durable accepted generation, run `starport doctor --probe`. It
 opens the configured storage in read-only mode and reads that generation with
@@ -1357,9 +1358,10 @@ exact provider route.
 
 ### Freshness alert rules
 
-The server grades freshness, and an alert reads that grade. Freshness measures
-the propagated channel time through each hop, and local acquisition never
-resets it. [Freshness alerts](site/operate-starport/catalog-updates.md#freshness-alerts)
+An alert reads the freshness grade of the server. The `freshness.catalog`
+field grades the generation time of the effective catalog. The
+`freshness.channel` field grades the propagated channel time. With no channel
+time, it grades the generation time. [Freshness alerts](site/operate-starport/catalog-updates.md#freshness-alerts)
 gives the alert rules and the action for each one.
 
 ## Storage Modes
@@ -1679,13 +1681,9 @@ generation. It uses the original reservation, budget windows, and pinned
 prices, and the first decision and independent provider evidence stay
 immutable.
 
-A new correction must commit within 90 days. For a job with a required
-reservation, the 90 days start at the original settlement time of its storage
-authority. For a job with no required reservation, they start at the original
-administrator decision time. A correction never extends this deadline. An
-exact accepted retry stays idempotent after the deadline. After expiry, the
-inspection reports `correction_horizon_expired`, and a new correction returns
-HTTP 409. Unresolved reservations and accepted audit evidence do not expire
+A new correction must commit within the 90-day period that the reconciliation
+routes give. A correction never extends this period. An exact accepted retry
+stays idempotent after the period ends. Unresolved reservations and accepted audit evidence do not expire
 through retention cleanup.
 
 1. Read the reconciliation inspection route.
@@ -1914,16 +1912,18 @@ first broken `seq` and the reason, and exits with code 1. The route gives the
 same check:
 
 ```bash
-curl --fail-with-body \
+curl --fail-with-body -o audit-verify.json \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/audit/verify"
+  "$STARPORT_URL/api/v1/admin/audit/verify" &&
+  jq -e '.ok == true' audit-verify.json
 ```
 
 ```json
 {"ok": false, "checked": 19, "first_seq": 12, "last_seq": 30, "broken_seq": 30, "reason": "hash does not match the record content", "anchor": {"seq": 11, "hash": "…", "row_count": 11, "reason": "prune", "recorded_at": "2026-11-30T09:00:00Z"}}
 ```
 
-The route answers `200` for a broken chain too, so read `ok`. The walk stops
+The route answers `200` for a broken chain too, so `jq -e` checks `ok`. A broken
+chain prints `false` and exits with status 1. The walk stops
 at the first break, so `checked` and `last_seq` include the broken record.
 
 ### Retention and anchors

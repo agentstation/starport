@@ -10,8 +10,8 @@ Use this index to find current product, operator, and developer information.
 - [Operator guide](OPERATOR-GUIDE.md): reference details that the
   documentation site does not hold, with links to the site procedures.
 - [Coordinated recovery](RECOVERY.md): recover a stopped deployment and inspect its current permission.
-- [Deployment topologies](DEPLOYMENT-TOPOLOGIES.md): select a catalog source
-  kind, a request budget, and a freshness age.
+- [Deployment topologies](DEPLOYMENT-TOPOLOGIES.md): the freshness arithmetic
+  and the sizing notes for each catalog source topology.
 - [Configuration example](../.env.example): copy common environment settings.
   The [settings reference](site/generated/settings.md) lists the catalog and
   gateway settings with their defaults. It omits the inputs that the loader
