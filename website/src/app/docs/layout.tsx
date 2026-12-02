@@ -1,11 +1,12 @@
+import { SearchProvider } from 'fumadocs-ui/contexts/search';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 
-import { baseOptions } from '@/lib/layout.shared';
+import { SEARCH_OPTIONS, baseOptions } from '@/lib/layout.shared';
 import { source } from '@/lib/source';
 
 export default function Layout({ children }: LayoutProps<'/docs'>) {
   return (
-    <>
+    <SearchProvider options={SEARCH_OPTIONS}>
       {/* The first stop in the tab order jumps past the navigation to the
           page article (#nd-page), which is the main landmark (WCAG 2.4.1). */}
       <a
@@ -14,9 +15,12 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
       >
         Skip to content
       </a>
-      <DocsLayout tree={source.getPageTree()} {...baseOptions()}>
+      {/* The sidebar lists every page. Its links do not prefetch on view:
+          a page would otherwise fetch the route data of each sibling page it
+          shows. A link still loads its page on click. */}
+      <DocsLayout tree={source.getPageTree()} {...baseOptions()} sidebar={{ prefetch: false }}>
         {children}
       </DocsLayout>
-    </>
+    </SearchProvider>
   );
 }
