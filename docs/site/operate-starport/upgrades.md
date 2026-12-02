@@ -1,78 +1,56 @@
 ---
 title: Upgrade and shut down
 area: operate-starport
-order: 6
-summary: Set request limits, stop a gateway safely, run the release gate, upgrade with steps that you can verify, and publish the documentation site.
+order: 8
+summary: Stop a gateway safely, upgrade a single gateway with steps that you can verify, and keep the audit chain intact across the upgrade.
 ---
 
-This topic covers the request limits and graceful shutdown. It also gives the release gate for a source build and an upgrade procedure that you can verify. The last section tells how to publish and roll back the public documentation site.
+This topic covers graceful shutdown and an upgrade procedure that you can verify. For the request size and time limits, refer to [Request limits](../api-compatibility/errors-and-limits.md#request-limits).
 
-## Request limits
-
-| Setting | Default | Effect |
-| --- | --- | --- |
-| `STARPORT_SERVER_REQUEST_TIMEOUT` | `60s` | The time limit for one request |
-| `STARPORT_SERVER_MAX_REQUEST_SIZE` | `33554432` | The largest body in bytes, which is 32 MiB |
-| `STARPORT_SERVER_MAX_HEADER_BYTES` | `1048576` | The largest header block in bytes |
-| `STARPORT_SERVER_SHUTDOWN_TIMEOUT` | `30s` | The time that shutdown waits for work to stop |
-
-A caller sends a file as base64 in the JSON body, and base64 adds a third to the size. The default body limit holds one file of about 25 MB. A body above the limit gets HTTP `413`. The message states the limit in bytes. The gateway keeps the body in memory while it reads it.
+`$STARPORT_URL` is the gateway address, for example `http://127.0.0.1:7827`. `$STARPORT_ADMIN_KEY` is an admin gateway API key. Refer to [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
 
 ## Graceful shutdown
 
-`SIGINT` and `SIGTERM` start a graceful shutdown. Starport stops HTTP first. It then closes background work, the cache, the providers, and storage, in the reverse of the start order. Give the process manager a stop timeout longer than `STARPORT_SERVER_SHUTDOWN_TIMEOUT`.
-
-## The release gate
-
-Run these checks before you promote an image that you build from source.
-
-```bash
-bash scripts/verify-v1-architecture.sh
-go test ./...
-go vet ./...
-make lint
-make build
-docker build .
-bash scripts/smoke-openrouter-sdks.sh
-```
-
-The architecture check must report `Summary: 12 passed, 0 failed`. The raw HTTP smoke checks must pass. An optional SDK check can be `UNVERIFIED`. Do not report an unverified SDK as compatible. The full command list, with the race tests, is in [the operator guide](../../OPERATOR-GUIDE.md#release-gate).
-
-## Sync the bundled catalog before a release
-
-The Sync Starmap catalog workflow checks Starmap's signed publication channel every hour. It pins the Go module at the promoted commit after checking its embedded generation. A GitHub App opens one update pull request at a time. GitHub squash-merges the pull request when the required checks pass.
-
-Before you tag a release, run Sync Starmap catalog on `main`. If the workflow opens a pull request, wait for it to merge before you tag. The release builds the Starmap module version recorded at the tag.
-
-To set up the automation, install a GitHub App on Starport with Contents and Pull requests write access. Set the `CATALOG_APP_CLIENT_ID` Actions variable and the `CATALOG_APP_PRIVATE_KEY` Actions secret. Enable Allow auto-merge in the Starport repository settings. Keep the required checks on `main`.
+`SIGINT` and `SIGTERM` start a graceful shutdown. Starport stops HTTP first. It then closes background work, the cache, the providers, and storage, in the reverse of the start order. `STARPORT_SERVER_SHUTDOWN_TIMEOUT` sets the time that shutdown waits for work to stop. The default is `30s`. Give the process manager a stop timeout longer than this value.
 
 ## Upgrade limits
 
-The upgrade procedure below is for a single gateway with local storage. Do not upgrade an existing shared deployment without a coordinated recovery plan. Refer to [the recovery document](../../RECOVERY.md) and [Initialize and run a fleet](fleet.md).
+The upgrade procedure below is for a single gateway with local storage. A shared deployment that an earlier release created cannot move to this release. Refer to [Shared deployments of earlier releases](../storage/migration.md#shared-deployments-of-earlier-releases).
 
 A new version can change a default path. Starport can move verified local paths on macOS. If the paths conflict, startup stops and preserves the old files. Refer to [Locations of earlier releases](../configure/paths.md#locations-of-earlier-releases).
 
+## The audit chain across an upgrade
+
+The audit log is a hash chain. At the first start of a release that adds the chain, the gateway chains the earlier records once, in their original order. A replica of an earlier release that writes to the same database writes records without a chain position, and it prunes records without an anchor. Both actions show as a broken chain.
+
+Thus stop each replica of the earlier release before the first replica of the new release starts. Do not run the two releases on one database at the same time. After the upgrade, verify the chain:
+
+```bash
+starport audit verify
+curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/audit/verify" | jq '{ok, checked, broken_seq, reason}'
+```
+
+The command prints `Audit chain verified: <n> records, seq <first> to <last>, after <time>.` and exits with status `0`. The route returns `"ok": true`. A broken chain makes the command print `Audit chain broken at seq <n>: <reason>.` and exit with status `1`. The route then returns `"ok": false` with `broken_seq` and `reason`. For the audit log, refer to [Diagnostics and observability](observability.md#audit-log).
+
 ## Upgrade a single gateway
 
-### Audience
+**Audience:** An operator who upgrades one gateway that uses local storage.
 
-An operator who upgrades one gateway that uses local storage.
-
-### Before you start
+**Before you start:**
 
 - Get the release notes for the new version.
-- Get a gateway key with the `admin` scope in `$STARPORT_ADMIN_KEY`.
+- Get an admin gateway API key in `$STARPORT_ADMIN_KEY`.
 - Get a location for an offline backup that only operators can read.
 
-### Steps
+**Steps:**
 
 1. Record the current version with `starport version --json`.
-2. Inspect earlier default locations with the new binary.
-3. Stop the gateway.
-4. Take an offline backup of the configuration, data, and state directories.
-5. Install the new binary.
-6. Run the startup checks.
-7. Start the gateway.
+2. Stop the gateway.
+3. Take an offline backup of the configuration, data, and state directories.
+4. Install the new binary.
+5. Inspect earlier default locations with the new binary, and run the startup checks.
+6. Start the gateway.
 
 ```bash
 starport config paths --legacy --json
@@ -87,53 +65,23 @@ brew update
 brew upgrade --cask agentstation/tap/starport
 ```
 
-### Expected result
+**Expected result:** `config paths --legacy` lists no abandoned path. The doctor output shows `"ok": true`. The gateway starts and serves requests.
 
-`config paths --legacy` lists no abandoned path. The doctor output shows `"ok": true`. The gateway starts and serves requests.
-
-### Verification
+**Verification:**
 
 ```bash
 starport version --json
-curl -fsS <gateway-url>/health/ready | jq '.status, .version'
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" <gateway-url>/api/v1/admin/catalog/status | jq '.route_validation.state'
+curl -fsS "$STARPORT_URL/health/ready" | jq '{status, version}'
+curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.route_validation.state'
+starport audit verify
 ```
 
-The version is the new version. The catalog status shows an accepted generation.
+The version is the new version. The catalog status shows an accepted generation. The audit chain is verified.
 
-### If it fails
+**If it fails:** If `--legacy` lists a path, set explicit paths to keep the earlier locations. A change of selector does not copy files. Stop the gateway and install the earlier binary. Restore the offline backup if the new binary changed state. Read [Recover without a console session](../troubleshoot/recovery.md).
 
-If `--legacy` lists a path, set explicit paths to keep the earlier locations. A change of selector does not copy files. Stop the gateway and install the earlier binary. Restore the offline backup if the new binary changed state. Read [Recover without a console session](../troubleshoot/recovery.md).
-
-### Related settings
+**Related settings:**
 
 - `STARPORT_SERVER_SHUTDOWN_TIMEOUT` sets the drain time.
 - Refer to [Back up and restore](../storage/backup-and-restore.md).
-
-## Publish the documentation site
-
-Each release attaches the documentation site as `starport-docs-<tag>.tar.gz`. The `checksums.txt` file of the release lists its digest. The gateway serves the same build at `/docs/`.
-
-The public documentation host is `https://starport.agentstation.ai/docs`. The `Site` workflow in `.github/workflows/site.yaml` builds it from `docs/site/` and deploys it. The host serves one release at a time. To read an earlier release, use its documentation archive or the `/docs/` path of a gateway at that release.
-
-`/docs/manifest.json` on the host names the release, the Starmap module version, and the content revision. To compare the public site with a gateway, compare the `content_revision` values of the two manifests.
-
-### Publish a release
-
-The `Deploy` job of the `Site` workflow starts after a `Release` run that a tag push started completes with success. It builds the site at the released commit and names the release from the version tag at that commit.
-
-A `Release` run that a maintainer started by hand deploys nothing. In that case, start the `Site` workflow with the tag:
-
-```bash
-gh workflow run site.yaml -f ref=v1.4.0
-```
-
-### Roll back
-
-Start the `Site` workflow with an earlier release tag:
-
-```bash
-gh workflow run site.yaml -f ref=v1.3.0
-```
-
-A failed run leaves the last deployment in place. The deploy step runs only after the build succeeds.
