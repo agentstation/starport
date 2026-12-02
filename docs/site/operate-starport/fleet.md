@@ -44,7 +44,7 @@ At the publication limit or the byte limit, the store refuses another upload. At
 
 To make space, release protected generations. Then wait for the next collection, and try again:
 
-- **Reader claims:** A replica with `STARPORT_CATALOG_GENERATION_PIN` holds a reader claim on the pinned generation. To release the claim, clear the pin or change it, and restart each replica with a graceful shutdown. Refer to [The generation pin](catalog-updates.md#the-generation-pin). A graceful shutdown tries to release the claim. If the release fails, the shutdown reports an error, and the claim stays. No claim expires. A replica that stops without a graceful shutdown keeps its claim, and Starport has no command that removes it.
+- **Reader claims:** While `STARPORT_CATALOG_GENERATION_PIN` has a value, each replica holds a reader claim on the pinned generation. To release the claims, clear the pin or change it in the shared configuration, and restart each replica with a graceful shutdown. Refer to [The generation pin](catalog-updates.md#the-generation-pin). A graceful shutdown tries to release the claim. If the release fails, the shutdown reports an error, and the claim stays. No claim expires. A replica that stops without a graceful shutdown keeps its claim, and Starport has no command that removes it.
 - **Accepted history:** Accepted history keeps the 32 most recent accepted generations. When the fleet accepts a new generation, the oldest generation leaves the history.
 - **Publications:** The current publication and the accepted publication stay protected. The gateway that runs the collection also protects its active generation and its embedded generation.
 

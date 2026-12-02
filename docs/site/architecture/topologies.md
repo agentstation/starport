@@ -28,7 +28,7 @@ Read the table from the top. Use the first row that matches the deployment. If t
 | Restricted replica egress | Central server only | Providers | `starmap` | `false` | 6 hours |
 | Air-gapped mirror | None | Providers inside the boundary | `file` | `false` | Transfer cadence |
 
-Each setting name in the table has the prefix `STARPORT_CATALOG_`.
+Each setting name in the table has the prefix `STARPORT_CATALOG_`. Each catalog setting on this page has deployment scope. In a fleet under shared management, write the values as the next shared revision with `starport config apply`, and then restart each replica. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). Under local management, set the values on every replica.
 
 Catalog egress carries the source reads and the provider observations. Inference egress carries the client requests that the gateway sends to a provider. A topology sets the catalog egress only.
 
@@ -44,7 +44,7 @@ Several gateways share one egress address and follow the public channel. In a sh
 
 A shared fleet therefore counts as one poller. Each separate deployment behind the same address counts as one more poller. Every replica still needs a route to GitHub and to the providers, because any replica can take the lease.
 
-Set `STARPORT_CATALOG_SOURCE_TOKEN` to one GitHub token on every replica. The token raises the hourly limit from 60 requests for each address to 5,000 requests for each token.
+Set `STARPORT_CATALOG_SOURCE_TOKEN` to one GitHub token for the fleet. The token raises the hourly limit from 60 requests for each address to 5,000 requests for each token.
 
 Move to a central Starmap server at any of these points:
 
@@ -54,7 +54,7 @@ Move to a central Starmap server at any of these points:
 
 ## Central Starmap server with replica acquisition
 
-One Starmap server follows GitHub and pushes each publication to the fleet. Set these values on each replica:
+One Starmap server follows GitHub and pushes each publication to the fleet. Set these values for the fleet:
 
 ```dotenv
 STARPORT_CATALOG_SOURCE=starmap
@@ -65,7 +65,7 @@ Supply `STARPORT_CATALOG_SOURCE_API_KEY` from a secret source. The URL must use 
 
 ## Restricted replica egress
 
-The central server reaches GitHub and the providers. Each replica sends catalog requests to the central server only. Each replica still sends inference requests to the providers. Set these values for the fleet. These settings have deployment scope. Under shared management, write them as the next shared revision with `starport config apply`. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings). Under local management, set them on every replica:
+The central server reaches GitHub and the providers. Each replica sends catalog requests to the central server only. Each replica still sends inference requests to the providers. Set these values for the fleet:
 
 ```dotenv
 STARPORT_CATALOG_ACQUISITION_ENABLED=false

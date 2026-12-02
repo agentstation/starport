@@ -60,6 +60,7 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
 
 - Decide on a topology. Refer to [Catalog source topologies](../architecture/topologies.md).
 - For a `starmap` source, get the server URL and a source API key.
+- For a fleet under shared management, write the source settings as the next shared revision, and restart each replica. Refer to [Change shared catalog settings](../configure/precedence.md#change-shared-catalog-settings).
 - Set `$STARPORT_URL` to the gateway address, for example `http://127.0.0.1:7827`.
 - Get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
@@ -78,11 +79,11 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
 6. Read the source kind and the fallback flag.
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
+   curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
      | jq '.runtime.source_kind, .runtime.fallback'
    ```
 
-**Expected result:** The admin catalog status shows the selected kind in `runtime.source_kind`. For a `public`, `github`, `starmap`, or `file` source, `runtime.fallback` is `false` after the first successful read. For a `starmap` source, the last command prints this:
+**Expected result:** The admin catalog status shows the selected kind in `runtime.source_kind`. For a `public`, `github`, `starmap`, or `file` source, `runtime.fallback` is `false` after the first successful read. In a fleet, only the replica that holds the catalog lease reads the source, so check another replica with `/health/ready` and the accepted generation. Refer to [Initialize and run a fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). For a `starmap` source, the last command prints this:
 
 ```text
 "starmap"
