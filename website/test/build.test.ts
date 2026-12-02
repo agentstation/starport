@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { GENERATED_SUMMARIES, generatedSummary } from '../../console/src/docs/content';
 import { contentRevision, listFiles, repoRoot, siteDir } from '../scripts/release-facts.mjs';
 import { docsUrl } from '../src/lib/docs-routes';
 import { SOCIAL_CARD } from '../src/lib/social-card';
@@ -119,6 +120,13 @@ describe('site build', () => {
     const pages = ['/', ...pageUrls()].map(outputFile).concat(path.join(outDir, '404.html'));
     const wrong = pages.filter((file) => (readFileSync(file, 'utf8').match(/<h1[\s>]/g) ?? []).length !== 1);
     expect(wrong).toEqual([]);
+  });
+
+  it('describes each generated page with the summary the console shows', () => {
+    for (const slug of GENERATED_SUMMARIES.keys()) {
+      const html = readFileSync(outputFile(`/docs/configure/${slug}`), 'utf8');
+      expect(html).toContain(`<meta name="description" content="${generatedSummary(slug)}"/>`);
+    }
   });
 
   it('leaves no Markdown link and resolves every documentation anchor', () => {

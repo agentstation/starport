@@ -99,6 +99,25 @@ function authoredTopic(file: SourceFile, area: string, slug: string): Topic {
   };
 }
 
+// The summaries of the generated reference pages, by file name. A generator
+// writes no front matter, so this map gives each known page its own
+// description. The website imports the same map, so both renderers show the
+// same summary. A generated page that is not in the map gets the fallback.
+export const GENERATED_SUMMARIES: ReadonlyMap<string, string> = new Map([
+  ["settings", "Find the name, the type, and the default value of each setting."],
+  [
+    "files",
+    "Find the files and directories that Starport can use on Linux, macOS, and Windows, and the settings that move them.",
+  ],
+]);
+export const GENERATED_SUMMARY_FALLBACK = "Generated reference. The build creates this page from the release source.";
+
+// generatedSummary is the description of a generated page without a summary
+// in its front matter.
+export function generatedSummary(slug: string): string {
+  return GENERATED_SUMMARIES.get(slug) ?? GENERATED_SUMMARY_FALLBACK;
+}
+
 // generatedTopic accepts a page that a generator wrote. Front matter is
 // optional: without it the first level-one heading is the title and the
 // page joins the Configure area.
@@ -123,7 +142,7 @@ function generatedTopic(file: SourceFile): Topic {
     route: routeFor(area, slug),
     title,
     order: parseOrder(file.path, data.order, 1000),
-    summary: data.summary ?? "Generated reference. The build creates this page from the release source.",
+    summary: data.summary ?? generatedSummary(slug),
     body,
     generated: true,
   };
