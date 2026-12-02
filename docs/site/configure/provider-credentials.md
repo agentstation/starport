@@ -80,9 +80,10 @@ Set `STARPORT_<PROVIDER>_INFERENCE_BASE_URL` to send the inference requests for 
 3. Read the provider status with a gateway API key that has the `admin` or `admin:read` scope:
 
    ```bash
-   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+   curl --fail-with-body -sS -o providers.json \
+     -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
      "$STARPORT_URL/api/v1/admin/providers" \
-     | jq '.providers[] | select(.provider_id == "openai") | .operator_credential'
+     && jq '.providers[] | select(.provider_id == "openai") | .operator_credential' providers.json
    ```
 
 4. Send one small inference request to a model of that provider, and look for it in the relay log.

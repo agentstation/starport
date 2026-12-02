@@ -36,8 +36,8 @@ A `sort` value that is not in the list gets `400` with `provider.sort "<value>" 
 MODEL="<provider>/<model>"
 curl --fail-with-body \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
-  "$STARPORT_URL/api/v1/models/$(jq -rn --arg m "$MODEL" '$m | @uri')" \
-  | jq '.offerings[] | {provider, pricing}'
+  -o model.json "$STARPORT_URL/api/v1/models/$(jq -rn --arg m "$MODEL" '$m | @uri')" \
+  && jq '.offerings[] | {provider, pricing}' model.json
 ```
 
 The catalog gives the price of one token. Multiply it by 1,000,000 to compare it with a cap.
@@ -150,7 +150,8 @@ A preset record has `name`, `description`, `config`, `revision`, `created_at`, a
    ```bash
    curl --fail-with-body \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/api/v1/presets/support/history" | jq '.data[] | {revision, temperature: .config.temperature}'
+     -o history.json "$STARPORT_URL/api/v1/presets/support/history" \
+     && jq '.data[] | {revision, temperature: .config.temperature}' history.json
    ```
 
 **Expected result:** Step 1 returns `201` with `"revision": 1`. Step 2 returns `"revision": 2`. Step 3 returns a chat completion. Step 4 returns `"revision": 3` with `"temperature": 0.2`. Step 5 lists revisions 3, 2, and 1, newest first.

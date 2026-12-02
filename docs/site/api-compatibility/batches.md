@@ -74,29 +74,30 @@ A failed line has the same shape. Its `status_code` is the error status, and its
    {"custom_id":"request-1","method":"POST","url":"/v1/chat/completions","body":{"model":"<provider>/<model>","messages":[{"role":"user","content":"Say hello"}]}}
    {"custom_id":"request-2","method":"POST","url":"/v1/chat/completions","body":{"model":"<provider>/<model>","messages":[{"role":"user","content":"Say goodbye"}]}}
    EOF
-   INPUT_ID=$(curl --fail-with-body \
+   curl --fail-with-body -o input-file.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -F "purpose=batch" \
      -F "file=@batch.jsonl" \
-     "$STARPORT_URL/v1/files" | jq -r '.id')
+     "$STARPORT_URL/v1/files" && INPUT_ID=$(jq -r '.id' input-file.json)
    ```
 
 2. Create the batch:
 
    ```bash
-   BATCH_ID=$(curl --fail-with-body \
+   curl --fail-with-body -o batch.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d "{\"input_file_id\":\"$INPUT_ID\",\"endpoint\":\"/v1/chat/completions\",\"completion_window\":\"24h\"}" \
-     "$STARPORT_URL/v1/batches" | jq -r '.id')
+     "$STARPORT_URL/v1/batches" && BATCH_ID=$(jq -r '.id' batch.json)
    ```
 
 3. Read the batch until the status is `completed`, `failed`, or `cancelled`:
 
    ```bash
-   curl --fail-with-body \
+   curl --fail-with-body -o batch.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/batches/$BATCH_ID" | jq '{status, request_counts, output_file_id, error_file_id}'
+     "$STARPORT_URL/v1/batches/$BATCH_ID" \
+     && jq '{status, request_counts, output_file_id, error_file_id}' batch.json
    ```
 
 4. Read each result file that the batch has. A missing ID means that no line has that result:
@@ -112,10 +113,10 @@ A failed line has the same shape. Its `status_code` is the error status, and its
        continue
      fi
      echo "$FIELD: $RESULT_ID"
-     curl --fail-with-body \
+     curl --fail-with-body -o result.jsonl \
        -H "Authorization: Bearer $STARPORT_API_KEY" \
        "$STARPORT_URL/v1/files/$RESULT_ID/content" \
-       | jq -c '{custom_id, status: .response.status_code}'
+       && jq -c '{custom_id, status: .response.status_code}' result.jsonl
    done
    ```
 

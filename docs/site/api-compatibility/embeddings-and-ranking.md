@@ -18,10 +18,10 @@ These routes send text to a model and return numbers, not a chat reply. Each rou
 | `POST /v1/moderations` | `moderations` |
 
 ```bash
-curl --fail-with-body \
+curl --fail-with-body -o models.json \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
   "$STARPORT_URL/api/v1/models" \
-  | jq -r '.data[] | select(any(.offerings[]?.operations[]?; . == "embeddings")) | .id'
+  && jq -r '.data[] | select(any(.offerings[]?.operations[]?; . == "embeddings")) | .id' models.json
 ```
 
 Change `embeddings` to `rerank` or `moderations` to find a model for the other routes. A model without the operation gets `400` with `param` set to `model`. The `/v1/models` list has no operations.
@@ -55,8 +55,8 @@ The embeddings cache is on by default. A repeated request can come from the cach
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"model":"<provider>/<embedding-model>","input":["first text","second text"]}' \
-     "$STARPORT_URL/v1/embeddings" \
-     | jq '{model, count: (.data | length), dims: (.data[0].embedding | length), usage}'
+     -o embeddings.json "$STARPORT_URL/v1/embeddings" \
+     && jq '{model, count: (.data | length), dims: (.data[0].embedding | length), usage}' embeddings.json
    ```
 
 **Expected result:** `count` is `2`, one vector for each input. `dims` is the vector length of the model. The full response has this shape:
@@ -172,7 +172,8 @@ The category names and scores come from the provider. This shape is derived from
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"model":"<provider>/<moderation-model>","input":["Have a good day."]}' \
-     "$STARPORT_URL/v1/moderations" | jq '.results[] | {flagged, top: (.category_scores | to_entries | max_by(.value))}'
+     -o moderation.json "$STARPORT_URL/v1/moderations" \
+     && jq '.results[] | {flagged, top: (.category_scores | to_entries | max_by(.value))}' moderation.json
    ```
 
 **Expected result:** `flagged` is `false` for the example text. `top` shows the category with the highest score.

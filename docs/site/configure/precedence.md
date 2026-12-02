@@ -125,9 +125,10 @@ Under shared management, `starport config apply` writes the local catalog values
 5. Read the configuration that each restarted gateway serves. Set `REPLICA_URL` to the address of one gateway, and do this step again for each gateway. The request needs an admin gateway API key in `$STARPORT_ADMIN_KEY`. Refer to [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
 
    ```bash
-   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+   curl --fail-with-body -sS -o effective.json \
+     -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
      "$REPLICA_URL/api/v1/admin/config/effective" \
-     | jq '{management, revision: .revision.applied, settings: [.settings[] | select(.scope == "deployment") | {name, authority, applied_revision}]}'
+     && jq '{management, revision: .revision.applied, settings: [.settings[] | select(.scope == "deployment") | {name, authority, applied_revision}]}' effective.json
    ```
 
 **Expected result:**

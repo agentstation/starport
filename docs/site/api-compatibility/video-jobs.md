@@ -19,10 +19,10 @@ Video jobs need the job store. If the gateway has no job store, each video route
 Select a model whose offering has the `videos-generations` operation in `GET /api/v1/models`. This route needs the `models:read` scope:
 
 ```bash
-curl --fail-with-body \
+curl --fail-with-body -o models.json \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
   "$STARPORT_URL/api/v1/models" \
-  | jq -r '.data[] | select(any(.offerings[]?.operations[]?; . == "videos-generations")) | .id'
+  && jq -r '.data[] | select(any(.offerings[]?.operations[]?; . == "videos-generations")) | .id' models.json
 ```
 
 An account can have no more than 8 open jobs by default. The `outstanding_jobs` limit of the account or of the gateway API key changes this number, and the smaller limit applies. Open video jobs and open [batches](batches.md) share the limit. The spend budget is checked when you submit a job.
@@ -220,10 +220,10 @@ A correction is possible for 90 days after the decision. After that, the `GET` r
 1. Read the job and keep its binding:
 
    ```bash
-   BINDING=$(curl --fail-with-body \
+   curl --fail-with-body -o reconciliation.json \
      -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
      "$STARPORT_URL/api/v1/admin/accounts/<account-id>/videos/<job-id>/reconciliation" \
-     | jq -r '.binding')
+     && BINDING=$(jq -r '.binding' reconciliation.json)
    ```
 
 2. Record the decision:
@@ -240,8 +240,9 @@ A correction is possible for 90 days after the decision. After that, the `GET` r
      -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
      -H "Content-Type: application/json" \
      -d @- \
+     -o decision.json \
      "$STARPORT_URL/api/v1/admin/accounts/<account-id>/videos/<job-id>/reconciliation" \
-     | jq '{status, accounted, decision: .decision.disposition}'
+     && jq '{status, accounted, decision: .decision.disposition}' decision.json
    ```
 
 **Expected result:** Step 2 shows `"status": "administrator_recorded"` or `"administrator_resolved"`, and `"decision": "no_charge"`. The job shows `"status": "failed"` and no longer counts toward the `outstanding_jobs` limit. These results are derived from the code.

@@ -85,11 +85,11 @@ A `filename` field in the part replaces the stored file name. An unknown file ID
 
    ```bash
    printf 'Starport file test\n' > notes.txt
-   FILE_ID=$(curl --fail-with-body \
+   curl --fail-with-body -o upload.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -F "purpose=user_data" \
      -F "file=@notes.txt" \
-     "$STARPORT_URL/v1/files" | jq -r '.id')
+     "$STARPORT_URL/v1/files" && FILE_ID=$(jq -r '.id' upload.json)
    echo "$FILE_ID"
    ```
 

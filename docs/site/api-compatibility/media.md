@@ -16,10 +16,10 @@ Starport serves media in two ways. The dedicated media routes generate an image 
 - `offerings[].operations` lists the routes that an offering serves: `images-generations`, `images-edits`, `audio-speech`, `audio-transcriptions`, `audio-translations`, and `chat-completions`.
 
 ```bash
-curl --fail-with-body \
+curl --fail-with-body -o models.json \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
   "$STARPORT_URL/api/v1/models" \
-  | jq -r '.data[] | select(any(.offerings[]?.operations[]?; . == "images-generations")) | .id'
+  && jq -r '.data[] | select(any(.offerings[]?.operations[]?; . == "images-generations")) | .id' models.json
 ```
 
 A model without the operation of the route gets `400` with `param` set to `model`. A chat model that does not read a modality of the request gets `400` with `param` set to `messages` and a message that ends with `model does not read <modality> input`.
@@ -75,7 +75,8 @@ The transcription form has the `file` and `model` parts (required), and `languag
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"model":"<provider>/<image-model>","prompt":"A red bicycle on a white wall","size":"1024x1024"}' \
-     "$STARPORT_URL/v1/images/generations" | jq '{created, count: (.data | length), keys: (.data[0] | keys)}'
+     -o image.json "$STARPORT_URL/v1/images/generations" \
+     && jq '{created, count: (.data | length), keys: (.data[0] | keys)}' image.json
    ```
 
 2. Transcribe the audio file:
@@ -127,7 +128,8 @@ In a stream, the same values arrive in `delta.images` and `delta.audio`.
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"model":"<provider>/<vision-model>","messages":[{"role":"user","content":[{"type":"text","text":"Describe this image in one sentence."},{"type":"image_url","image_url":{"url":"https://<image-host>/<image>.png"}}]}]}' \
-     "$STARPORT_URL/v1/chat/completions" | jq -r '.choices[0].message.content'
+     -o reply.json "$STARPORT_URL/v1/chat/completions" \
+     && jq -r '.choices[0].message.content' reply.json
    ```
 
 **Expected result:** The reply describes the image.
