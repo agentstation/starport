@@ -81,6 +81,11 @@ func (s *Server) scimRateLimit(next http.Handler) http.Handler {
 			return
 		}
 		binding, err := s.consumeRequestRules(r.Context(), rules, "", keyID)
+		if err != nil && s.admissionWithdrawn() {
+			w.Header().Set("Retry-After", "1")
+			_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusServiceUnavailable, Detail: "Directory provisioning is temporarily unavailable"})
+			return
+		}
 		if err != nil {
 			_ = scim.WriteProblem(w, &scim.Problem{Status: http.StatusInternalServerError, Detail: "Rate limit error"})
 			return
