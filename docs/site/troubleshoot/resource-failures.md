@@ -66,16 +66,14 @@ The gateway applies pending SQL schema migrations when it opens the SQL store.
 
 ## Diagnose a resource failure
 
-### Audience
+**Audience:** An operator who reads a quota, disk, lease, or schema error in a response or in the logs.
 
-An operator who reads a quota, disk, lease, or schema error in a response or in the logs.
-
-### Before you start
+**Before you start:**
 
 - Get the error text and the `request_id` of a failed request.
 - Get a gateway API key with the `admin` or `admin:read` scope in `$STARPORT_ADMIN_KEY`, and set `$STARPORT_URL`.
 
-### Steps
+**Steps:**
 
 1. Match the error text to a table in this topic.
 2. While the gateway runs, run `starport doctor --json` on the gateway host. This check does not open storage.
@@ -84,11 +82,9 @@ An operator who reads a quota, disk, lease, or schema error in a response or in 
 5. To check Badger storage, stop the gateway cleanly, and then run `starport doctor --probe --json`. The running gateway holds an exclusive lock on the Badger directory, so the probe cannot open it while the gateway runs.
 6. Start the gateway, and send the failed request again.
 
-### Expected result
+**Expected result:** The request succeeds. `starport doctor --json` reports `"ok": true`. After a clean stop, `starport doctor --probe --json` also reports `"ok": true`.
 
-The request succeeds. `starport doctor --json` reports `"ok": true`. After a clean stop, `starport doctor --probe --json` also reports `"ok": true`.
-
-### Verification
+**Verification:**
 
 ```bash
 starport doctor --json | jq '.ok'
@@ -98,11 +94,9 @@ starport doctor --json | jq '.ok'
 true
 ```
 
-### If it fails
+**If it fails:** Keep every file and record. Collect the doctor output, the file inventory, and the log lines with the request ID. Then follow [Recover without a console session](recovery.md).
 
-Keep every file and record. Collect the doctor output, the file inventory, and the log lines with the request ID. Then follow [Recover without a console session](recovery.md).
-
-### Related settings
+**Related settings:**
 
 - `STARPORT_FILES_MAX_UPLOAD_BYTES` sets the upload bound. The default is 512 MiB.
 - `STARPORT_SERVER_MAX_REQUEST_SIZE` sets the body bound. The default is `33554432` bytes.

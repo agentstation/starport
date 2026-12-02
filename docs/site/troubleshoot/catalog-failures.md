@@ -108,17 +108,15 @@ If the runtime reports an unrecognized journal, refer to [Starmap state recovery
 
 ## Diagnose a catalog failure
 
-### Audience
+**Audience:** An operator with a gateway API key that has the `admin` or `admin:read` scope, or shell access to the gateway host.
 
-An operator with a gateway API key that has the `admin` or `admin:read` scope, or shell access to the gateway host.
-
-### Before you start
+**Before you start:**
 
 - Set `$STARPORT_URL` and `$STARPORT_ADMIN_KEY`. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key). A key with the `admin:read` scope can read each status.
 - Confirm that `GET /health/live` returns `200`.
 - Install `jq` for the verification command.
 
-### Steps
+**Steps:**
 
 1. Read the admin catalog status.
 2. Compare `runtime`, `freshness`, and `route_validation` with the sections above.
@@ -126,11 +124,11 @@ An operator with a gateway API key that has the `admin` or `admin:read` scope, o
 4. Correct the cause that the status names.
 5. Read the admin catalog status again.
 
-### Expected result
+**Expected result:**
 
 `runtime.usable` is `true`. `route_validation.state` is `accepted`. The provider credential state is `ready`.
 
-### Verification
+**Verification:**
 
 ```bash
 curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.route_validation.state'
@@ -140,11 +138,9 @@ curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/ad
 "accepted"
 ```
 
-### If it fails
+**If it fails:** Collect the catalog status, the provider status, and the log lines with the `request_id` of a failed request. Then read [Recover without a console session](recovery.md).
 
-Collect the catalog status, the provider status, and the log lines with the `request_id` of a failed request. Then read [Recover without a console session](recovery.md).
-
-### Related settings
+**Related settings:**
 
 - `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` selects `prefer_source`, `require_source`, `require_authority`, or `prefer_local`.
 - `STARPORT_CATALOG_SOURCE_MAX_AGE` sets the age at which the catalog becomes stale. The default is `6h`.

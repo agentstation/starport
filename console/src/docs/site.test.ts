@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 
-import { buildTestSite, parsePage, pinnedRepositoryUrl, SITE_FILES, TEST_ASSETS, TEST_FACTS } from "@/test/docsSite";
+import {
+  buildTestSite,
+  FIXTURE_FILE,
+  FIXTURE_PAGE,
+  parsePage,
+  pinnedRepositoryUrl,
+  SITE_FILES,
+  TEST_ASSETS,
+  TEST_FACTS,
+} from "@/test/docsSite";
 
 import { AREAS } from "./areas";
 import { loadSearchIndex, searchDocs } from "./search";
@@ -123,10 +132,14 @@ test("the same input gives the same site", () => {
 });
 
 test("without a pinned reference, repository links render as text", () => {
-  const unpinned = buildSite({ files: SITE_FILES, facts: TEST_FACTS, assets: TEST_ASSETS, repositoryUrl: () => null });
+  // The shipped pages link to no repository file, so the fixture page holds one.
+  const files = [...SITE_FILES, FIXTURE_FILE];
+  const unpinned = buildSite({ files, facts: TEST_FACTS, assets: TEST_ASSETS, repositoryUrl: () => null });
   for (const page of unpinned.pages) expect(page.html).not.toContain("github.com/agentstation/starport/");
-  const pinned = site.pages.find((page) => page.html.includes(pinnedRepositoryUrl("docs/RECOVERY.md")));
-  expect(pinned).toBeDefined();
+  const pinned = buildTestSite(files).pages.find((page) =>
+    page.html.includes(pinnedRepositoryUrl("docs/RECOVERY.md#activation-and-exact-retries")),
+  );
+  expect(pinned?.path).toBe(FIXTURE_PAGE);
 });
 
 test("search covers headings, prose, and setting names", () => {
@@ -134,7 +147,7 @@ test("search covers headings, prose, and setting names", () => {
   const hrefs = (query: string) => searchDocs(index, query).map((hit) => hit.href);
 
   expect(hrefs("Health checks")).toContain("troubleshoot/recovery/#health-checks");
-  expect(hrefs("STARPORT_SERVER_PORT")).toContain("troubleshoot/recovery/#related-settings");
+  expect(hrefs("STARPORT_SERVER_PORT")).toContain("troubleshoot/recovery/#recover-a-gateway");
   expect(hrefs("fenced until activation")).toContain("troubleshoot/recovery/#coordinated-recovery");
   // A part of a setting name also finds it.
   expect(hrefs("logging format").some((href) => href.startsWith("troubleshoot/recovery/"))).toBe(true);

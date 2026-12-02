@@ -88,21 +88,19 @@ The gateway serves these pages at `<gateway-url>/docs/`. The pages need no sessi
 
 ## Coordinated recovery
 
-To restore a deployment or to adopt a populated deployment, use the coordinated recovery procedure in [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set). That procedure keeps every writer fenced until activation and gateway readiness succeed. The full activation and retry rules are in [Coordinated deployment recovery](../../RECOVERY.md#activation-and-exact-retries) in the source repository.
+To restore a deployment or to adopt a populated deployment, use the coordinated recovery procedure in [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set). That procedure keeps every writer fenced until activation and gateway readiness succeed. To continue an activation that ended without a reply, follow [Recover a lost activation reply](../storage/backup-and-restore.md#recover-a-lost-activation-reply).
 
 ## Recover a gateway
 
-### Audience
+**Audience:** An operator with shell access to the gateway host.
 
-An operator with shell access to the gateway host.
-
-### Before you start
+**Before you start:**
 
 - Get the gateway address and shell access to the host.
 - Use the configuration that the gateway uses.
 - Keep every recovery file. Do not delete a journal or a lock.
 
-### Steps
+**Steps:**
 
 1. Send `GET /health/live`. If it fails, start the process and read its first log lines.
 2. Send `GET /health/ready`. Record the status and the `Retry-After` header.
@@ -112,11 +110,9 @@ An operator with shell access to the gateway host.
 6. For a failed request, find its `request_id` in the logs.
 7. For a restore or an adoption, follow [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set).
 
-### Expected result
+**Expected result:** The live route and the ready route both return `200`. The console opens from the launch link.
 
-The live route and the ready route both return `200`. The console opens from the launch link.
-
-### Verification
+**Verification:**
 
 ```bash
 curl -sS "<gateway-url>/health/ready"
@@ -126,13 +122,13 @@ curl -sS "<gateway-url>/health/ready"
 {"status":"ok","timestamp":"<time>","service":"<service>","version":"<release>"}
 ```
 
-### If it fails
+**If it fails:**
 
 - If the ready route stays at `503`, read [Catalog failures](catalog-failures.md).
 - If storage, disk, lease, or schema errors appear, read [Resource failures](resource-failures.md).
 - If a command reports an unknown journal, read [Starmap state recovery and unrecognized journals](../operate-starmap/journals-and-recovery.md).
 
-### Related settings
+**Related settings:**
 
 - `STARPORT_LOGGING_LEVEL` sets the log level. The default is `info`.
 - `STARPORT_LOGGING_FORMAT` sets the log format. The default is `json`.
