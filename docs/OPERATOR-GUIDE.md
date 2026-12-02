@@ -170,7 +170,7 @@ machine gives itself. It is not a gateway API key:
 | --- | --- | --- |
 | Belongs to | an account | nobody |
 | Proves | who you are | that you are on this machine |
-| Lives in | encrypted storage | one file, mode 0600 |
+| Lives in | a SHA-256 lookup hash in its key record | one file, mode 0600 |
 | Prefix | `STARPORT_` | `starport_local_` |
 | Issued by | an admin act | the machine, on first start |
 | Revoked by | deleting the key | rotating the file |
@@ -553,7 +553,7 @@ The SCIM token has a request limit of its own.
 `STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` sets the requests that one
 SCIM token can send in a minute. The default is 600. Zero also selects
 600, and a negative value is refused. The limit applies when
-`ENABLE_RATE_LIMITING` is off. A request limit that is set on the token
+`STARPORT_SECURITY_ENABLE_RATE_LIMITING` is off. A request limit that is set on the token
 itself replaces this value. A request over the limit returns 429 with a
 `Retry-After` header and the `X-RateLimit-*` headers.
 
@@ -596,10 +596,12 @@ token. The actions are `scim_user.create`, `scim_user.update`,
 starport auth rotate
 ```
 
-Rotation replaces the secret and increases the generation. Every key derived
-from the token changes with it, so every outstanding launch link and every
-live console session stops verifying at once. There is no session list to walk
-and nothing to clear.
+Rotation writes a new secret to the token file and increases the generation.
+A running gateway reads the token only at startup, so it continues to accept
+the old token, its launch links, and its console sessions. Restart the gateway
+after rotation. The restarted gateway derives every key from the new token, so
+every earlier launch link and console session stops verifying. There is no
+session list to walk and nothing to clear.
 
 Rotate before you expose a gateway on a reachable address. The token printed
 at first start has been in a terminal, and a terminal is scrollback, a tmux
@@ -664,9 +666,9 @@ completes the setup and prints no key. Then start the gateway and create a key
 in the console under Keys. The command refuses a root that has no interrupted
 setup transaction.
 
-The default listener is `http://127.0.0.1:7827`. The configuration package
-selects the platform configuration directory. The Badger path is
-`data/badger` under that directory.
+The default listener is `http://127.0.0.1:7827`. The Badger path is
+`<data>/badger`, where `<data>` is the platform data directory. The
+[path reference](site/configure/paths.md) gives the roots of each platform.
 
 The default port changed from 8080 to 7827. Set `STARPORT_SERVER_PORT=8080` to
 keep the old port. Docker Compose maps the host port to port 7827 in the
@@ -930,7 +932,7 @@ The journal also binds the backend selection. A copied database at another path 
 Source acquisition uses Starport's cache root, including the session cache during development.
 The models.dev HTTP cache uses `models.dev/`. Its managed Git checkout uses `sources/models.dev-git/`.
 `STARPORT_CATALOG_ACQUISITION_SOURCES` selects permitted provider and metadata sources. An explicit empty value disables them all.
-`STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops automatic observations. Explicit refresh can still collect permitted sources.
+`STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops scheduled acquisition only. The source refresh worker continues. Explicit refresh can still collect permitted sources.
 Offline mode and internal authority continue to restrict explicit acquisition.
 
 For a file catalog source, use an absolute `STARPORT_CATALOG_SOURCE_URL`.
@@ -1056,7 +1058,7 @@ cannot know. Such a field reads `unavailable`.
 | `started_at`, `uptime` | When this process started, and how long it has answered, to the second. |
 | `go_version`, `os`, `arch` | The toolchain and platform of the binary. |
 | `storage.type`, `storage.relational` | The key-value store and the relational store the process opened. |
-| `files.backend` | Where stored file bytes land, or `none` when the deployment stores no files. |
+| `files.backend` | Where stored file bytes land, or `not configured` when the deployment stores no files. |
 | `telemetry.metrics` | Who can scrape `/metrics`: `on`, `admin`, or `off`. |
 | `telemetry.traces` | The collector host, or `null` when traces stay off. The path and any credential never appear. |
 | `telemetry.usage_export` | The export `kind` (`off`, `file`, or `http`) and the records the sink `dropped`. |
@@ -1100,7 +1102,7 @@ Each route reads its own scope:
   request reads the caller's own documents.
 - Image generation and image edits need `images:write`.
 - Speech, transcription, and translation need `audio:write`.
-- Video jobs need `videos:write` on each of their five routes.
+- Video jobs need `videos:write` on each of their six routes.
 
 A deployment with authentication disabled holds all of these, so the media
 routes answer an unauthenticated caller exactly as the chat route does.
@@ -1390,16 +1392,18 @@ money and one is the account's. Only the last is BYOK.
 | Source | Owner | Where it lives | Applied by |
 | --- | --- | --- | --- |
 | `environment` | the operator | this process's environment | starting the process |
-| `gateway` | the operator | encrypted storage, scope `*` | `PUT /api/v1/providers/{provider}/credentials`, or the provider screen |
+| `shared` | the operator | encrypted storage, scope `*` | `POST /api/v1/providers/{provider}/credentials` to create, `PUT /api/v1/providers/{provider}/credentials/{credential_id}` to update, or the provider screen |
 | `byok` | an account | encrypted storage, scope `account:<id>` | `PUT /api/v1/accounts/{account_id}/byok/{provider}`, or the account screen |
 
-A **gateway credential** is deployment-wide: every account a strategy permits
-can spend it. It is read-only from no route — an operator applies and rotates
-it over HTTP without restarting — and it is not BYOK. An **environment
+A **shared credential** belongs to the deployment. A provider can hold more
+than one. Each shared credential is `open` to every account that a strategy
+permits, or `granted` only to the accounts in its grant list. An operator
+creates, updates, and rotates it over HTTP without a restart. It is not BYOK. An **environment
 credential** cannot be changed over HTTP at all, because it lives in the
 process the operator started.
 
-`GET /api/v1/providers/status` reports the environment plane only. The console
+`GET /api/v1/admin/providers` reports provider status. It needs the `admin`
+or `admin:read` scope. The console
 shows all three on the provider screen: what the environment holds, what the
 operator applied, and which plane actually paid over the last hour.
 
@@ -1414,11 +1418,12 @@ every catalog model, also a model with no usable credential.
 
 ### Choosing between them
 
-An account's `provider_credential_strategy` decides the order. Set it on the
-account, or on one gateway API key's metadata to narrow the account's:
+An account's `credential_strategy` decides the order. Set it on the account,
+or set `provider_credential_strategy` in one gateway API key's metadata to
+narrow the account's:
 
-- `operator_first`: environment, then gateway, then the account's own BYOK.
-- `byok_first`: the account's own BYOK, then environment, then gateway.
+- `operator_first`: environment, then shared, then the account's own BYOK.
+- `byok_first`: the account's own BYOK, then environment, then shared.
 - `byok_only`: the account's own BYOK alone.
 
 The default is `operator_first`. `byok_only` is how an operator withholds the
@@ -1476,7 +1481,7 @@ Startup reads the setting once. A catalog refresh does not change the approved
 origin.
 
 The setting has two limits. It applies only to environment credentials.
-Gateway credentials and account BYOK credentials always go to the catalog
+Shared credentials and account BYOK credentials always go to the catalog
 origin, so the approved origin never receives them. The setting also does not
 apply to a provider whose endpoints use catalog bindings, such as Azure OpenAI
 or Ollama. Set the binding fields of that provider, such as `OLLAMA_BASE_URL`.
@@ -1528,21 +1533,21 @@ Development sessions use the current policy without persistent policy history.
 | --- | --- | --- | --- |
 | `STARPORT_CATALOG_SOURCE` | `public` | `public`, `github`, `starmap`, `file`, `embedded` | `starmap` and `file` each need a source URL. Another value fails startup. |
 | `STARPORT_CATALOG_SOURCE_URL` | empty | Safe source endpoint, or the file identity for the `file` kind | Required for `starmap` and for `file`. A `github` source treats it as an optional API base override, and the `public` and `embedded` kinds ignore it. A non-loopback endpoint uses HTTPS with a valid certificate chain, and it holds the versioned path, normally `/api/v1`. |
-| `STARPORT_CATALOG_SOURCE_API_KEY` | empty | Starmap protocol credential | Starport sends it as `X-API-Key` to a `starmap` source. It is not a provider inference credential. |
+| `STARPORT_CATALOG_SOURCE_API_KEY` | empty | Starmap protocol credential | Starport sends it as `Authorization: Bearer <key>` to a `starmap` source. It is not a provider inference credential. When the source answers 401 or 403, the subscription stops. Correct the key and restart the gateway. |
 | `STARPORT_CATALOG_SOURCE_REPOSITORY` | `agentstation/starmap` | GitHub repository | Read by the `public` and `github` kinds. |
-| `STARPORT_CATALOG_SOURCE_CHANNEL` | `catalog/v1` | Attested channel name | Read by the `public` and `github` kinds. |
+| `STARPORT_CATALOG_SOURCE_CHANNEL` | `catalog/v2` | Attested channel name | Read by the `public` and `github` kinds. |
 | `STARPORT_CATALOG_SOURCE_SIGNER_WORKFLOW` | empty | Expected GitHub workflow identity | An empty value selects the publisher preset. |
 | `STARPORT_CATALOG_SOURCE_TOKEN` | empty | GitHub API token | Raises the hourly ceiling from 60 for each egress address to 5,000 for each token. It also reads a private repository. |
 | `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` | `1h` | Nonnegative duration | Each polling hop adds one interval to the freshness age. A push hop adds none. |
-| `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | `prefer_source` | `prefer_source`, `require_source`, `require_authority` | `prefer_source` starts on the embedded baseline and adopts the source at the first successful read. `require_source` reads the source once at open and fails startup when that read fails. `require_authority` keeps diagnostics available and requires current authority permission before new inference. |
+| `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | `prefer_source` | `prefer_source`, `require_source`, `require_authority`, `prefer_local` | `prefer_source` starts on the embedded baseline and adopts the source at the first successful read. `require_source` reads the source once at open and fails startup when that read fails. `require_authority` keeps diagnostics available and requires current authority permission before new inference. `prefer_local` starts from the retained catalog, or from the embedded baseline when no catalog is retained, and applies a source generation only on an explicit refresh. |
 | `STARPORT_CATALOG_SOURCE_AUTHORITY_ID` | empty | Stable authority identity | Required with `require_authority`; rejected with another startup policy. The source must be `starmap` and acquisition must be disabled. |
 | `STARPORT_CATALOG_SOURCE_POLICY_ID` | empty | Stable policy identity within the authority | Required with `require_authority`; rejected with another startup policy. Both identities must exactly match the configured upstream authority. |
 | `STARPORT_CATALOG_SOURCE_MAX_AGE` | `6h` | Nonnegative duration | The served-catalog age at which this instance counts its catalog as stale. A negative value fails startup. The runtime grades the channel `warn` above this age and `critical` above five thirds of it. The default gives `6h` warn and `10h` critical. |
 | `STARPORT_CATALOG_SOURCE_MAX_HOPS` | `8` | Positive integer | Bounds the publication chain of a `starmap` source. Zero fails startup. |
-| `STARPORT_CATALOG_ACQUISITION_ENABLED` | `true` | `true`, `false` | A false value stops every automatic observation, and only an admin refresh then moves the catalog. |
+| `STARPORT_CATALOG_ACQUISITION_ENABLED` | `true` | `true`, `false` | A false value stops scheduled acquisition only. The source refresh worker continues to read the source. Set `STARPORT_CATALOG_SOURCE_REFRESH_MODE=manual` to stop automatic source reads too. An explicit refresh can still run the permitted acquisition sources. |
 | `STARPORT_CATALOG_ACQUISITION_INTERVAL` | `4h` | Nonnegative duration | `0s` means one observation at startup and no repeat. It has no effect while acquisition is off. |
 | `STARPORT_CATALOG_WORKSPACE_PATH` | empty | Directory path | Holds the catalog files an operator supplies. It is never the state directory. |
-| `STARPORT_CATALOG_STATE_DIR` | empty | Directory path | Names the process-local runtime state root. An empty value resolves to the user state directory. Startup refuses a value equal to the workspace path. |
+| `STARPORT_CATALOG_STATE_DIR` | empty | Directory path | Names the process-local runtime state root. An empty value resolves to `<state>/catalog/runtime/<instance>`, where `<state>` is the platform state directory and `<instance>` is `STARPORT_INSTANCE_ID` (default `default`). The [path reference](site/configure/paths.md) gives the roots of each platform. Startup refuses a value equal to the workspace path. |
 | `STARPORT_CATALOG_STARTUP_SPREAD` | `15m` | Nonnegative duration | Spreads the first source read of a fleet, so many instances that start together do not ask at one moment. |
 | `STARPORT_CATALOG_TRANSFER_IDLE_TIMEOUT` | `2m` | Positive duration | Ends a transfer that stops making progress. It does not bound a stream subscription. |
 | `STARPORT_CATALOG_TRANSFER_MAX_DURATION` | `60m` | Positive duration | Bounds one complete body transfer. Zero fails startup, because a transfer with no bound never ends. |
@@ -1641,9 +1646,11 @@ export STARPORT_CATALOG_WORKSPACE_PATH=/srv/starport/catalog
 export STARPORT_CATALOG_STATE_DIR=/var/lib/starport/catalog-state
 ```
 
-An empty `STARPORT_CATALOG_STATE_DIR` resolves to `starport/catalog` under the
-user state root. That root is `XDG_STATE_HOME`, or `~/.local/state` when the
-variable is empty. A process with no home directory and no state root refuses
+An empty `STARPORT_CATALOG_STATE_DIR` resolves to
+`<state>/catalog/runtime/<instance>`. `<state>` is the platform state
+directory, and `<instance>` is `STARPORT_INSTANCE_ID`, which defaults to
+`default`. The [path reference](site/configure/paths.md) gives the roots of
+each platform. A process with no home directory and no state root refuses
 to start, and the error names both settings. An ephemeral development gateway
 keeps its default catalog state in the session scratch directory and removes it
 on exit.
@@ -1683,17 +1690,22 @@ Read the run through the `Location` header, and cancel a run that no longer
 serves the deployment:
 
 ```bash
+RUN_ID="<run_id>"
 curl --fail-with-body \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/catalog/refreshes/<run_id>
+  "http://127.0.0.1:7827/api/v1/admin/catalog/refreshes/$RUN_ID"
 
 curl --fail-with-body -X DELETE \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/catalog/refreshes/<run_id>
+  "http://127.0.0.1:7827/api/v1/admin/catalog/refreshes/$RUN_ID"
 ```
 
-To pin a generation, set `STARPORT_CATALOG_SOURCE=embedded` and restart. The
-gateway then adopts no new publication. To roll back to a known generation,
+To pin a generation, set `STARPORT_CATALOG_GENERATION_PIN` to the ID of a
+retained generation. The runtime then serves that generation and refuses each
+catalog change until you replace or clear the pin.
+`STARPORT_CATALOG_SOURCE=embedded` only selects the catalog in the binary as
+the source input. It does not pin a generation, and acquisition keeps its own
+schedule. To roll back to a known generation,
 set `STARPORT_CATALOG_SOURCE=file`. Point `STARPORT_CATALOG_SOURCE_URL` at the
 saved payload, and restart. The accepted head is the restart bootstrap in
 every case, so a gateway that cannot reach its source still routes. Both
@@ -2012,8 +2024,10 @@ lists across accounts, so an operator reads another account's files with that
 account's credential.
 
 An upload is `multipart/form-data` with a `file` part and a `purpose` part.
-Starport accepts two purposes, `user_data` and `vision`. It refuses any other
-value and names the set it accepts in the refusal.
+Starport accepts three purposes: `user_data`, `vision`, and `batch` for a
+JSONL batch input. It refuses any other value and names the set it accepts in
+the refusal. `batch_output` is a purpose that only the server writes, so the
+upload route refuses it.
 
 ### Retention and size
 
@@ -2031,9 +2045,9 @@ An upload can ask for a shorter window with the `expires_after[anchor]` and
 and a request longer than the deployment window. A caller therefore shortens
 retention and never extends it.
 
-`STARPORT_SERVER_MAX_REQUEST_SIZE` still bounds the HTTP body. Raise it with
-the upload bound, or the server refuses a large upload before the file service
-reads it.
+`STARPORT_SERVER_MAX_REQUEST_SIZE` does not apply to `POST /v1/files`. The
+upload route carries its own bound: `STARPORT_FILES_MAX_UPLOAD_BYTES` limits the
+complete multipart body, which includes the form fields and the file.
 
 An account also carries a stored-byte bound. Set it as `stored_bytes` on the
 account limits or on a gateway API key, and the tighter of the two applies. The
@@ -2180,11 +2194,20 @@ The basis decides which price the gateway reads. An offering that publishes no
 price in the unit it bills loses its rerank operation before planning, so no
 turn reaches it. A zero cost would let an account rerank without limit.
 
-The usage record carries `search_units` beside the token counts. The spend
-budget refuses a turn on a search-unit offering before the provider call. The
-estimate uses the lowest search unit price in the generation, because the
-planner chooses the offering afterward. A token-billed offering states no floor
-before it reads, so it refuses nothing early.
+The usage record carries `search_units` beside the token counts. Two separate
+budget checks apply before the provider call:
+
+- A precheck uses the lowest search unit price in the generation, because the
+  planner chooses the offering afterward. It refuses a turn that the budget
+  cannot pay at that floor.
+- After the planner selects an offering, the router computes a token bound
+  from the query, the documents, and the offering limits. With a spend budget,
+  it also values that bound at the offering price. It reserves the bound, and
+  when the budget cannot hold it, the router refuses the attempt before
+  dispatch. This check also applies to a token-billed offering.
+
+When a budget requires spend admission and the selected offering has no known
+valuation, the router refuses the attempt.
 
 ## Document Parsing
 
@@ -2252,10 +2275,14 @@ An offering needs a known billing basis and the corresponding USD rates to serve
 Starport records missing, estimated, or inconsistent usage as an unknown cost.
 It does not treat unknown usage as free work.
 
-The current admission check uses a minimum page charge where available.
-That check does not reserve the full cost of a token-billed request.
-Atomic reservations for recognition and chat against the selected route are not yet available.
-Production budget qualification remains incomplete until they are.
+A precheck uses a minimum page charge where one is available.
+That precheck does not reserve the cost of a token-billed request.
+When a budget applies, the router then reserves a bound for the selected
+recognition offering, by pages or by tokens, before the recognition call. It
+also reserves a bound for the selected chat offering before the chat call.
+A refused reservation stops the attempt before dispatch.
+The [production status](PRODUCTION-STATUS.md) states the separate limits of
+production budget qualification.
 
 ### What a reader sees
 
@@ -2272,15 +2299,18 @@ Optional input estimates state their assumptions and exclude output.
 
 ### The extraction cache
 
-One document reads once for each account, engine, and catalog generation inside
-a one-hour window. A turn that reused every attachment reports
-`extraction_cached`, which separates a page an earlier turn paid for from a page
-no provider ever charged for.
+Each gateway process keeps a bounded local extraction cache. The key is the
+account, the document content hash, the engine, and the catalog generation. A
+retained entry is reused for one hour. A turn that reused every attachment
+reports `extraction_cached`, which separates a page an earlier turn paid for
+from a page no provider ever charged for.
 
-The entries hold text rather than bytes. They live in the key-value store under
-the `extraction:` prefix, so a deployment on Valkey shares them across its
-processes. A cache this gateway cannot reach costs a second read and fails no
-turn.
+The entries hold text rather than bytes. Processes do not share them, so a
+document that two replicas read costs two reads. An entry can expire, the cache
+can evict an entry, and the cache can drop a fill, for example for a large
+extraction. Each of these costs a second read and fails no turn.
+`STARPORT_CACHE_ENABLED=false` or `STARPORT_CACHE_EXTRACTIONS_ENABLED=false`
+turns the cache off.
 
 ## Video Jobs
 
@@ -2715,6 +2745,8 @@ the JSON body, and base64 grows a payload by a third. The default therefore
 holds one file of about 25 MB, which is the largest single file the provider
 APIs commonly accept. Raise it if your callers send larger files.
 The gateway holds the body in memory while it reads it.
+`POST /v1/files` is exempt from this limit. `STARPORT_FILES_MAX_UPLOAD_BYTES`
+bounds an upload body instead.
 
 The gateway answers a body above the limit with HTTP 413. The message states
 the limit in bytes. It also states the received size when the caller sends a
@@ -2760,9 +2792,10 @@ other caller identity. The scrape stays safe to share with a metrics system,
 and its label cardinality stays bounded.
 
 A budget refusal writes no usage record. The refusal counter
-`starport_budget_refusals_total` therefore counts refusals at the budget
-check itself, labeled by scope (`account` or `key`) and dimension (`spend`
-or `tokens`).
+`starport_budget_refusals_total` therefore counts refusals at the preflight
+budget check itself, labeled by scope (`account`, `key`, or `team`) and
+dimension (`spend` or `token`). It does not count a refusal of the router
+reservation for a selected attempt.
 
 ## Distributed Traces
 
@@ -3116,7 +3149,7 @@ docker build .
 bash scripts/smoke-openrouter-sdks.sh
 ```
 
-The verifier must report `Summary: 12 passed, 0 failed`. Required raw HTTP
+The verifier must exit 0 and report `Summary: 11 passed, 0 failed`. Required raw HTTP
 smoke checks must pass. Optional SDK checks can be green or `UNVERIFIED`. Do
 not report an unverified SDK as compatible.
 

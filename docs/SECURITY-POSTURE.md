@@ -60,8 +60,10 @@ from an API key ID.
   `internal/providers/keyring`.
 - A credential can instead reference an external secret manager.
   Supported: HashiCorp Vault, OpenBao, AWS Secrets Manager, Azure Key
-  Vault, and GCP Secret Manager. Starport then holds the reference,
-  not the material. Evidence: the `internal/credentials` secret-source tests,
+  Vault, and GCP Secret Manager. Starport then stores the reference,
+  not the material. The gateway process keeps the resolved material in
+  memory between refreshes.
+  Evidence: the `internal/credentials` secret-source tests,
   including `TestDirectSecretSourceErrorsDoNotExposeReferences`.
 
 ### Local admin token
@@ -119,8 +121,10 @@ suite holds the Postgres and MySQL peers. Evidence:
   fails the test until it is named. `TestAuditorReachesNoCredentialPlane`
   keeps the shared provider credentials closed to an auditor.
 - Console sessions are HMAC-SHA256 signed cookies with a 12 hour TTL,
-  `HttpOnly`, and `SameSite=Lax`. Rotating the local token invalidates
-  every outstanding session and launch ticket at once. Evidence:
+  `HttpOnly`, and `SameSite=Lax`. The gateway reads the local token at
+  startup. After `starport auth rotate`, restart the gateway. The
+  restarted gateway refuses every earlier session and launch ticket.
+  Evidence:
   `TestRotatingTheTokenInvalidatesEverySession` and
   `TestSessionCookiesKeepTheSecretAwayFromScripts`.
 - The `verify-console-session-grants.sh` gate holds the session grants
@@ -278,7 +282,7 @@ suite holds the Postgres and MySQL peers. Evidence:
 
 ## Data flows
 
-Starport sends no telemetry and phones no home. With the default
+By default, Starport sends no telemetry and phones no home. With the default
 configuration, Starport makes two kinds of outbound connection before a
 client sends a request:
 
