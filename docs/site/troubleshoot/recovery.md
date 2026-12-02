@@ -19,8 +19,9 @@ Two health routes answer without a credential. They need no gateway API key and 
 The readiness check reads only process memory. It does not send a request to storage or to a provider. A ready gateway does not prove that a caller key, an account permission, or a budget is valid.
 
 ```bash
-curl -sS -i <gateway-url>/health/live
-curl -sS -i <gateway-url>/health/ready
+export STARPORT_URL="<gateway-url>"
+curl -sS -i "$STARPORT_URL/health/live"
+curl -sS -i "$STARPORT_URL/health/ready"
 ```
 
 ## CLI inspection commands
@@ -30,9 +31,9 @@ Run these commands on the gateway host with the same configuration as the gatewa
 | Command | Result |
 | --- | --- |
 | `starport doctor --json` | Read-only startup checks. Add `--probe` to open configured storage in read-only mode. |
-| `starport config show --json` | The effective configuration with secrets redacted. |
-| `starport config validate --json` | The validation result of the effective configuration. |
-| `starport config effective --json` | Each catalog setting with its authority, origin, and revision. |
+| `starport config show --json` | The local configuration input with secrets redacted. It does not read the shared configuration revision. |
+| `starport config validate --json` | The validation result of the local configuration input. It does not read the shared configuration revision. |
+| `starport config effective --json` | Each catalog setting with its authority, origin, and revision. This command reads the shared configuration revision. The report does not include the permission clock settings. |
 | `starport config paths --files --inspect --json` | The files and directories that the configuration uses, with their state. |
 | `starport auth status --json` | The age, generation, and exposure of the local admin token. |
 
@@ -51,18 +52,44 @@ The console session uses a cookie. You do not paste a gateway API key into the b
 Starport writes logs to a stream. The default format is JSON and the default output is `stdout`. Each request log line has a `request_id` field. Find the request ID of a failed request, and then search the logs for that value.
 
 ```bash
-grep '"request_id":"<request-id>"' <log-file>
+export REQUEST_ID="<request-id>"
+export LOG_FILE="<log-file>"
+grep "\"request_id\":\"$REQUEST_ID\"" "$LOG_FILE"
 ```
 
-The `<log-file>` is the file where your process manager keeps the gateway output.
+The log file is the file where your process manager keeps the gateway output.
 
 ## Read these pages without a session
 
-The gateway serves these pages at `<gateway-url>/docs/`. The pages need no session and no gateway API key. The same pages also open from disk with no network.
+The gateway serves these pages at `<gateway-url>/docs/`. The pages need no session and no gateway API key. To read the pages when the gateway does not run, export them from the binary to a directory.
+
+**Audience:** An operator who must read this documentation on a host with no running gateway or no network.
+
+**Before you start:** Use a release binary. A binary that you build from source without the console build has no documentation pages.
+
+**Steps:**
+
+1. Export the pages to an empty directory:
+
+   ```bash
+   export DOCS_DIR="<directory>"
+   starport docs export "$DOCS_DIR"
+   ```
+
+2. Open `index.html` in that directory with a browser.
+
+**Expected result:** The command prints `Exported <count> files to <directory>` and a `Release:` line with the release of the binary. The directory contains `index.html`, `manifest.json`, and one directory for each area.
+
+**If it fails:**
+
+- `export directory <directory> is not empty`: select an empty directory, or add `--force` to replace the files that have the same path.
+- `this build has no documentation site`: use a release binary.
+
+**Related settings:** None. For more commands, refer to [Command-line reference](../start/index.md#command-line-reference).
 
 ## Coordinated recovery
 
-To restore a deployment or to adopt a populated deployment, use the coordinated recovery procedure in [RECOVERY.md](../../RECOVERY.md). That procedure keeps every writer fenced until activation and gateway readiness succeed.
+To restore a deployment or to adopt a populated deployment, use the coordinated recovery procedure in [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set). That procedure keeps every writer fenced until activation and gateway readiness succeed.
 
 ## Recover a gateway
 
@@ -84,7 +111,7 @@ An operator with shell access to the gateway host.
 4. Run `starport config validate --json`. Correct each reported setting.
 5. Run `starport ui` to open the console with the local admin token.
 6. For a failed request, find its `request_id` in the logs.
-7. For a restore or an adoption, follow [RECOVERY.md](../../RECOVERY.md).
+7. For a restore or an adoption, follow [Back up and restore](../storage/backup-and-restore.md#restore-a-backup-set).
 
 ### Expected result
 
@@ -93,7 +120,7 @@ The live route and the ready route both return `200`. The console opens from the
 ### Verification
 
 ```bash
-curl -sS <gateway-url>/health/ready
+curl -sS "$STARPORT_URL/health/ready"
 ```
 
 ```json
@@ -104,7 +131,7 @@ curl -sS <gateway-url>/health/ready
 
 - If the ready route stays at `503`, read [Catalog failures](catalog-failures.md).
 - If storage, disk, lease, or schema errors appear, read [Resource failures](resource-failures.md).
-- If a command reports an unknown journal, read [Starmap journals and recovery](../operate-starmap/journals-and-recovery.md).
+- If a command reports an unknown journal, read [Starmap state recovery and unrecognized journals](../operate-starmap/journals-and-recovery.md).
 
 ### Related settings
 
