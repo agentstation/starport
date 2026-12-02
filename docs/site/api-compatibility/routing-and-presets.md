@@ -16,7 +16,7 @@ The OpenRouter `provider` object works on `POST /api/v1/chat/completions` and `P
 | `order` | Try these providers first, in this order. |
 | `only` | Use only these providers. |
 | `ignore` | Do not use these providers. |
-| `allow_fallbacks` | `false` stops the fallback to other providers. The default is `true`. |
+| `allow_fallbacks` | With a nonempty `order` list, `false` removes each provider that is not in `order`. Starport can still move from one provider in `order` to the next one. Without `order`, `false` has no effect. The default is `true`. |
 | `sort` | Order the routes by `price`, `latency`, `throughput`, or `spread`. `throughput` uses the measured latency. `spread` is a Starport extension. It balances traffic across the routes whose ranking values are near the best. |
 | `max_price.prompt`, `max_price.completion` | Do not use a route with a higher price, in USD for each million tokens. |
 

@@ -63,7 +63,7 @@ A failed line has the same shape. Its `status_code` is the error status, and its
 
 **Audience:** a developer who sends many requests that do not need an immediate answer.
 
-**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `batches:write`, `files:write`, `files:read`, and `chat:write` scopes. Find a chat model ID.
+**Before you start:** Set `STARPORT_URL` and `STARPORT_API_KEY`. Refer to [Connect an SDK](sdks.md#set-the-gateway-address-and-key). The key needs the `batches:write`, `files:write`, and `files:read` scopes. Find a chat model ID.
 
 **Steps:**
 

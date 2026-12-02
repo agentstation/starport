@@ -55,7 +55,7 @@ The response is a file object:
 }
 ```
 
-The `status` value is `processed` when the file is readable, and `uploaded` while the bytes are not yet stored.
+Each file object that a caller can read has the `status` value `processed`. The upload returns after Starport stores the bytes and the file is readable. A read or a list does not show a file that is not ready.
 
 ## Read, list, and delete files
 

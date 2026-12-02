@@ -14,7 +14,7 @@ An SDK sends a gateway API key in the `Authorization: Bearer` header. Starport a
 Two other callers do not send a gateway API key:
 
 - A console session. The console reaches the gateway with a signed cookie. Refer to [Keys and roles](../start/keys-and-roles.md#console-sessions).
-- An anonymous caller. When the operator sets the authentication mode to `disabled`, each request gets an anonymous identity. In this mode, Starport does not read a key. The anonymous identity has each account scope by default, and never `admin`. `STARPORT_SECURITY_UNAUTHENTICATED_SCOPES` sets a smaller list of scopes. Refer to [Authentication modes](../operate-starport/authentication.md#authentication-modes).
+- An anonymous caller. When the operator sets the authentication mode to `disabled`, each request gets an anonymous identity. In this mode, Starport does not read a key. By default, the anonymous identity has each account scope and does not have `admin`. `STARPORT_SECURITY_UNAUTHENTICATED_SCOPES` replaces the default list. A list that names `admin` opens the admin plane to each caller, so name only the scopes that each caller can have. Starport removes `scim` from the list. Refer to [Authentication modes](../operate-starport/authentication.md#authentication-modes).
 
 In the tables, "Any caller" means a caller that passes authentication, with any scope.
 
@@ -62,8 +62,8 @@ In the tables, "Any caller" means a caller that passes authentication, with any 
 | Route | Scope |
 | --- | --- |
 | `GET /api/v1/admin/info`, `GET /api/v1/admin/catalog/status` | `admin` or `admin:read` |
-| Each other `GET` route under `/api/v1/admin` | `admin` or `admin:read` |
-| Each `POST`, `PUT`, and `DELETE` route under `/api/v1/admin` | `admin` |
+| Each other `GET` route under `/api/v1/admin`, except the video reconciliation routes | `admin` or `admin:read` |
+| Each `POST`, `PUT`, and `DELETE` route under `/api/v1/admin`, except `PUT /api/v1/admin/auth/mode` | `admin` |
 | `/api/v1/admin/accounts/{account_id}/videos/{video_id}/reconciliation` and its `corrections` routes, both reads and writes | `admin` |
 | `PUT /api/v1/admin/auth/mode` | A local check. Refer to [Authentication modes](../operate-starport/authentication.md#authentication-modes). |
 

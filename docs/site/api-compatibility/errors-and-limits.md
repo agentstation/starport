@@ -36,7 +36,7 @@ The OpenRouter client routes write an OpenRouter error object. These routes are 
 
 The OpenRouter `code` is the HTTP status. The `error_type` value is the same as the OpenAI `type` value.
 
-The management routes under `/api/v1` write the plain error object `{"error":{"message":"...","type":"..."}}` after the request passes the checks. These routes are presets, activity, BYOK, shared credentials, and the admin routes. `/v1/files` also writes this object.
+The management routes under `/api/v1` write the plain error object `{"error":{"message":"...","type":"..."}}` after the request passes the checks. These routes are presets, activity, BYOK, shared credentials, and the admin routes. `/v1/files` also writes this object. These admin routes are exceptions and write the OpenRouter error object: `POST /api/v1/admin/providers/refresh`, `GET /api/v1/admin/catalog/status`, `POST /api/v1/admin/catalog/refresh`, `GET /api/v1/admin/catalog/refreshes/{run_id}`, and `DELETE /api/v1/admin/catalog/refreshes/{run_id}`.
 
 ## Status codes
 
@@ -49,7 +49,7 @@ Starport refuses some requests before it calls a provider. Other errors come fro
 | `400` | `invalid_request_error` | Changes with the request | The request is not valid. The `param` field can name the bad field. |
 | `400` | `guardrail_refusal` | `guardrail <check> refused the <request or response>: <reason>` | A guardrail refused the text. Refer to [Guardrails](#guardrails). |
 | `401` | `authentication_error` | `Missing API key`, `Invalid API key`, or `API key has expired` | The gateway API key is missing, unknown, or expired. |
-| `401` | `authentication_error` | `Not authenticated` | The route needs a caller and the request has none. |
+| `401` | `authentication_error` | `Not authenticated` or `Authentication is required` | The route needs a caller and the request has none. |
 | `401` | `authentication_error` | `Provider credentials are not configured.` | The gateway API key is valid, but the gateway has no provider credential for the selected provider. Add a provider credential, or select another model. |
 | `402` | `permission_error` | `Insufficient quota: <scope> <dimension> budget exhausted for the current <interval> window` | A gateway budget is empty. Refer to [Budgets](#budgets). |
 | `402` | `permission_error` | `The request exceeds available budget capacity.` | The budget that is left cannot hold the largest possible cost of the request. Refer to [Budgets](#budgets). |
@@ -59,6 +59,7 @@ Starport refuses some requests before it calls a provider. Other errors come fro
 | `409` | `account_selection_required` | `Select an account with X-Starport-Account-ID` | A console session can use more than one account. Send the `X-Starport-Account-ID` header. |
 | `413` | `invalid_request_error` | `Request body is <n> bytes, above the <limit> byte limit` or `Request body is above the <limit> byte limit` | The body is larger than the limit. Refer to [Request limits](#request-limits). |
 | `429` | `rate_limit_error` | `Rate limit exceeded: <account or key> request limit` | A gateway request limit is full. The response has a `Retry-After` header. |
+| `429` | `rate_limit_error` | `outstanding job limit exceeded: <n> outstanding jobs reach the <bound> outstanding job bound` | The account has the maximum number of open video jobs and batches. The response has no `Retry-After` header. Send the request again after a job ends. |
 | `503` | `service_unavailable` | `routing error for model <model>: ...` | No route can serve the request now. |
 | `503` | `server_error` | `The catalog is not available.` or `Authorization is temporarily unavailable` | The gateway cannot read the catalog or its key store. The response has a `Retry-After` header. |
 | `504` | No body | No message | The request did not finish in `STARPORT_SERVER_REQUEST_TIMEOUT`. |
@@ -79,7 +80,7 @@ Starport changes each provider failure into one status. The message comes from t
 | `503` | `service_unavailable` | The provider is not available. |
 | `504` | `service_unavailable` | The provider did not answer in time. |
 
-A `402` refusal with the `Insufficient quota:` message is a gateway budget. A `429` refusal with the `Rate limit exceeded:` message and a `Retry-After` header is a gateway request limit. Other `401`, `402`, and `429` errors come from the provider.
+A `401`, `402`, or `429` error with a message from the gateway refusal table is a gateway refusal. For example, a `402` refusal with the `Insufficient quota:` message is a gateway budget. A `429` refusal with the `Rate limit exceeded:` message and a `Retry-After` header is a gateway request limit. A `429` refusal with the `outstanding job limit exceeded:` message is the gateway job limit. Other `401`, `402`, and `429` errors come from the provider.
 
 ## Rate limits
 
@@ -105,7 +106,7 @@ After a gateway `429` refusal, send the request again after the `Retry-After` va
 
 ## Budgets
 
-A budget limits spend or tokens for an account, a key, or a team in an interval. Starport reserves budget before each provider attempt. `STARPORT_BUDGET_ADMISSION_MODE=atomic` is the only supported mode. Only routes that start paid work check a budget. A read of a job or a file does not. A cache hit does not skip a required budget check.
+A budget limits spend or tokens for an account or a key in an interval. A team budget limits spend only. Starport reserves budget before each provider attempt. `STARPORT_BUDGET_ADMISSION_MODE=atomic` is the only supported mode. Only routes that start paid work check a budget. A read of a job or a file does not. A cache hit does not skip a required budget check.
 
 [Limits and budgets](../operate-starport/accounts-and-teams.md#limits-and-budgets) owns the budget fields, the `X-Starport-Budget-*` response headers, and the budget refusals. Refer to [Keys and roles](../start/keys-and-roles.md) for the scopes and limits of a key.
 
@@ -167,15 +168,20 @@ The usage record of each checked request has `guardrail_verdict` (`allow`, `reda
        -H "X-Request-Id: $REQUEST_ID" \
        -d @guardrail.json \
        "$STARPORT_URL/v1/chat/completions"
-     sleep 1
      for ID in "$REQUEST_ID" "$REQUEST_ID-guardrail"; do
-       curl --fail-with-body \
-         -H "Authorization: Bearer $STARPORT_API_KEY" \
-         "$STARPORT_URL/api/v1/activity?request_id=$ID" \
-         | jq -c '.data[] | {request_id, operation, guardrail_verdict, guardrail_check, status_code, error_class}'
+       for attempt in 1 2 3 4 5 6 7 8 9 10; do
+         curl --fail-with-body -sS \
+           -H "Authorization: Bearer $STARPORT_API_KEY" \
+           "$STARPORT_URL/api/v1/activity?request_id=$ID" > activity.json
+         jq -e '.data | length > 0' activity.json > /dev/null && break
+         sleep 1
+       done
+       jq -c '.data[] | {request_id, operation, guardrail_verdict, guardrail_check, status_code, error_class}' activity.json
      done
    }
    ```
+
+   Starport writes a usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
 
 2. Send a prompt with a synthetic email address:
 
@@ -217,7 +223,7 @@ In `refuse` mode, step 2 returns `HTTP 400`:
 **If it fails:**
 
 - A record without a verdict means that the gateway did not load the check. Ask the operator to read `guardrails.checks` in `GET /api/v1/admin/info`, and to restart the gateway after a change.
-- No record with your request ID: the gateway did not write the record yet. Read the activity again with the same request ID.
+- No record with your request ID after 10 reads: the gateway did not write the record. Make sure that the key has the `activity:read` scope, and look in the gateway log for a usage record message with your request ID.
 - No record that ends in `-guardrail`: the `moderation` check is not on.
 - A `400` refusal for each request, with `check could not evaluate` in the message, means that the moderation model cannot run. Make sure that the moderation model is in the model list and that a provider credential can pay for it. Refer to [Moderation](embeddings-and-ranking.md#moderation) to call the model directly.
 

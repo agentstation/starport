@@ -33,12 +33,12 @@ Both families serve embeddings. The key needs the `embeddings:write` or the `cha
 | Request field | Value |
 | --- | --- |
 | `model` | Required. A model ID with the `embeddings` operation. |
-| `input` | Required. A string, a list of strings, or a list of token lists. |
+| `input` | Required. A string, a list of strings, a list of token IDs, or a list of token ID lists. A token ID is a whole number. |
 | `dimensions` | Optional. A whole number of 1 or more. The model must support it. |
 | `encoding_format` | Optional. `float` or `base64`. |
 | `user` | Optional. |
 
-Starport writes each vector as a list of numbers. It sends `encoding_format` to the provider, but the result of `base64` is not yet measured. Use `float`.
+Starport writes each vector as a list of numbers. It sends `encoding_format` to the provider, and it reads each vector in the provider response as a list of numbers. A provider response with a Base64 vector string fails. Use `float`, or omit the field.
 
 The embeddings cache is on by default. A repeated request can come from the cache. The response then has `X-Cache: HIT`. Refer to [Caches](../storage/caches.md).
 

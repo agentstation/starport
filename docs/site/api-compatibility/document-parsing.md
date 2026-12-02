@@ -98,13 +98,18 @@ The chat response does not show the parser result. The activity record of the re
        -H "X-Request-Id: $REQUEST_ID" \
        -d @request.json \
        "$STARPORT_URL/api/v1/chat/completions" | jq -r '.choices[0].message.content'
-     sleep 1
-     curl --fail-with-body \
-       -H "Authorization: Bearer $STARPORT_API_KEY" \
-       "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" \
-       | jq '.data[] | {request_id, cache_status, parser_engine, document_pages, native_pages, recognized_pages, extraction_cached, extraction_cost}'
+     for attempt in 1 2 3 4 5 6 7 8 9 10; do
+       curl --fail-with-body -sS \
+         -H "Authorization: Bearer $STARPORT_API_KEY" \
+         "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" > activity.json
+       jq -e '.data | length > 0' activity.json > /dev/null && break
+       sleep 1
+     done
+     jq '.data[] | {request_id, cache_status, parser_engine, document_pages, native_pages, recognized_pages, extraction_cached, extraction_cost}' activity.json
    }
    ```
+
+   Starport writes a usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
 
 2. Ask about the PDF with the `native` engine:
 
@@ -142,7 +147,7 @@ The chat response does not show the parser result. The activity record of the re
 - `400` with `names a remote reference` means that the file part has a URL, not a `data:` URL or a `file_id`.
 - `402` with `would pass this account's spend budget` means that the spend budget cannot pay for recognition.
 - `503` with `The recognition engine did not read` means that no recognition model read the full document.
-- The activity read shows no record: the gateway did not write the record yet. Read the activity again with the same request ID.
+- The activity read shows no record after 10 reads: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 - `cache_status` is `HIT`: the response cache answered, and the parser did not run. Ask a question that you did not send before.
 - The repeat shows no `"extraction_cached": true`: the extraction cache is off, the request went to another gateway process, the gateway restarted, or the catalog generation changed between the requests.
 - Step 4 shows `"parser_engine": "recognition"` but `native_pages` in place of `recognized_pages`: each page of the PDF has a text layer. Use a scanned PDF.
