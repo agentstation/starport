@@ -110,7 +110,7 @@ Delivery is asynchronous and never blocks a request. Each event gets three attem
 
 1. Run `starport doctor --probe --json` on the gateway host, and then start the gateway.
 2. Read the scrape and the webhook state.
-3. Send one chat request with your own request ID and your own W3C `traceparent` header. The trace ID has 32 hex digits, and the parent span ID has 16 hex digits.
+3. Send one chat request with your own request ID and your own W3C `traceparent` header. The trace ID has 32 hex digits, and the parent span ID has 16 hex digits. The prompt includes the request ID, so the response cache cannot answer it.
 4. Create a gateway API key with one narrow scope to make a `key.created` event. Make sure that the response has a key ID, and then delete the key.
 
 ```bash
@@ -121,11 +121,13 @@ curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
 REQUEST_ID="signals-$(date +%s)-$RANDOM"
 TRACE_ID=$(openssl rand -hex 16)
 PARENT_ID=$(openssl rand -hex 8)
-curl -sS "$STARPORT_URL/v1/chat/completions" \
+curl -sS -D chat-headers.txt -o chat.json "$STARPORT_URL/v1/chat/completions" \
   -H "Authorization: Bearer $STARPORT_API_KEY" -H "Content-Type: application/json" \
   -H "X-Request-Id: $REQUEST_ID" \
   -H "traceparent: 00-$TRACE_ID-$PARENT_ID-01" \
-  -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}]}" | jq '.model'
+  -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}"
+jq '.model' chat.json
+grep -i '^x-cache:' chat-headers.txt
 echo "request $REQUEST_ID trace $TRACE_ID"
 
 KEY_ID=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
@@ -140,7 +142,7 @@ else
 fi
 ```
 
-**Expected result:** The scrape count is more than zero. The webhook state shows `"configured": true` and `"dead_letters": 0`. The chat request returns a model. The key step shows `created` and a key ID. A key with no scope is not valid, and its request gets `400` and makes no `key.created` event.
+**Expected result:** The scrape count is more than zero. The webhook state shows `"configured": true` and `"dead_letters": 0`. The chat request returns a model, and its headers have no `X-Cache: HIT`. The key step shows `created` and a key ID. A key with no scope is not valid, and its request gets `400` and makes no `key.created` event.
 
 **Verification:**
 
@@ -160,7 +162,7 @@ fi
 
    Each command prints one line with your request ID. The two lines are the same.
 
-2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`.
+2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. A response from the cache has no provider call, so its trace has no child spans.
 
 3. At the receiver, find the `key.created` delivery. Its `data.key_id` is `$KEY_ID`. Save its raw body in `body.json` and its header value in `$SIGNATURE`. Then compute the signature:
 
@@ -176,7 +178,7 @@ fi
    ```bash
    for ACTION in key.create key.delete; do
      curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-       "$STARPORT_URL/api/v1/admin/audit?action=$ACTION&limit=20" \
+       "$STARPORT_URL/api/v1/admin/audit?action=$ACTION&limit=1000" \
        | jq -c --arg id "$KEY_ID" '.data[] | select(.subject == $id) | {action, subject, outcome}'
    done
    ```
@@ -189,7 +191,7 @@ fi
 - The key step shows `no key was created`: send the key request again without `jq` to read the error body. A `401` or `403` means that `$STARPORT_ADMIN_KEY` is not an admin gateway API key.
 - The sink file has no line with your request ID: read `starport_usage_export_dropped_total`, and make sure that the gateway account can write the file.
 - The export has no row after 10 reads: the gateway did not write the durable record. Look in the gateway log for a usage record message with your request ID.
-- The audit step prints no line for an action: more than 20 newer records have that action. Add `&since=<RFC 3339 time>` with the time before the key step.
+- The audit step prints no line for an action: the list starts with the newest records, and more than 1,000 newer records have that action. Read the `next_cursor` value of the response, and send the request again with the `cursor` parameter set to that value.
 - No trace with your trace ID arrives: make sure that the collector accepts OTLP HTTP at the endpoint, and that you set the endpoint before the gateway started.
 - No delivery arrives, and `dead_letters` increased: the receiver did not answer with success in three attempts. Starport does not send the event again.
 - The signatures differ: the receiver changed the body before the check, or the secrets differ.
