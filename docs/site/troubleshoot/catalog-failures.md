@@ -33,6 +33,7 @@ A model can be in the catalog while no provider can carry a request for it. Cata
 **Check.** Each account uses its own credential sources. Find the account of the failed request and the provider of the model. Then read the strategy of the account and the shared credentials of the provider. The second command needs the `admin` scope.
 
 ```bash
+set -o pipefail
 ACCOUNT_ID="<account-id>"
 PROVIDER_ID="<provider-id>"
 curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
@@ -48,6 +49,7 @@ curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
 **Correction.** Give the account a credential in a source that its strategy allows: an environment credential, a shared credential with access for the account, or a BYOK credential. Refer to [Provider credentials](../configure/provider-credentials.md). For an environment credential, set a credential that the Starmap profile of the provider declares, or use a secret reference. Then refresh the provider credentials, or restart the gateway:
 
 ```bash
+set -o pipefail
 curl --fail-with-body -sS -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/providers/refresh" | jq '{failure_count, failures, configured_providers}'
 ```
@@ -89,13 +91,15 @@ The startup policy `require_authority` binds catalog permission to one Starmap a
 **Correction.** Restore the source. Then start a refresh, and read the run at the `Location` header that the route returns:
 
 ```bash
-curl -sS -X POST -D - -o /dev/null -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+set -o pipefail
+curl --fail -sS -X POST -D - -o /dev/null -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/catalog/refresh" | grep -i '^location:'
 export RUN_PATH="<path-from-the-location-header>"
-curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL$RUN_PATH" | jq '{state, reason, changed, generation_id}'
+curl --fail-with-body -sS -o run.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL$RUN_PATH" \
+  && jq '{state, reason, changed, generation_id}' run.json && jq -e '.state == "succeeded"' run.json
 ```
 
-**Verification.** The run `state` is `succeeded`. When the source had a new generation, `changed` is `true`. A `failed` run names a `reason`, such as `source_unavailable` or `timed_out`. While the run `state` is `accepted` or `running`, read the run again later.
+**Verification.** The run `state` is `succeeded`, and the last line is `true`. When the source had a new generation, `changed` is `true`. A `failed` run names a `reason`, such as `source_unavailable` or `timed_out`. While the run `state` is `accepted` or `running`, read the run again later.
 
 ## Rejected generation
 
@@ -144,6 +148,7 @@ If the runtime reports an unrecognized journal, refer to [Starmap state recovery
 **Verification:**
 
 ```bash
+set -o pipefail
 curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.route_validation.state'
 ```
 

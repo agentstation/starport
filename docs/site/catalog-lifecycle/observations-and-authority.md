@@ -63,6 +63,7 @@ The process holds at most four current, retained, or prepared generations. An up
 1. Read the admin catalog status.
 
    ```bash
+   set -o pipefail
    curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
      | jq '.route_validation | {state, head: .accepted.generation_id, newest: .candidate.generation_id}'
    ```

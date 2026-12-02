@@ -105,6 +105,7 @@ STARPORT_FILES_OBJECT_STORE_PREFIX=production/
 **Check the selected backend.** Use a gateway API key with the admin role in `$STARPORT_ADMIN_KEY`. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
 
 ```bash
+set -o pipefail
 curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/info" | jq -r '.files.backend'
 ```
