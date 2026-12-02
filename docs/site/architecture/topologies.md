@@ -5,7 +5,7 @@ order: 2
 summary: Select one of five catalog source topologies or the replicated central variant from four network questions.
 ---
 
-A catalog source topology decides where each gateway gets its catalog. It sets the catalog egress, the freshness age, and the GitHub request budget of the deployment.
+A catalog source topology decides where each gateway gets its catalog. It sets the catalog egress, the freshness threshold, and the GitHub request budget of the deployment. The freshness threshold is the catalog age at which the freshness grade changes to `warn`.
 
 ## Decision questions
 
@@ -20,7 +20,7 @@ Read the table from the top. Use the first row that matches the deployment. If t
 
 ## Topology table
 
-| Topology | Catalog egress | Inference egress | `SOURCE` | `ACQUISITION_ENABLED` | Freshness age |
+| Topology | Catalog egress | Inference egress | `SOURCE` | `ACQUISITION_ENABLED` | Freshness threshold |
 | --- | --- | --- | --- | --- | --- |
 | Single Starport with direct GitHub | GitHub and providers | Providers | `public` | `true` | 6 hours |
 | Starport fleet with direct GitHub | GitHub and providers | Providers | `public` | `true` | 6 hours |
@@ -36,7 +36,7 @@ The topology does not decide when the catalog changes. Select that separately in
 
 ## Single Starport with direct GitHub
 
-One gateway follows the public channel `catalog/v1`. The shipped defaults apply, so this topology needs no catalog setting. The gateway polls the source each hour. One gateway uses about two percent of the unauthenticated GitHub budget.
+One gateway follows the public channel `catalog/v2`. The shipped defaults apply, so this topology needs no catalog setting. The gateway polls the source each hour. One gateway uses about two percent of the unauthenticated GitHub budget.
 
 ## Starport fleet with direct GitHub
 
@@ -58,15 +58,21 @@ One Starmap server follows GitHub and pushes each publication to the fleet. Set 
 
 ```dotenv
 STARPORT_CATALOG_SOURCE=starmap
-STARPORT_CATALOG_SOURCE_URL=<starmap-server-url>/api/v1
-STARPORT_CATALOG_SOURCE_API_KEY=<starmap-server-api-key>
+STARPORT_CATALOG_SOURCE_URL=https://starmap.internal.example/api/v1
 ```
 
-The source API key is a catalog credential. It never pays a provider. In a shared fleet, the replica that holds the refresh lease observes the providers. A separate deployment observes the providers on its own schedule.
+Supply `STARPORT_CATALOG_SOURCE_API_KEY` from a secret source. The URL must use HTTPS unless the server is on a loopback address. Refer to [Run a central Starmap server](../operate-starmap/central-server.md). The source API key is a catalog credential. It never pays a provider. In a shared fleet, the replica that holds the refresh lease observes the providers. A separate deployment observes the providers on its own schedule.
 
 ## Restricted replica egress
 
-The central server reaches GitHub and the providers. Each replica sends catalog requests to the central server only. Each replica still sends inference requests to the providers. Set `STARPORT_CATALOG_ACQUISITION_ENABLED=false` on every replica. This topology is not air-gapped, because the central server has a route to the internet.
+The central server reaches GitHub and the providers. Each replica sends catalog requests to the central server only. Each replica still sends inference requests to the providers. Set these values on every replica:
+
+```dotenv
+STARPORT_CATALOG_ACQUISITION_ENABLED=false
+STARPORT_CATALOG_ACQUISITION_SOURCES=
+```
+
+`STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops scheduled acquisition only. An explicit refresh still observes the providers. The explicit empty value of `STARPORT_CATALOG_ACQUISITION_SOURCES` turns off all acquisition inputs, so no refresh observes a provider. This topology is not air-gapped, because the central server has a route to the internet.
 
 ## Air-gapped mirror
 
@@ -78,7 +84,7 @@ STARPORT_CATALOG_SOURCE_URL=/absolute/path/to/catalog-file
 STARPORT_CATALOG_ACQUISITION_ENABLED=false
 ```
 
-Set `STARPORT_CATALOG_SOURCE_MAX_AGE` to the transfer cadence. A late transfer changes the freshness grade to `warn` and then `critical`. The accepted head keeps every route at each grade.
+Set the freshness threshold `STARPORT_CATALOG_SOURCE_MAX_AGE` to the transfer cadence. A late transfer changes the freshness grade to `warn` and then `critical`. The accepted head keeps every route at each grade.
 
 ## Replicated central Starmap servers
 
@@ -90,6 +96,8 @@ Each Starport keeps its own state directory. Never share `STARPORT_CATALOG_STATE
 
 ## Failure behavior
 
-A source failure leaves the accepted head in place in every topology. The default startup policy `prefer_source` starts on the embedded baseline. Then it adopts the source at the first successful read. The policy `require_source` stops startup when the first source read fails.
+A source failure leaves the accepted head in place in every topology, and the gateway continues to route. With the `require_authority` startup policy, the gateway keeps the accepted head but refuses new requests after the authority permission expires. Refer to [Authority](../catalog-lifecycle/observations-and-authority.md#authority).
 
-The [deployment topologies guide](../../DEPLOYMENT-TOPOLOGIES.md#decision-table) gives the request rates and the diagrams. Refer to [Catalog update controls](../operate-starport/catalog-updates.md) for the intervals.
+The default startup policy `prefer_source` starts on the embedded baseline. Then it adopts the source at the first successful read. The policy `require_source` stops startup when the first source read fails.
+
+Refer to [Catalog updates](../operate-starport/catalog-updates.md) for the intervals. Refer to [Architecture targets](targets.md) for the diagram of each target.

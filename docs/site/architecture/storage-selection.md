@@ -9,13 +9,7 @@ Starport stores three kinds of data in three separate roles. The process count o
 
 ## Storage roles
 
-| Role | Holds | Local backend | Shared backend |
-| --- | --- | --- | --- |
-| KV records | Keys, provider credentials, rate limits, presets, usage, file records, catalog generations | Badger | Valkey |
-| Relational records | Users, teams, memberships, and account grants | SQLite | PostgreSQL |
-| File bytes | Uploaded files | Local directory | S3-compatible object store |
-
-A cache is not a storage role. Refer to [Optional caches](../storage/caches.md).
+The three roles are KV records, relational records, and file bytes. Each role has a local backend and a shared backend: Badger or Valkey for KV records, SQLite or PostgreSQL for relational records, and a local directory or an S3-compatible object store for file bytes. [Storage backends](../storage/backends.md#the-three-roles) gives the records that each role holds and the setting of each role. A cache is not a storage role. Refer to [Optional caches](../storage/caches.md).
 
 ## Recipe for each target
 
@@ -45,7 +39,7 @@ Set `STARPORT_DEPLOYMENT_ID` to the same value on every replica of one deploymen
 - One Badger directory serves one process. Do not share it between processes.
 - One SQLite file serves one host. It does not synchronize between replicas.
 - A local file directory serves one node. Another replica cannot read its files.
-- Fleet qualification covers Valkey 7.2.14 and PostgreSQL 16.15 with failover limits. The [production status](../../PRODUCTION-STATUS.md) lists the limits.
+- Fleet qualification covers Valkey 7.2.14 and PostgreSQL 16.15 with failover limits. The [T4 recipe](recipes.md#t4-replicated-starport) lists the limits.
 - Valkey with PostgreSQL is the qualified replicated recipe. Redis and MySQL need their own compatibility evidence.
 
 ## Durable write settings
@@ -64,6 +58,4 @@ Move from T7 to T2 when you want to keep keys or records after a restart.
 
 ## Before you move
 
-A change of `STARPORT_STORAGE_MODE` alone opens different storage. It does not copy data. Plan the move with [Move between storage modes](../storage/migration.md). To move a local deployment to the shared recipe, refer to [Local data to the shared recipe](../storage/migration.md#local-data-to-the-shared-recipe). Back up first with [Back up and restore](../storage/backup-and-restore.md#before-you-start).
-
-The operator guide names the populated adoption procedure. Read [Storage modes](../../OPERATOR-GUIDE.md#storage-modes) before a shared deployment.
+A change of `STARPORT_STORAGE_MODE` alone opens different storage. It does not copy data. Plan the move with [Move between storage modes](../storage/migration.md). To move a local deployment to the shared recipe, refer to [Local data to the shared recipe](../storage/migration.md#local-data-to-the-shared-recipe). Back up first with [Back up a stopped deployment](../storage/backup-and-restore.md#back-up-a-stopped-deployment). To open a closed shared deployment again with its stores in place, refer to [Adopt a populated deployment in place](../storage/backup-and-restore.md#adopt-a-populated-deployment-in-place).
