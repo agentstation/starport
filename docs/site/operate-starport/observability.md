@@ -37,7 +37,7 @@ Each metric name starts with `starport_`. Labels name the protocol, operation, p
 
 | Counter | Counts |
 | --- | --- |
-| `starport_budget_refusals_total` | Budget refusals. The label `scope` is `account`, `key`, or `team`. The label `dimension` is `spend` or `token`. |
+| `starport_budget_refusals_total` | Refusals of a budget that is used up. The label `scope` is `account`, `key`, or `team`. The label `dimension` is `spend` or `token`. |
 | `starport_usage_export_dropped_total` | Usage records that the export sink dropped |
 | `starport_webhook_dead_letters_total` | Webhook events that Starport did not deliver |
 

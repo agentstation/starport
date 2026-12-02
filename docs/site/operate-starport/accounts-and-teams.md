@@ -110,7 +110,7 @@ Insufficient quota: <scope> <spend|token> budget exhausted for the current <inte
 
 Before each provider call, Starport also reserves the largest possible cost of the request. For tokens, this is the input limit and the output limit of the model, from the catalog. For spend, it is the price of those token counts. If the budget that is left cannot hold the reservation, the request gets `402` with `permission_error` and `The request exceeds available budget capacity.` No provider gets the request. When the catalog has no limits or no prices for the model, a request under a budget gets `503` with `The selected offering has no verified billing bound for this request.`
 
-Each refusal increases `starport_budget_refusals_total` with the labels `scope` and `dimension`, and emits a `budget.exhausted` event. Refer to [Diagnostics and observability](observability.md).
+A refusal of a used-up budget increases `starport_budget_refusals_total` with the labels `scope` and `dimension`, and emits a `budget.exhausted` event. A refusal of the reservation does neither. Refer to [Diagnostics and observability](observability.md).
 
 ## Create a limited account and prove its rules
 
@@ -207,14 +207,14 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
    echo "$TEAM_ID"
    ```
 
-2. Send one request with your own request ID:
+2. Send one request with your own request ID. The prompt includes the request ID, so the response cache cannot answer it:
 
    ```bash
    REQUEST_ID="team-budget-$(date +%s)-$RANDOM"
    curl -sS -D - -X POST "$STARPORT_URL/v1/chat/completions" \
      -H "Authorization: Bearer $TEAM_KEY" -H "Content-Type: application/json" \
      -H "X-Request-Id: $REQUEST_ID" \
-     -d "{\"model\":\"$ALLOWED_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}]}" \
+     -d "{\"model\":\"$ALLOWED_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}" \
      | grep -iE '^HTTP|^x-starport-budget-spend|"message"'
    ```
 
