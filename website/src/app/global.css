@@ -11,14 +11,14 @@
 /*
  * The one accent is the beacon amber in DESIGN.md. The light theme uses a
  * deep fill. The active sidebar link sits on a 10% tint of the fill over
- * the #f1f1f1 rail (#e9e0da), and its label keeps 4.8:1 there (5.5:1 on
- * the bare rail). White text on the fill keeps 6.3:1. The dark theme uses
- * the bright fill with dark ink.
+ * the #f1f1f1 rail, which the browser paints as rgb(232 223 217). Its label
+ * keeps 4.86:1 there (5.65:1 on the bare rail). White text on the fill keeps
+ * 6.38:1. The dark theme uses the bright fill with dark ink.
  */
 :root {
-  --color-fd-primary: #9e4707;
+  --color-fd-primary: #9c4607;
   --color-fd-primary-foreground: #ffffff;
-  --color-fd-ring: #9e4707;
+  --color-fd-ring: #9c4607;
 }
 
 .dark {
