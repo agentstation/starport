@@ -18,9 +18,11 @@ const HERO_PROGRESS = chapterStop(chapters.findIndex((chapter) => chapter.id ===
 // The frame: the host and every part on it, centred and zoomed to fit the
 // still. The world span is the drawing's extent plus air.
 const HERO_FRAME = { x: 1025, y: 60, w: 2480, h: 1780 };
-// A phone frame crops the air around the host: text keeps its screen-pixel
-// floor, so the box needs the width.
-const HERO_FRAME_COMPACT = { x: 1025, y: 40, w: 2380, h: 1500 };
+// A phone frame shows the host alone. Text keeps its screen-pixel floor, so
+// at the whole-world zoom (0.15) the labels overlap. This frame keeps the
+// zoom near 0.22, where each label fits its part; the app and the providers
+// sit past the edges, and the journey below shows them.
+const HERO_FRAME_COMPACT = { x: 1070, y: 120, w: 1600, h: 2000 };
 const COMPACT_WIDTH = 520;
 
 // The camera for a still of the given size: the frame it shows and the zoom

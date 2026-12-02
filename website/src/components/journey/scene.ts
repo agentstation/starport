@@ -175,11 +175,17 @@ function paletteOf(paperMix: number, washMix: number): Palette {
   // the page's own ground on night and on the wash, and the accent ink on
   // paper, where the ground is too light to show the gold.
   const accentCarrier = mixRgb(mixRgb(STOPS.night, STOPS.washInk, paperMix), STOPS.wash, washMix);
+  // The muted tone sits nearer the ink on the light grounds. At 56% it holds
+  // 6.1:1 on night but only 4.0:1 on paper and 3.4:1 on the wash, under the
+  // 4.5:1 that the small proof captions need. At 70% paper holds 6.4:1 and
+  // the wash 5.0:1 (4.6:1 under the chapter tint), and night keeps its own
+  // tone. The wash value matches the wash `--text-3` in tokens.css.
+  const mutedMix = mix(0.56, 0.7, Math.max(inkMix, washMix));
   return {
     background,
     chromeBackground,
     ink,
-    muted: mixRgb(chromeBackground, ink, 0.56),
+    muted: mixRgb(chromeBackground, ink, mutedMix),
     accent,
     accentText,
     accentCarrier,
