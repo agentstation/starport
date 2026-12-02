@@ -127,16 +127,17 @@ A model that returns the video in one response works differently. Its submit cal
      jq '{status, asset_status, polling_status, submission_status, error}' job.json
    ```
 
-   Do the action for the values that the job shows:
+   Find the first line that agrees with the job, and do its action:
 
-   - `queued` or `in_progress`, or `asset_status` `pending` or `retry`: read the job again.
-   - `"polling_status": "paused"`: send `POST /v1/videos/$VIDEO_ID/reconcile`, and then read the job again.
-   - `"submission_status": "unconfirmed"`: refer to [Polling](#polling).
-   - `completed` and `"asset_status": "stored"`: go to step 3.
-   - `failed` or `cancelled`: stop. `error.message` tells why.
-   - `"asset_status": "expired"`: stop. The retention time of the video ended.
-   - `"asset_status": "blocked"`: stop. The operator did not approve the origin of the video in `STARPORT_JOBS_ASSET_DOWNLOAD_ORIGINS`.
-   - `"asset_status": "invalid"`: stop. The provider gave no usable video, or the video is larger than `STARPORT_JOBS_MAX_ASSET_BYTES`.
+   1. `"submission_status": "unconfirmed"`: refer to [Polling](#polling). Do not submit again.
+   2. `"polling_status": "paused"`: a read no longer asks the provider. Send `POST /v1/videos/$VIDEO_ID/reconcile`, and use this list with the job that it returns. While the job stays paused, send it again after some minutes.
+   3. `failed` or `cancelled`: stop. `error.message` tells why.
+   4. `completed` and `"asset_status": "stored"`: go to step 3.
+   5. `"asset_status": "expired"`: stop. The retention time of the video ended.
+   6. `"asset_status": "blocked"`: stop. The operator did not approve the origin of the video in `STARPORT_JOBS_ASSET_DOWNLOAD_ORIGINS`.
+   7. `"asset_status": "invalid"`: stop. The provider gave no usable video, or the video is larger than `STARPORT_JOBS_MAX_ASSET_BYTES`.
+   8. `completed` with no `asset_status`: each read tries the download again. After 10 reads with no change, tell the operator the job ID.
+   9. `queued` or `in_progress`, or `asset_status` `pending` or `retry`: read the job again.
 
 3. When the job shows `"status": "completed"` and `"asset_status": "stored"`, download the video:
 
@@ -147,7 +148,7 @@ A model that returns the video in one response works differently. Its submit cal
      "$STARPORT_URL/v1/videos/$VIDEO_ID/content"
    ```
 
-**Expected result:** Step 1 shows the status `200` and an ID that starts with `job-`. Step 2 shows `"status": "completed"` and `"asset_status": "stored"`. Step 3 writes the video to `video.mp4`. These results are derived from the code.
+**Expected result:** Step 1 shows the status `200` and an ID that starts with `job-`. Step 2 shows `"status": "completed"` and `"asset_status": "stored"`. Step 3 writes the video to `video.mp4`.
 
 **If it fails:**
 
