@@ -17,7 +17,7 @@ Run these commands before you start the server. They change no state.
 | --- | --- |
 | `starport doctor --probe --json` | Each failed startup check. It opens configured storage in read-only mode. |
 | `starport config validate` | Configuration errors |
-| `starport config show` | The effective configuration with secrets redacted |
+| `starport config show` | The environment and file configuration of this process, with secrets redacted. Refer to [Inspect the configuration](../configure/index.md#inspect-the-configuration). |
 | `starport config paths --files --inspect --json` | Each managed file and its recovery policy |
 | `starport config effective` | Each catalog setting with its authority, origin, and revision |
 
@@ -43,7 +43,7 @@ Each metric name starts with `starport_`. Labels name the protocol, operation, p
 
 ## Traces
 
-Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_ENDPOINT`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. These names have no `STARPORT_` prefix. The service name is always `starport`. Starport samples each trace that has no parent, and it follows the sampling decision of an inbound parent.
+Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_ENDPOINT`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. The service name is always `starport`. Starport samples each trace that has no parent, and it follows the sampling decision of an inbound parent.
 
 One chat request makes the spans `starport.request`, `starport.route_plan`, `starport.attempt`, and `starport.provider_call`. An inbound W3C `traceparent` header continues the trace of the caller.
 
@@ -99,7 +99,6 @@ Delivery is asynchronous and never blocks a request. Each event gets three attem
 
 **Before you start:**
 
-- Get an admin gateway API key in `$STARPORT_ADMIN_KEY`.
 - Set `STARPORT_TELEMETRY_USAGE_EXPORT` to a file path, for example `/var/lib/starport/usage.ndjson`. This procedure uses the file in `$USAGE_FILE`.
 - Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of your OpenTelemetry collector.
 - Set `STARPORT_EVENTS_WEBHOOK_URLS` and `STARPORT_EVENTS_WEBHOOK_SECRET`. Use a receiver that keeps the raw body and the `X-Starport-Signature` header of each delivery.
@@ -115,8 +114,8 @@ Delivery is asynchronous and never blocks a request. Each event gets three attem
 
 ```bash
 curl -fsS "$STARPORT_URL/metrics" | grep -c '^starport_'
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/webhooks" | jq '{configured, queue, dead_letters}'
+curl --fail-with-body -sS -o webhooks.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/webhooks" && jq '{configured, queue, dead_letters}' webhooks.json
 
 REQUEST_ID="signals-$(date +%s)-$RANDOM"
 TRACE_ID=$(openssl rand -hex 16)
@@ -146,7 +145,7 @@ fi
 
 **Verification:**
 
-1. Find the sink line and the activity export row of your request ID. The sink writes its buffer each 5 seconds. Starport writes the durable record in the background, so the loop reads the export up to 10 times, with 1 second between reads:
+1. Find the sink line and the activity export row of your request ID. Starport writes the durable record in the background, so the loop reads the export up to 10 times, with 1 second between reads:
 
    ```bash
    sleep 6
@@ -162,7 +161,7 @@ fi
 
    Each command prints one line with your request ID. The two lines are the same.
 
-2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. A response from the cache has no provider call, so its trace has no child spans.
+2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. An exact cache hit has no child spans. A semantic cache lookup sends an embedding request, so its trace can have these spans.
 
 3. At the receiver, find the `key.created` delivery. Its `data.key_id` is `$KEY_ID`. Save its raw body in `body.json` and its header value in `$SIGNATURE`. Then compute the signature:
 
