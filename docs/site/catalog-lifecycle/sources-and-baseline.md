@@ -32,7 +32,7 @@ Each Starport binary contains an embedded catalog baseline. The startup policy d
 | `require_authority` | Keep diagnostics. Refuse new inference until the configured authority permits it. |
 | `prefer_local` | Start from the retained catalog or the baseline. |
 
-While the gateway serves the baseline, `runtime.fallback` is `true` in the admin catalog status. The accepted head is the restart bootstrap. A gateway that cannot reach its source still routes on its last accepted head.
+While the gateway serves the baseline, `runtime.fallback` is `true` in the admin catalog status. The accepted head is the newest generation that Starport validated and routes on. A restart starts from it. A gateway that cannot reach its source still routes on its last accepted head. With the `require_authority` startup policy, the gateway keeps that head but refuses new requests after the authority permission expires. Refer to [Authority](observations-and-authority.md#authority).
 
 ## The publication channel
 
@@ -50,47 +50,55 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
 | `freshness.channel` | The origin publication, through each hop |
 | `freshness.source_check` | The last check of the source by this instance |
 
-`STARPORT_CATALOG_SOURCE_MAX_AGE` sets the stale age. The default is `6h`. Each polling hop adds one poll interval to the channel age. A local provider observation does not reset the channel age.
+`STARPORT_CATALOG_SOURCE_MAX_AGE` sets the freshness threshold. The default is `6h`. A `freshness.channel` age at or above the threshold grades as `warn`. Starmap derives the `critical` threshold from it at five thirds of the value, so the default `6h` gives `10h`. The setting does not refuse a generation. Each polling hop adds one poll interval to the channel age. A local provider observation does not reset the channel age.
 
 ## Select a source
 
-### Audience
+**Audience:** An operator who selects where a gateway gets its catalog.
 
-An operator who selects where a gateway gets its catalog.
-
-### Before you start
+**Before you start:**
 
 - Decide on a topology. Refer to [Catalog source topologies](../architecture/topologies.md).
 - For a `starmap` source, get the server URL and a source API key.
+- Set `$STARPORT_URL` to the gateway address, for example `http://127.0.0.1:7827`.
+- Get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
-### Steps
+**Steps:**
 
 1. Set `STARPORT_CATALOG_SOURCE` to the source kind.
 2. Set the URL, repository, or credential that the table names.
 3. Set `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` if `prefer_source` is not correct.
-4. Run `starport config validate --json`.
+4. Validate the configuration.
+
+   ```bash
+   starport config validate --json
+   ```
+
 5. Restart the gateway.
+6. Read the source kind and the fallback flag.
 
-### Expected result
+   ```bash
+   curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
+     | jq '.runtime.source_kind, .runtime.fallback'
+   ```
 
-The admin catalog status shows the selected kind in `runtime.source_kind`. After the first read, `runtime.fallback` is `false`.
-
-### Verification
-
-```bash
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" <gateway-url>/api/v1/admin/catalog/status | jq '.runtime.source_kind, .runtime.fallback'
-```
+**Expected result:** The admin catalog status shows the selected kind in `runtime.source_kind`. For a `public`, `github`, `starmap`, or `file` source, `runtime.fallback` is `false` after the first successful read. For a `starmap` source, the last command prints this:
 
 ```text
 "starmap"
 false
 ```
 
-### If it fails
+For the `embedded` source, `runtime.fallback` stays `true`, because the runtime has no upstream source. The last command prints this:
 
-An unknown source kind stops the start. A `starmap` or `file` source with no URL stops the start. For a stale source, read [Catalog failures](../troubleshoot/catalog-failures.md).
+```text
+"embedded"
+true
+```
 
-### Related settings
+**If it fails:** An unknown source kind stops the start. A `starmap` or `file` source with no URL stops the start. For a stale source, read [Catalog failures](../troubleshoot/catalog-failures.md).
+
+**Related settings:**
 
 - `STARPORT_CATALOG_STARTUP_SPREAD` spreads the first source read of a fleet. The default is `15m`.
 - `STARPORT_CATALOG_TRANSFER_IDLE_TIMEOUT` ends a transfer that stops. The default is `2m`.
