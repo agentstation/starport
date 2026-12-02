@@ -767,6 +767,23 @@
   }
 }
 
+/* On a phone the two columns of the six tabs need the full row: beside the
+   copy control, the longest labels clip. The copy control takes the row
+   below, at its end. */
+@media (max-width: 479px) {
+  .splash .beat-final .install-head {
+    flex-wrap: wrap;
+  }
+
+  .splash .beat-final .install-tabs {
+    flex: 1 0 100%;
+  }
+
+  .splash .beat-final .install-copy {
+    margin-left: auto;
+  }
+}
+
 .splash .final-actions {
   margin-top: 20px;
 }
