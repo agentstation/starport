@@ -67,22 +67,34 @@ STARPORT_SEMANTIC_CACHE_MAX_ENTRIES=128
 
 Each request must also opt in with the `X-Semantic-Cache: true` header. Only a request that the exact cache can keep is eligible. Each lookup sends an embedding request through the routing of the account, and that request has its own usage record. An embedding or index failure does not stop the request. The gateway then sends the request to the provider.
 
-**Check a paraphrase match.** Set `STARPORT_URL`, `STARPORT_API_KEY` (a gateway API key with the `chat:write` scope), and `MODEL` (a chat model). Send a question, and then send a paraphrase of it:
+**Check a paraphrase match.** Set `STARPORT_URL`, `STARPORT_API_KEY` (a gateway API key with the `chat:write` scope), and `MODEL` (a chat model). The questions contain a new tag, so an earlier run cannot answer them. Send a question. Then send it again until the exact cache answers, so you know that the cache kept it. Then send a paraphrase:
 
 ```bash
 ask() {
-  curl -sS -o /dev/null -D - \
+  curl -sS -o /dev/null -D headers.txt \
     -H "Authorization: Bearer $STARPORT_API_KEY" \
     -H "Content-Type: application/json" \
     -H "X-Semantic-Cache: true" \
     -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}]}" \
-    "$STARPORT_URL/v1/chat/completions" | grep -i '^x-cache'
+    "$STARPORT_URL/v1/chat/completions" &&
+    grep -iE '^HTTP|^x-cache' headers.txt
 }
-ask "What is the capital city of France?"
-ask "What is the capital of France?"
+TAG="check-$(date +%s)-$RANDOM"
+ask "What is the capital city of France? Tag $TAG."
+for attempt in 1 2 3 4 5; do
+  sleep 1
+  ask "What is the capital city of France? Tag $TAG." > /dev/null
+  grep -qi '^x-cache: hit' headers.txt && echo "Cached after $attempt tries" && break
+done
+ask "What is the capital of France? Tag $TAG."
 ```
 
-**Expected result:** The first request prints `X-Cache: MISS`. The second request prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more. If the score of the pair is below the threshold, the second request is also a miss.
+**Expected result:** The first request prints `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more.
+
+**If it fails:**
+
+- The loop prints nothing: the cache did not keep the response. The cache can delay or drop a write. Look in the gateway log for `failed to cache response`, and check the cache service.
+- The paraphrase prints `X-Cache: MISS`: the score of the pair is below the threshold, or the embedding request failed. Read the usage record of the embedding request.
 
 ## Response headers
 
@@ -108,7 +120,7 @@ To mark a point, add `cache_control` with the type `ephemeral` to a text content
 }
 ```
 
-Starport adds estimated cost headers to a response when all of these conditions are true: the request has a `cache_control` marker, the request does not stream, the response came from the provider and not from the Starport response cache, and the catalog marks the offering as prompt-cache capable with a cache token price. The values are in USD:
+Starport adds estimated cost headers to a response when all of these conditions are true: the request has a `cache_control` marker, the request does not stream, the response came from the provider and not from the Starport response cache, the provider reported more than zero prompt tokens, and the catalog marks the offering as prompt-cache capable with a cache token price. The values are in USD:
 
 | Header | Value |
 | --- | --- |
@@ -118,7 +130,7 @@ Starport adds estimated cost headers to a response when all of these conditions 
 
 The headers do not show that the provider reused the prompt. The usage record of the request shows it: `tokens.cache_read` is the count of prompt tokens that the provider read from its cache, and `tokens.cache_write` is the count that it wrote. The usage cost uses these counts.
 
-**Check provider reuse.** Set `MODEL` to a model that the catalog marks as prompt-cache capable. The gateway API key needs the `chat:write` and `activity:read` scopes. Send two requests with the same marked prefix and a different question. Each question also contains the request ID. The exact response cache keys on the full request, so a request with a new question never gets a cached response, also when you run the check again. The check does not send `X-Semantic-Cache`, so the semantic cache does not answer. The reference text has 600 lines, about 6,000 tokens. That is more than the minimum prompt length that common providers require for a cache write. If the documentation of your provider gives a larger minimum, increase the line count:
+**Check provider reuse.** Set `MODEL` to a model that the catalog marks as prompt-cache capable. The gateway API key needs the `chat:write` and `activity:read` scopes. Send two requests with the same marked prefix and a different question. Each question also contains the request ID. The exact response cache keys on the full request, so a request with a new question never gets a cached response, also when you run the check again. The check does not send `X-Semantic-Cache`, so the semantic cache does not answer. Read the minimum cacheable prompt length of the model in the documentation of your provider. The reference text has 600 lines, about 6,000 tokens. If the minimum is larger, increase the line count:
 
 ```bash
 REFERENCE=$(for i in $(seq 1 600); do echo "Reference line $i of the shared policy text."; done)
@@ -131,12 +143,13 @@ ask_cached() {
       {role: "user", content: $question}
     ]
   }' > prompt-cache.json
-  curl -sS -o /dev/null -D - \
+  curl -sS -o /dev/null -D headers.txt \
     -H "Authorization: Bearer $STARPORT_API_KEY" \
     -H "Content-Type: application/json" \
     -H "X-Request-Id: $REQUEST_ID" \
     --data @prompt-cache.json \
-    "$STARPORT_URL/v1/chat/completions" | grep -iE '^HTTP|^x-cache'
+    "$STARPORT_URL/v1/chat/completions" &&
+    grep -iE '^HTTP|^x-cache' headers.txt
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
     curl --fail-with-body -sS \
       -H "Authorization: Bearer $STARPORT_API_KEY" \
@@ -152,7 +165,7 @@ ask_cached "Give the number of the last reference line."
 
 Starport writes each usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
 
-**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. When the catalog has a cache token price, each response has `X-Cache-Write-Cost`, and `X-Cache-Read-Cost: 0.000000`. They also have `X-Cache-Total-Cost` when the cache write price is more than zero. The `input` value of each record is more than the minimum prompt length of the provider. The second usage record shows `cache_read` more than zero when the provider reused the prefix. Some providers also show `cache_write` on the first record.
+**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. When the catalog has a cache token price, each response has `X-Cache-Write-Cost`, and `X-Cache-Read-Cost: 0.000000`. They also have `X-Cache-Total-Cost` when the cache write price is more than zero. The second usage record shows `cache_read` more than zero when the provider reused the prefix. Some providers also show `cache_write` on the first record.
 
 **If it fails:**
 
