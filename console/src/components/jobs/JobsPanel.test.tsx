@@ -276,10 +276,10 @@ test("an unconfirmed job tells an active owner from a passed owner deadline", as
   mount();
   const rows = await screen.findAllByTestId("job-row");
   const row = (id: string) => rows.find((candidate) => candidate.textContent?.includes(id)) as HTMLElement;
-  expect(within(row("job-active")).getByTestId("job-owner-pending").textContent).toContain("Waiting for the provider answer");
+  expect(within(row("job-active")).getByTestId("job-owner-pending").textContent).toContain("can record a provider answer until");
   expect(within(row("job-active")).queryByTestId("job-owner-passed")).toBeNull();
   const passed = within(row("job-lost")).getByTestId("job-owner-passed").textContent ?? "";
-  expect(passed).toContain("Ask an administrator to reconcile");
+  expect(passed).toContain("Give the job ID to an administrator");
   expect(passed).not.toMatch(/failed|succeeded|was charged/);
   expect(within(row("job-lost")).queryByTestId("job-owner-pending")).toBeNull();
   expect(screen.queryByRole("button", { name: "Check provider" })).toBeNull();

@@ -284,15 +284,14 @@ export function JobsPanel() {
                   )}
                   {job.owner_deadline_status === "not_reached" && (
                     <p data-testid="job-owner-pending" className="text-xs text-text-3">
-                      Waiting for the provider answer. The gateway can record it until{" "}
-                      {formatUnixTime(job.owner_deadline_at)}.
+                      The gateway can record a provider answer until {formatUnixTime(job.owner_deadline_at)}.
                     </p>
                   )}
                   {job.owner_deadline_status === "passed" && (
                     <p data-testid="job-owner-passed" className="text-xs text-text-3">
-                      The gateway recorded no provider answer before {formatUnixTime(job.owner_deadline_at)}. The
-                      provider can still have made and charged for this video. Ask an administrator to reconcile
-                      this job. Do not submit it again.
+                      The gateway can no longer record a provider answer. Its deadline was{" "}
+                      {formatUnixTime(job.owner_deadline_at)}. The provider can still have made and charged for this
+                      video. Give the job ID to an administrator. Do not submit it again.
                     </p>
                   )}
                   {job.status === "failed" && (

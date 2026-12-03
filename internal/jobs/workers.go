@@ -99,7 +99,8 @@ const (
 	// the provider answer. It does not prove that the worker still runs.
 	OwnerDeadlineNotReached = "not_reached"
 	// OwnerDeadlinePassed means no worker from the dispatch can record an
-	// answer. Only provider evidence that an administrator records closes the job.
+	// answer. A read can still close the job from an answer that the worker
+	// stored before the deadline.
 	OwnerDeadlinePassed = "passed"
 )
 
