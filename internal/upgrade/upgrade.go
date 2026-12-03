@@ -52,6 +52,10 @@ var (
 	ErrPathRemoved = errors.New("upgrade path is not registered in this release")
 	// ErrNotCompleted refuses a finish of an operation whose steps are not all done.
 	ErrNotCompleted = errors.New("upgrade operation is not complete")
+	// ErrGatewayNotStarted refuses a finish before the first gateway start on
+	// the upgraded stores used the publication permission that the approval
+	// granted.
+	ErrGatewayNotStarted = errors.New("start the gateway on the upgraded stores before upgrade finish")
 )
 
 // RecoveryState is the recovery witness part of a fingerprint.
@@ -472,8 +476,10 @@ func (r *Runner) Inspect(ctx context.Context, request Request) (Plan, error) {
 }
 
 // Finish removes the source records that a completed operation replaced. It
-// refuses an operation that is not complete. It ignores the request flags. A
-// repeated call removes nothing more.
+// refuses an operation that is not complete, and the path refuses before the
+// first gateway start on the upgraded stores (ErrGatewayNotStarted). A refusal
+// changes nothing. It ignores the request flags. A repeated call removes
+// nothing more.
 func (r *Runner) Finish(ctx context.Context, request Request) (FinishResult, error) {
 	request.Flags = nil
 	if err := request.Validate(); err != nil {

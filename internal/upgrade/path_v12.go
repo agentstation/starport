@@ -1083,10 +1083,14 @@ func (p *v12Path) restBoundary(ctx context.Context, operation *Operation) error 
 
 // finish deletes each captured unprefixed source key whose value is still the
 // captured value. It keeps a key that changed after the capture and counts a
-// key that is already absent.
+// key that is already absent. It refuses and changes nothing until the first
+// gateway start on the upgraded stores (gatewayStarted).
 func (p *v12Path) finish(ctx context.Context, operation *Operation) (FinishResult, error) {
 	s := p.stores
 	if err := s.validate(); err != nil {
+		return FinishResult{}, err
+	}
+	if err := p.gatewayStarted(ctx, operation); err != nil {
 		return FinishResult{}, err
 	}
 	source, ok, err := p.source(operation)
@@ -1130,6 +1134,33 @@ func (p *v12Path) finish(ctx context.Context, operation *Operation) (FinishResul
 		}
 	}
 	return result, nil
+}
+
+// gatewayStarted requires that a gateway started on the upgraded stores. The
+// first catalog publication of that start consumes the bootstrap permission
+// that this operation's approval granted (catalog FleetStore). The witness
+// must still hold this operation's approval, so a consumed permission of
+// another record does not count.
+func (p *v12Path) gatewayStarted(ctx context.Context, operation *Operation) error {
+	inspection, err := p.inspectApprove(ctx, operation)
+	if err != nil {
+		return err
+	}
+	if inspection.State != StepDone {
+		return fmt.Errorf("the recovery witness does not hold this operation's approval: %s", inspection.Reason)
+	}
+	current, err := p.stores.Witness.Current(ctx, p.stores.DeploymentID)
+	if err != nil {
+		return err
+	}
+	switch err := p.stores.Witness.CheckBootstrap(ctx, current); {
+	case err == nil:
+		return fmt.Errorf("%w: the first catalog publication has not used the approval", ErrGatewayNotStarted)
+	case errors.Is(err, recovery.ErrBootstrapConsumed):
+		return nil
+	default:
+		return fmt.Errorf("read the first-start record: %w", err)
+	}
 }
 
 // dry run

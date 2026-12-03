@@ -3,6 +3,7 @@ package upgrade
 import (
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,20 +41,37 @@ func expired(value string, now time.Time) bool {
 	return err == nil && millis > 0 && millis <= now.UnixMilli()
 }
 
+// refusedUnchanged checks that a refused finish changed no key (a key whose
+// absolute expiry passed may be absent), no SQL row count, no object, and not
+// the witness record.
+func (h *v12Harness) refusedUnchanged(t *testing.T, step string, before storeState, witness recovery.Record) {
+	t.Helper()
+	after := h.state(t)
+	if lost := keptKeys(before.Keys, after.Keys, time.Now()); len(lost) > 0 {
+		t.Errorf("the refused finish %s changed keys: %v", step, lost)
+	}
+	if !maps.Equal(before.SQL, after.SQL) || !maps.Equal(before.Objects, after.Objects) {
+		t.Errorf("the refused finish %s changed SQL rows or objects", step)
+	}
+	if current, err := h.stores.Witness.Current(t.Context(), v12DeploymentID); err != nil || current != witness {
+		t.Errorf("the witness after the refused finish %s = %+v, %v; want %+v", step, current, err, witness)
+	}
+}
+
 // TestFinishV12AfterApprove follows the plan's order: the operator rotates the
 // store credentials before run (decision Q6), run reaches approve, the first
 // gateway start consumes the bootstrap, and then finish runs.
 //
-// No code checks the credential rotation. The fence evidence is the
-// operator's free-text statement. The only authority change that the SU8
-// approval makes is the namespaced KV authority record and the open epoch-1
-// record with the approval evidence. Finish refuses before approve and while
-// the approve step is not recorded, because the status is not completed, so
-// the completed status is the gate.
+// No code records the credential rotation, so no code gates on it. Finish has
+// two gates: the operation status is completed, and the first gateway start on
+// the upgraded stores consumed the bootstrap permission of this operation's
+// approval. The test refuses each gate with no store change.
 //
-// After approve, finish deletes each unprefixed key whose value digest equals
-// the capture, keeps a key that changed after the capture, and changes no
-// namespaced key. A second call deletes nothing.
+// After the gates pass, finish deletes each unprefixed key whose value digest
+// equals the capture, keeps a key that changed after the capture, and changes
+// no namespaced key. A second call deletes nothing. When the witness no longer
+// holds this operation's approval (a recovery closed the epoch), finish
+// refuses.
 func TestFinishV12AfterApprove(t *testing.T) {
 	const operationID = "su5-finish"
 	h := newV12Harness(t)
@@ -70,9 +88,19 @@ func TestFinishV12AfterApprove(t *testing.T) {
 	}
 	h.mustRun(t, operationID)
 
-	// The first gateway start publishes the first catalog generation, which
-	// consumes the bootstrap grant of the approved record.
+	// Gate 2: the operation is completed, but no gateway started on the
+	// upgraded stores, so the bootstrap permission is unused.
 	record := h.opened(t)
+	before := h.state(t)
+	if _, err := h.runner.Finish(t.Context(), h.request(operationID)); !errors.Is(err, ErrGatewayNotStarted) {
+		t.Fatalf("finish before the first gateway start = %v; want %v", err, ErrGatewayNotStarted)
+	}
+	h.refusedUnchanged(t, "before the first gateway start", before, record)
+	h.opened(t)
+
+	// The first gateway start publishes the first catalog generation, which
+	// consumes the bootstrap grant of the approved record (catalog
+	// FleetStore.CommitPublication calls Witness.ConsumeBootstrap).
 	if err := h.stores.Witness.ConsumeBootstrap(t.Context(), record); err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +114,10 @@ func TestFinishV12AfterApprove(t *testing.T) {
 	}
 	// Change one captured key that does not expire, as a writer that the
 	// fence missed would.
-	before := h.f.keyspace(t)
+	keys := h.f.keyspace(t)
 	changed := ""
 	for _, key := range captured {
-		if value, ok := before[key.Key]; ok && strings.HasSuffix(value, " 0") {
+		if value, ok := keys[key.Key]; ok && strings.HasSuffix(value, " 0") {
 			changed = key.Key
 			break
 		}
@@ -98,7 +126,7 @@ func TestFinishV12AfterApprove(t *testing.T) {
 		t.Fatal("no captured key without an expiry")
 	}
 	h.f.setKey(t, changed, []byte("changed after the capture"))
-	before = h.f.keyspace(t)
+	keys = h.f.keyspace(t)
 
 	first, err := h.runner.Finish(t.Context(), h.request(operationID))
 	if err != nil {
@@ -109,7 +137,7 @@ func TestFinishV12AfterApprove(t *testing.T) {
 	// in no count.
 	expiring := 0
 	for _, key := range captured {
-		if value, ok := before[key.Key]; ok && expired(value, now) {
+		if value, ok := keys[key.Key]; ok && expired(value, now) {
 			expiring++
 		}
 	}
@@ -122,7 +150,7 @@ func TestFinishV12AfterApprove(t *testing.T) {
 	for _, key := range captured {
 		isCaptured[key.Key] = true
 	}
-	for key, value := range before {
+	for key, value := range keys {
 		got, present := after[key]
 		switch {
 		case key == changed:
@@ -140,7 +168,7 @@ func TestFinishV12AfterApprove(t *testing.T) {
 		}
 	}
 	for key := range after {
-		if _, ok := before[key]; !ok {
+		if _, ok := keys[key]; !ok {
 			t.Errorf("finish added %s", key)
 		}
 	}
@@ -159,4 +187,18 @@ func TestFinishV12AfterApprove(t *testing.T) {
 	if current, err := h.stores.Witness.Current(t.Context(), v12DeploymentID); err != nil || current != record {
 		t.Errorf("the witness after finish = %+v, %v; want %+v", current, err, record)
 	}
+
+	// A recovery that closes the epoch replaces this operation's approval.
+	// Finish then refuses, because the consumed permission is not this
+	// operation's proof of a gateway start.
+	closed, err := h.stores.Witness.Close(t.Context(), record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before = h.state(t)
+	if _, err := h.runner.Finish(t.Context(), h.request(operationID)); err == nil || errors.Is(err, ErrGatewayNotStarted) ||
+		!strings.Contains(err.Error(), "does not hold this operation's approval") {
+		t.Fatalf("finish after the epoch closed = %v; want the approval refusal", err)
+	}
+	h.refusedUnchanged(t, "after the epoch closed", before, closed)
 }
