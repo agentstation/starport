@@ -4,6 +4,7 @@ Status: **blocked at the proof step.** The path has its 9 steps, the prefix
 table, the `Stores` injection, `Runner.Inspect`, `Runner.Finish`, the
 rollback, and a fixture loader. On the v1.2.1 fixture, steps 1–7 pass. The
 proof step refuses each v1.2.1 file, because of a defect in another lane
+that also affects each v1.2.1 job asset
 (see "Blocking defect"). Thus the run does not reach approve, and the
 acceptance items that need approve are not met.
 
@@ -90,7 +91,7 @@ with `ErrUnknownFingerprint`.
 
 No step writes `.starport/import` or `.starport/adoption-closure`.
 
-## Blocking defect: v1.2.1 file bytes are unreadable after the layout move
+## Blocking defect: v1.2.1 objects are unreadable after the layout move
 
 v1.2.1 stored a file with `blobs.Put` and read it with `blobs.Get`
 (`git show v1.2.1:internal/files/service.go`, lines 223 and 310). The current
@@ -104,6 +105,19 @@ recovery check of a ready file calls `files.VerifyRecoveryRecord`, which calls
 `legacyBlobAddress(name)`, which is the mutable `objects/…` address, with no
 envelope. The SU4d files converter keeps the blob key. Thus, after the move,
 no v1.2.1 file is at the address where the current runtime reads it.
+
+Job assets have the same defect. v1.2.1 wrote an asset with `assets.Put` and
+read it with `assets.Get` (`git show v1.2.1:internal/jobs/asset.go`, lines 77
+and 116). The current `internal/jobs` reads assets with `ReadPublished` at 5
+sites (for example `internal/jobs/asset.go:147`). The fixture's 24-byte
+object `b1383fc3…` is a video asset, and it fails in the test below too. A
+fix for files only would stop at the next record.
+
+No current mechanism publishes a legacy object. `.starport/import` and
+`.starport/adoption-closure` are control records. The populated claim
+(`internal/blob/populated_claim.go:340`) only verifies objects that already
+carry the envelope and metadata. Thus decision 6, which forbids those
+records, does not cause the defect.
 
 Both lanes' tests hid this. The SU6 layout tests read with `Get`
 (`checkUpgradedReads`), and the SU4d tests seeded objects with `Publish`.
@@ -130,9 +144,9 @@ The same defect stops the path:
 
 Record `52c62c2e…` is the same file record that the census found at layer L2.
 
-A fix needs a change to the blob layout plan (map a file's blob key to the
-publication address with the envelope) or a publish step for each referenced
-file object. Both change blob semantics or the layout manifest, which other
+A fix needs a change to the blob layout plan (map each referenced file or
+asset key to the publication address with the envelope) or a publish step
+for each referenced object. Both change blob semantics or the layout manifest, which other
 lanes own. This lane did not make the fix. A publish in install-files would
 also put objects outside the layout manifest, so `RollbackUpgradeLayout`
 could not remove them.
@@ -147,9 +161,9 @@ readable.
 | # | Item | Result | Evidence |
 |---|---|---|---|
 | 1 | Run reaches approve with 0 refusals; current is open; CheckBootstrap permits | **not met** | `TestRunV12ReachesApprove` fails at the proof step (blocking defect). Steps 1–7 pass. |
-| 2 | Each of the 9 steps survives an exit after the step; a resume gives the same converted digest and approved record | **not tested** | Blocked: the path does not reach approve, and the install-files design will change with the fix. |
+| 2 | Each of the 9 steps survives an exit after the step; a resume gives the same converted digest and approved record | **not tested** | Blocked for steps 7–9. A resume through steps 1–7 does not depend on the proof step, but this lane did not write that test. |
 | 3 | A `{starport:` key before capture refuses with no change; an unlisted prefix refuses | **met** | `TestRunV12RefusesNamespacedKey`: a namespaced key added after the fence refuses the resume, and a new run gets `ErrUnknownFingerprint`; the keyspace, SQL row counts, and objects are equal before and after. `TestRunV12RefusesUnlistedPrefix`: the fence refuses with the key digest, and no store changes. `TestConvertRouteV12RefusesByDigest`: unlisted and output-only prefixes refuse by digest. |
-| 4 | Rollback before approve: no namespaced key, no receipt, flat objects back, a state that a fingerprint accepts; rollback after approve refuses | **not tested** | Blocked by the same defect. |
+| 4 | Rollback before approve: no namespaced key, no receipt, flat objects back, a state that a fingerprint accepts; rollback after approve refuses | **not tested** | A rollback after install-files does not depend on the proof step, but this lane did not write that test. A rollback after approve is blocked. |
 | 4b | Team rows as before convert | **not met** | By decision 6, the rollback does not restore `team_budget_origins`. |
 | 5 | Run, rollback, Run with a new op ID reaches approve; a resume of the rolled-back op refuses and names `starport upgrade run` | **not met** | The second run cannot reach approve. The message is at `upgrade.go:272`. |
 | 6 | Inspect writes nothing | **met** | `TestInspectV12WritesNothing`: the keyspace (every key, value digest, and expiry), the SQL row count of each table, and the object list are equal before and after; the journal root is empty after. `TestRunV12RefusesUnlistedPrefix` runs Inspect and then Run with the same operation ID: the run opens the operation and reaches the fence step. |
@@ -176,7 +190,29 @@ All commands ran in the worktree with the store variables set.
 | `bash scripts/verify-package-layout.sh` | exit 0 |
 | `bash scripts/verify-dependency-direction.sh` | exit 0, 6 passed |
 | `bash scripts/verify-doc-links.sh` | exit 0 |
+| `go test ./internal/upgrade -count=1 -v -timeout 10m` on HEAD `527c7402`, with no store variables | exit 0: 40 pass, 14 skip |
 
+The store-backed counts above ran before the lint fixes in commit
+`527c7402`. Those fixes rename identifiers only (two constants, one local
+variable, and one unused method removed). After them, the build, `make lint`,
+and the unit tests ran on HEAD. The stores were removed before a second
+store-backed run.
+
+CI cannot read the fixture, so the two failing tests skip in CI. A green CI
+does not show the blocker.
+
+### Code that no test has executed
+
+`rollback`, `finish`, `inspectApprove`, `applyApprove`, `verifyApprove`, and
+the part of `applyProof` after the reference check of the proof bundle have
+never executed. The rolled-back resume message has not executed either.
+
+These tests do not depend on the fix, and this lane can write them while
+the blocker is fixed:
+
+- an exit after each of steps 1–7, then a resume;
+- a rollback after install-files, then the fingerprint check;
+- a resume of the rolled-back operation, which names `starport upgrade run`.
 ## Findings that change the plan
 
 1. **Blocking: v1.2.1 file bytes are unreadable after the layout move.** See
@@ -197,4 +233,6 @@ All commands ran in the worktree with the store variables set.
 8. Before this lane's fix, a key in this deployment's namespace that a writer
    added after the fence was not seen on a resume until a later step, after
    the SQL steps had run. The fence now refuses it until the conversion is
-   done.
+   done (`path_v12.go:243`). This extends decision 3: until the conversion
+   is done, the fence Inspect on a resume also runs `Enumerate` through
+   `Stores.namespaced`.
