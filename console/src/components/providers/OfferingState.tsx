@@ -37,8 +37,8 @@ export function termLabel(value: string | undefined): string {
 }
 
 // NOT_CHECKED is the circuit a page shows when no credential exists for the
-// provider. The gateway sends no request without one, so a circuit that
-// reads healthy would claim a check that never ran.
+// provider. With no credential no request tests the circuit, so a circuit
+// that reads healthy would claim a check that never ran.
 export const NOT_CHECKED = "not_checked";
 
 export function circuitWords(state: string | undefined): StateWords {
@@ -51,10 +51,12 @@ export function routingWords(state: string | undefined): StateWords {
   return ROUTINGS[state ?? "unknown"] ?? { label: termLabel(state), tone: "neutral" };
 }
 
-// credentialExists reports whether the operator holds any credential for a
-// provider, usable or not. A denied or invalid credential still exists, and
-// its circuit records the failures it met; only an absent one leaves the
-// circuit unchecked.
+// credentialExists reports whether the runtime status names a credential
+// for a provider, usable or not. A denied or invalid credential still
+// exists, and its circuit records the failures it met. The runtime status
+// reports the environment credential alone: a page that can read the shared
+// plane adds it (the provider detail does), and one that cannot reads only
+// this answer.
 export function credentialExists(
   credential: { state?: string; usable?: boolean } | undefined,
 ): boolean {

@@ -1,9 +1,19 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
+import { HealthBadge, type ProviderHealth } from "@/components/providers/ProviderCard";
+import {
+  CircuitPill,
+  circuitWords,
+  NOT_CHECKED,
+  RoutingPill,
+  routingWords,
+  termLabel,
+} from "@/components/providers/OfferingState";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import { ExternalLink } from "@/components/ui/ExternalLink";
 import { FacetFilter, type FacetOption } from "@/components/ui/FacetFilter";
+import { MiddleTruncate } from "@/components/ui/MiddleTruncate";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import type {
   ActivityRecord,
@@ -13,38 +23,6 @@ import type {
 } from "@/lib/api";
 import { formatCount, formatMs } from "@/lib/format";
 import { cn } from "@/lib/utils";
-
-// One circuit vocabulary (internal/availability): healthy and half_open
-// admit attempts; open and unavailable reject them.
-const CIRCUIT_TONES: Record<string, string> = {
-  healthy: "bg-success-tint text-success",
-  half_open: "bg-warning-tint text-warning",
-  open: "bg-error-tint text-error",
-  unavailable: "bg-bg-raised text-text-3",
-};
-
-function CircuitChip({ state }: { state: string | undefined }) {
-  const value = state ?? "unknown";
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 items-center whitespace-nowrap rounded-xs px-1.5 text-xs font-medium",
-        CIRCUIT_TONES[value] ?? "bg-bg-raised text-text-3",
-      )}
-    >
-      {value.replaceAll("_", " ")}
-    </span>
-  );
-}
-
-// One routing vocabulary (internal/providers/state): routable offerings carry
-// a route, unroutable ones name the filter that dropped them, and unknown
-// means no planning generation has covered the offering yet.
-const ROUTING_TONES: Record<string, string> = {
-  routable: "bg-success-tint text-success",
-  unroutable: "bg-warning-tint text-warning",
-  unknown: "bg-bg-raised text-text-3",
-};
 
 // ROUTING_EXPLANATIONS say in words why the planner dropped an offering.
 // The keys are the reason codes internal/app maps from the planner's
@@ -64,21 +42,7 @@ export function routingExplanation(reason: string | undefined): string {
   if (!reason) return "The planner produced no route for this offering.";
   return (
     ROUTING_EXPLANATIONS[reason] ??
-    `The planner dropped this offering: ${reason.replaceAll("_", " ")}.`
-  );
-}
-
-function RoutingChip({ routing }: { routing: ProviderOfferingStatus["routing"] }) {
-  const state = routing?.state ?? "unknown";
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 items-center whitespace-nowrap rounded-xs px-1.5 text-xs font-medium",
-        ROUTING_TONES[state] ?? "bg-bg-raised text-text-3",
-      )}
-    >
-      {state.replaceAll("_", " ")}
-    </span>
+    `The planner dropped this offering: ${termLabel(reason).toLowerCase()}.`
   );
 }
 
@@ -87,7 +51,7 @@ function RoutingChip({ routing }: { routing: ProviderOfferingStatus["routing"] }
 // A chip that read "unroutable · operation unsupported" gave the reader a
 // code to decode; the Reason column says what the code means.
 export function offeringReason(offering: ProviderOfferingStatus): string {
-  if (offering.reason) return offering.reason.replaceAll("_", " ");
+  if (offering.reason) return termLabel(offering.reason);
   if (offering.routing?.state === "unroutable") {
     return routingExplanation(offering.routing.reason);
   }
@@ -174,7 +138,7 @@ export function PolicySummary({
       <dl className="flex flex-col divide-y divide-border-1 rounded-md border border-border-1 bg-bg-panel">
         {facts.map((fact) => (
           <div key={fact.label} className="flex gap-4 px-4 py-2.5">
-            <dt className="w-32 shrink-0 text-sm text-text-4">{fact.label}</dt>
+            <dt className="w-32 shrink-0 text-sm text-text-3">{fact.label}</dt>
             <dd className="min-w-0 text-sm text-text-2">
               {fact.href ? (
                 <ExternalLink
@@ -355,7 +319,7 @@ export function circuitBreakdown(
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs text-text-4">{label}</span>
+      <span className="text-xs text-text-3">{label}</span>
       <span className="text-sm tabular-nums text-text-1">{value}</span>
     </div>
   );
@@ -365,11 +329,20 @@ export function HealthPanel({
   offerings,
   records,
   activityFailed = false,
+  health,
+  checked = true,
 }: {
   offerings: ProviderOfferingStatus[];
   records: ActivityRecord[] | undefined;
   // The activity read failed, so the missing stats are not an empty hour.
   activityFailed?: boolean;
+  // health is the verdict the page header shows. The panel leads with the
+  // same verdict, so its circuit counts read as the detail under it and
+  // never as a second, contradicting status.
+  health?: ProviderHealth;
+  // checked is false when no credential exists for the provider: no request
+  // has tested a circuit, so the counts would claim a check that never ran.
+  checked?: boolean;
 }) {
   const stats = records ? activityStats(records) : undefined;
   return (
@@ -377,20 +350,37 @@ export function HealthPanel({
       data-testid="health-panel"
       className="flex flex-col gap-3 rounded-md border border-border-1 bg-bg-panel p-4"
     >
-      <h2 className="text-sm font-medium text-text-2">
-        Health
-      </h2>
-      <div className="flex flex-wrap items-center gap-2">
-        {circuitBreakdown(offerings).map(([state, count]) => (
-          <span key={state} className="flex items-center gap-1.5 text-sm text-text-2">
-            <CircuitChip state={state} />
-            <span className="tabular-nums">{formatCount(count)}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-text-2">
+          Health
+        </h2>
+        {health && <HealthBadge health={health} />}
+      </div>
+      <div data-testid="circuit-breakdown" className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-text-3">Circuits</span>
+        {offerings.length > 0 && !checked && (
+          <span className="flex items-center gap-1.5 text-sm text-text-2">
+            <CircuitPill state={NOT_CHECKED} />
+            <span className="tabular-nums">{formatCount(offerings.length)}</span>
           </span>
-        ))}
+        )}
+        {checked &&
+          circuitBreakdown(offerings).map(([state, count]) => (
+            <span key={state} className="flex items-center gap-1.5 text-sm text-text-2">
+              <CircuitPill state={state} />
+              <span className="tabular-nums">{formatCount(count)}</span>
+            </span>
+          ))}
         {offerings.length === 0 && (
           <span className="text-sm text-text-3">No offerings reported.</span>
         )}
       </div>
+      {offerings.length > 0 && !checked && (
+        <p className="text-sm text-text-3">
+          No credential is set for this provider, so no request has tested
+          these offerings.
+        </p>
+      )}
       {(() => {
         const reach = reachableSummary(offerings);
         if (reach.known === 0) return null;
@@ -440,7 +430,7 @@ export function HealthPanel({
 
 const offeringColumns = dataColumns<ProviderOfferingStatus>();
 
-function offeringColumnsFor(providerId: string) {
+function offeringColumnsFor(providerId: string, checked: boolean) {
   return offeringColumns.columns([
     offeringColumns.accessor("provider_model_id", {
       id: "model",
@@ -453,27 +443,28 @@ function offeringColumnsFor(providerId: string) {
         <Link
           to="/models"
           search={{ provider: providerId, q: getValue() }}
-          className="font-mono text-xs text-text-1 transition-colors duration-150 ease-standard hover:text-accent-link"
+          className="flex min-w-0 items-center text-text-1 transition-colors duration-150 ease-standard hover:text-accent-link max-md:-my-2.5 max-md:min-h-11"
         >
-          {getValue()}
+          <MiddleTruncate value={getValue()} tail={8} />
         </Link>
       ),
     }),
-    offeringColumns.accessor((row) => row.state ?? "unknown", {
+    offeringColumns.accessor((row) => circuitOf(row, checked), {
       id: "circuit",
       header: "Circuit",
       sortFn: "alphanumeric",
       size: 120,
       minSize: 100,
-      cell: ({ row }) => <CircuitChip state={row.original.state} />,
+      cell: ({ getValue }) => <CircuitPill state={getValue()} />,
     }),
-    offeringColumns.accessor((row) => row.routing?.state ?? "unknown", {
+    offeringColumns.accessor(routingOf, {
       id: "routing",
       header: "Routing",
       sortFn: "alphanumeric",
       size: 120,
       minSize: 100,
-      cell: ({ row }) => <RoutingChip routing={row.original.routing} />,
+      meta: { priority: 1 },
+      cell: ({ getValue }) => <RoutingPill state={getValue()} />,
     }),
     offeringColumns.accessor(offeringReason, {
       id: "reason",
@@ -481,14 +472,11 @@ function offeringColumnsFor(providerId: string) {
       sortFn: "alphanumeric",
       size: 320,
       minSize: 160,
-      meta: { flex: true },
+      meta: { flex: true, priority: 2 },
       cell: ({ getValue }) => (
         <span
           title={getValue() || undefined}
-          className={cn(
-            "block min-w-0 truncate text-xs",
-            getValue() ? "text-text-3" : "text-text-4",
-          )}
+          className="block min-w-0 truncate text-xs text-text-3"
         >
           {getValue() || "\u2014"}
         </span>
@@ -502,6 +490,7 @@ function offeringColumnsFor(providerId: string) {
 function facetOptions(
   offerings: ProviderOfferingStatus[],
   read: (offering: ProviderOfferingStatus) => string,
+  words: (value: string) => { label: string },
 ): FacetOption[] {
   const counts = new Map<string, number>();
   for (const offering of offerings) {
@@ -510,31 +499,38 @@ function facetOptions(
   }
   return [...counts.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([value, count]) => ({ value, label: value.replaceAll("_", " "), count }));
+    .map(([value, count]) => ({ value, label: words(value).label, count }));
 }
 
-const circuitOf = (offering: ProviderOfferingStatus) => offering.state ?? "unknown";
+// An offering of a provider with no credential reads Not checked, in the
+// cell and in the facet alike, whatever its circuit records.
+const circuitOf = (offering: ProviderOfferingStatus, checked: boolean) =>
+  checked ? (offering.state ?? "unknown") : NOT_CHECKED;
 const routingOf = (offering: ProviderOfferingStatus) =>
   offering.routing?.state ?? "unknown";
 
 export function OfferingsTable({
   providerId,
   offerings,
+  checked = true,
 }: {
   providerId: string;
   offerings: ProviderOfferingStatus[];
+  // checked is false when no credential exists for the provider.
+  checked?: boolean;
 }) {
   const [circuits, setCircuits] = useState<string[]>([]);
   const [routings, setRoutings] = useState<string[]>([]);
-  const columns = useMemo(() => offeringColumnsFor(providerId), [providerId]);
+  const columns = useMemo(() => offeringColumnsFor(providerId, checked), [providerId, checked]);
+  const circuitRead = (offering: ProviderOfferingStatus) => circuitOf(offering, checked);
   const visible = useMemo(
     () =>
       offerings.filter(
         (offering) =>
-          (circuits.length === 0 || circuits.includes(circuitOf(offering))) &&
+          (circuits.length === 0 || circuits.includes(circuitOf(offering, checked))) &&
           (routings.length === 0 || routings.includes(routingOf(offering))),
       ),
-    [offerings, circuits, routings],
+    [offerings, circuits, routings, checked],
   );
   if (offerings.length === 0) return null;
   return (
@@ -543,18 +539,18 @@ export function OfferingsTable({
         <h2 className="text-sm font-medium text-text-2">
           Served models
         </h2>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <FacetFilter
             label="Circuit"
             searchable={false}
-            options={facetOptions(offerings, circuitOf)}
+            options={facetOptions(offerings, circuitRead, circuitWords)}
             selected={circuits}
             onChange={setCircuits}
           />
           <FacetFilter
             label="Routing"
             searchable={false}
-            options={facetOptions(offerings, routingOf)}
+            options={facetOptions(offerings, routingOf, routingWords)}
             selected={routings}
             onChange={setRoutings}
           />

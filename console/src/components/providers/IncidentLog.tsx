@@ -1,11 +1,12 @@
 import { Activity } from "lucide-react";
 import { useState } from "react";
 
+import { termLabel } from "@/components/providers/OfferingState";
 import { ExternalLink } from "@/components/ui/ExternalLink";
+import { Pill, type PillTone } from "@/components/ui/Pill";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import type { ObservedIncidentTransition, ProviderIncidentLog } from "@/lib/api";
 import { formatCount, formatRelativeTime } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 // The section shows the newest incidents and folds the rest behind one
 // control, so a rough quarter does not push the offerings table off screen.
@@ -15,25 +16,16 @@ const visibleIncidents = 5;
 // as errors, minor as a warning, none as quiet. A wire that states no
 // severity said only that something happened, so the chip stays neutral
 // rather than guessing a level.
-const SEVERITY_TONES: Record<string, string> = {
-  critical: "bg-error-tint text-error",
-  major: "bg-error-tint text-error",
-  minor: "bg-warning-tint text-warning",
-  none: "bg-bg-raised text-text-3",
+const SEVERITY_TONES: Record<string, PillTone> = {
+  critical: "error",
+  major: "error",
+  minor: "warning",
+  none: "neutral",
 };
 
 function SeverityChip({ indicator }: { indicator: string | undefined }) {
   const label = indicator || "incident";
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-xs px-1.5 text-xs font-medium",
-        SEVERITY_TONES[label] ?? "bg-bg-raised text-text-3",
-      )}
-    >
-      {label}
-    </span>
-  );
+  return <Pill tone={SEVERITY_TONES[label] ?? "neutral"}>{termLabel(label)}</Pill>;
 }
 
 // incidentTiming phrases one incident's lifespan from what the provider
@@ -87,10 +79,10 @@ function IncidentEntry({
         )}
       </div>
       {(timing || incident.status) && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           {timing}
           {timing && incident.status ? " · " : ""}
-          {incident.status}
+          {incident.status && termLabel(incident.status).toLowerCase()}
         </p>
       )}
       {incident.update && (
@@ -133,9 +125,7 @@ function ObservedTransitions({
             className="flex items-center gap-2 text-sm"
           >
             {transition.indicator === "none" ? (
-              <span className="inline-flex h-5 shrink-0 items-center rounded-xs bg-success-tint px-1.5 text-xs font-medium text-success">
-                cleared
-              </span>
+              <Pill tone="success">Cleared</Pill>
             ) : (
               <SeverityChip indicator={transition.indicator} />
             )}
@@ -147,7 +137,7 @@ function ObservedTransitions({
             </span>
             <RelativeTime
               iso={transition.observed_at}
-              className="ml-auto shrink-0 text-xs tabular-nums text-text-4"
+              className="ml-auto shrink-0 text-xs tabular-nums text-text-3"
             />
           </li>
         ))}

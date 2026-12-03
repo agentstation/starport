@@ -290,6 +290,45 @@ test("states when the last hour carried no requests", () => {
   ).toBeDefined();
 });
 
+// The panel leads with the verdict the page header shows, so a degraded
+// provider never reads healthy in its own health panel.
+test("leads the health panel with the header verdict", () => {
+  render(
+    <HealthPanel
+      offerings={[
+        { provider_model_id: "a", state: "healthy", routing: { state: "routable" } },
+        {
+          provider_model_id: "b",
+          state: "healthy",
+          routing: { state: "unroutable", reason: "operation_unsupported" },
+        },
+      ]}
+      records={[]}
+      health={{ state: "degraded", label: "degraded" }}
+    />,
+  );
+
+  expect(screen.getByTestId("health-badge").textContent).toBe("degraded");
+  expect(screen.getByTestId("circuit-breakdown").textContent).toContain("Circuits");
+});
+
+test("reads the circuits as Not checked when no credential exists", () => {
+  render(
+    <HealthPanel
+      offerings={[
+        { provider_model_id: "a", state: "healthy" },
+        { provider_model_id: "b", state: "healthy" },
+      ]}
+      records={[]}
+      checked={false}
+    />,
+  );
+
+  const breakdown = screen.getByTestId("circuit-breakdown");
+  expect(breakdown.textContent).toContain("Not checked");
+  expect(breakdown.textContent).not.toContain("Healthy");
+});
+
 test("renders window stats when the provider served requests", () => {
   render(
     <HealthPanel
@@ -318,8 +357,48 @@ test("links each offering into the provider-filtered models list", () => {
   expect(
     screen.getByText("llama-3.3-70b").closest("a")?.getAttribute("href"),
   ).toBe("/models?provider=groq&q=llama-3.3-70b");
-  expect(screen.getByText("rate limited")).toBeDefined();
-  expect(screen.getByText("open")).toBeDefined();
+  expect(screen.getByText("Rate limited")).toBeDefined();
+  expect(screen.getByText("Open")).toBeDefined();
+});
+
+// No wire value reaches the table: circuits, routing verdicts, and reasons
+// all read as words.
+test("shows no wire value with an underscore in the offerings table", () => {
+  render(
+    <OfferingsTable
+      providerId="groq"
+      offerings={[
+        { provider_model_id: "a", state: "half_open", reason: "provider_unreachable" },
+        {
+          provider_model_id: "b",
+          state: "healthy",
+          routing: { state: "unroutable", reason: "operation_unsupported" },
+        },
+      ]}
+    />,
+  );
+
+  const table = screen.getByRole("table", { name: "Served models" });
+  expect(table.textContent).not.toMatch(/_/);
+  expect(screen.getByText("Half open")).toBeDefined();
+  expect(screen.getByText("Provider unreachable")).toBeDefined();
+});
+
+// With no credential, no request tested a circuit, so no cell claims one.
+test("reads every circuit as Not checked when no credential exists", () => {
+  render(
+    <OfferingsTable
+      providerId="groq"
+      checked={false}
+      offerings={[
+        { provider_model_id: "a", state: "healthy" },
+        { provider_model_id: "b", state: "healthy" },
+      ]}
+    />,
+  );
+
+  expect(screen.getAllByText("Not checked")).toHaveLength(2);
+  expect(screen.queryByText("Healthy")).toBeNull();
 });
 
 // --- Reachability: an offering the planner drops stays healthy, so circuit
@@ -381,7 +460,7 @@ test("names the filter that dropped an unroutable offering", () => {
     />,
   );
 
-  expect(screen.getByText("unroutable")).toBeDefined();
+  expect(screen.getByText("Unroutable")).toBeDefined();
   expect(
     screen.getByText("The offering serves no operation this gateway routes."),
   ).toBeDefined();

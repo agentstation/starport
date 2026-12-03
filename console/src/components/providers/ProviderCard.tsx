@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 
 import { EntityLogo } from "@/components/catalog/EntityLogo";
+import { credentialSourcePill, SourcePill } from "@/components/credentials/SourcePill";
+import { termLabel } from "@/components/providers/OfferingState";
 import type { ProviderCatalogEntry, ProviderRuntimeStatus } from "@/lib/api";
 import { formatCount, formatRelativeTime, providerLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -10,37 +12,22 @@ import { cn } from "@/lib/utils";
 // leads the detail header, so the two screens agree. The credential pill is
 // lifecycle and appears only when the credential needs attention: a healthy
 // card states its status exactly once.
-const CREDENTIAL_TONES: Record<string, string> = {
-  ready: "bg-success-tint text-success",
-  not_configured: "bg-bg-raised text-text-3",
-  refreshing: "bg-info-tint text-text-2",
-  denied: "bg-error-tint text-error",
-  invalid: "bg-error-tint text-error",
-  unavailable: "bg-warning-tint text-warning",
-};
-
 export function CredentialPill({
   credential,
 }: {
   credential: ProviderRuntimeStatus["operator_credential"];
 }) {
-  const state = credential?.state ?? "unknown";
-  const label =
-    state === "not_configured" ? "no credential" : state.replaceAll("_", " ");
+  const { label, tone } = credentialSourcePill(credential?.state, credential?.usable === true);
   return (
-    <span
+    <SourcePill
+      label={label}
+      tone={tone}
       title={
         credential?.updated_at
-          ? `environment credential · updated ${formatRelativeTime(credential.updated_at)}`
-          : "environment credential"
+          ? `Environment credential · updated ${formatRelativeTime(credential.updated_at)}`
+          : "Environment credential"
       }
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-xs px-1.5 text-xs font-medium",
-        CREDENTIAL_TONES[state] ?? "bg-bg-raised text-text-3",
-      )}
-    >
-      {label}
-    </span>
+    />
   );
 }
 
@@ -60,7 +47,11 @@ export type ProviderHealth = {
     | "unreachable"
     | "unavailable"
     | "down"
-    | "no_models";
+    | "no_models"
+    // not_checked is never providerHealth's verdict: a page that knows no
+    // credential exists for the provider shows it in place of a liveness
+    // claim that no request tested.
+    | "not_checked";
   label: string;
 };
 
@@ -109,6 +100,12 @@ const HEALTH_DOTS: Record<ProviderHealth["state"], string> = {
   unavailable: "bg-error",
   down: "bg-error",
   no_models: "bg-text-4",
+  not_checked: "bg-text-4",
+};
+
+export const NOT_CHECKED_HEALTH: ProviderHealth = {
+  state: "not_checked",
+  label: "not checked",
 };
 
 export function HealthBadge({ health }: { health: ProviderHealth }) {
@@ -203,7 +200,7 @@ export function ProviderCard({
       )}
       {(credentialReason || adapterReason) && (
         <p className="text-xs text-text-3">
-          {(credentialReason || adapterReason || "").replaceAll("_", " ")}
+          {termLabel(credentialReason || adapterReason || undefined)}
         </p>
       )}
       <div className="flex items-center gap-3 text-xs text-text-3">
