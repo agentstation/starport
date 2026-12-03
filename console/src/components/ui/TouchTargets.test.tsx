@@ -3,12 +3,15 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Button } from "./button";
+import { Calendar } from "./calendar";
 import { CopyButton } from "./CopyButton";
+import { Dialog, DialogContent, DialogTitle } from "./dialog";
 import { FacetFilter } from "./FacetFilter";
 import { DestructiveButton, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "./Form";
 import { IconButton } from "./IconButton";
 import { Input } from "./input";
 import { Select } from "./Select";
+import { Sheet, SheetContent, SheetTitle } from "./sheet";
 import { Tabs, TabsList, TabsTrigger } from "./tabs";
 
 // DESIGN.md: every interactive target is at least 44px tall below 768px
@@ -70,6 +73,45 @@ describe("touch targets below md", () => {
     }
   });
 
+  it("an icon-only copy control is 44px square", () => {
+    render(<CopyButton text="openai/gpt-5" subject="openai/gpt-5" />);
+    const copy = screen.getByRole("button", { name: "Copy openai/gpt-5" });
+    expect(copy.className).toMatch(TALL);
+    expect(copy.className).toMatch(WIDE);
+  });
+
+  it("the dialog close control is 44px square", () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Dialog</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close.className).toMatch(/(^| )max-md:size-11( |$)/);
+  });
+
+  it("the sheet close control is 44px square", () => {
+    render(
+      <Sheet open>
+        <SheetContent>
+          <SheetTitle>Sheet</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close.className).toMatch(/(^| )max-md:size-11( |$)/);
+  });
+
+  it("calendar days and month controls are 44px square", () => {
+    render(<Calendar mode="single" month={new Date(2026, 11, 1)} />);
+    for (const name of [/previous month/i, /next month/i, /December 3rd, 2026/]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.className, String(name)).toMatch(/(^| )max-md:size-11( |$)/);
+    }
+  });
+
   it("a row action is 44px tall up to md and compact above it", () => {
     render(<RowAction onClick={() => {}}>Revoke</RowAction>);
     const action = screen.getByRole("button", { name: "Revoke" });
@@ -98,9 +140,14 @@ describe("touch targets below md", () => {
         onChange={() => {}}
       />,
     );
+    // The size is on the controls, not on the bordered frame: a 44px frame
+    // leaves a 42px target inside its border.
     const frame = container.firstElementChild as HTMLElement;
-    expect(frame.className).toMatch(TALL);
+    expect(frame.className).not.toMatch(/(^| )max-md:h-11( |$)/);
+    const trigger = screen.getByRole("button", { name: /OpenAI/ });
+    expect(trigger.className).toMatch(TALL);
     const clear = screen.getByRole("button", { name: "Clear Provider filter" });
+    expect(clear.className).toMatch(TALL);
     expect(clear.className).toMatch(WIDE);
   });
 });
