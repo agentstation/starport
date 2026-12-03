@@ -61,7 +61,7 @@ func TestRestoreCommandsPrepareRestrictedNativeStores(t *testing.T) {
 	deps.Initialize = func(context.Context, starportcli.InitOptions) (starportcli.InitResult, error) {
 		panic("restore initialized gateway")
 	}
-	deps.ResolvePaths = func() (config.Paths, error) { return cfg.EffectivePaths(), nil }
+	deps.ResolvePaths = func(context.Context) (config.Paths, error) { return cfg.EffectivePaths(), nil }
 	deps.Diagnose = func(context.Context, diagnosis.Options) diagnosis.Report { panic("restore started diagnostics") }
 
 	args := []string{"starport", "backup", "prepare", "--directory", request.Directory, "--manifest-sha256", request.ManifestSHA256, "--files-directory", request.FilesDirectory, "--operation", request.Operation.ID, "--fencing-evidence", request.Operation.FencingEvidence, "--json"}

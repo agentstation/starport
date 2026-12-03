@@ -26,9 +26,9 @@ export default function Layout({ children }: LayoutProps<'/'>) {
     <html lang="en" suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
         <RootProvider
-          // The build writes the search index as a static file, and the
-          // browser searches it. The site has no search server.
-          search={{ options: { type: 'static', api: '/docs/search.json' } }}
+          // The root leaves the Fumadocs search off. The splash layout, the
+          // docs layout, and the 404 page mount the site search (SiteSearch).
+          search={{ enabled: false }}
         >
           {children}
         </RootProvider>

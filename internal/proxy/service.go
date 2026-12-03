@@ -420,11 +420,13 @@ type APIKeyRoutingConfig struct {
 	BYOKProviders *[]string
 }
 
-// CacheCost represents the cost of cache operations
+// CacheCost represents the cost of cache operations in USD. A nil field is a
+// cost that Starport could not measure: the catalog has no rate for it, or
+// the provider did not report the token count.
 type CacheCost struct {
-	WriteTokens float64 `json:"write_tokens"` // Cost of writing tokens to cache
-	ReadTokens  float64 `json:"read_tokens"`  // Cost of reading tokens from cache
-	TotalCost   float64 `json:"total_cost"`   // Total cost including cache operations
+	WriteTokens *float64 `json:"write_tokens,omitempty"` // Cost of writing tokens to cache
+	ReadTokens  *float64 `json:"read_tokens,omitempty"`  // Cost of reading tokens from cache
+	TotalCost   *float64 `json:"total_cost,omitempty"`   // Sum of the two costs when both are known
 }
 
 // CacheStatusProvider is an interface to check cache status on streams

@@ -1,7 +1,11 @@
 package catalog
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,6 +14,8 @@ import (
 
 	"github.com/agentstation/starmap"
 	"github.com/agentstation/starmap/runtime"
+
+	"github.com/agentstation/starport/internal/storage"
 )
 
 // TestAdminStatusSeparatesEveryOperationalValue proves the operator view
@@ -277,4 +283,72 @@ func TestValidationRecordReportsFourDistinctStates(t *testing.T) {
 	// A candidate with no generation identifier changes nothing.
 	record.observe(Candidate{})
 	assert.Equal(t, RouteValidationRejected, record.snapshot().State)
+}
+
+// TestAdminStatusSelectedEmbeddedSourceIsNotFallback proves that a gateway
+// whose operator selects the embedded source reports no fallback and a
+// healthy source, before and after a successful source check. The Starmap
+// runtime has no upstream layer for this source, and that absence is not a
+// fallback.
+func TestAdminStatusSelectedEmbeddedSourceIsNotFallback(t *testing.T) {
+	settings := identityTestSettings(filepath.Join(t.TempDir(), "runtime"), "", "")
+	connected, err := OpenRuntime(t.Context(), storage.NewMockStore(), settings, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, connected.Close(context.Background())) })
+
+	assertSelectedEmbedded := func(t *testing.T, report AdminStatus) {
+		t.Helper()
+		assert.Equal(t, "embedded", report.Runtime.SourceKind)
+		assert.False(t, report.Runtime.Fallback)
+		assert.Empty(t, report.Runtime.FallbackReason)
+		assert.Equal(t, "ok", report.SourceHealth)
+		assert.False(t, report.Summary().Fallback)
+	}
+
+	t.Run("before the first source check", func(t *testing.T) {
+		assertSelectedEmbedded(t, NewAdminStatus(connected.Status(), RouteValidation{}, false, Counts{}, SnapshotMetadata{}, time.Time{}, nil))
+	})
+
+	t.Run("while the runtime has no source reading", func(t *testing.T) {
+		assertSelectedEmbedded(t, NewAdminStatus(runtime.Status{
+			SourceKind:     runtime.SourceEmbedded,
+			SourceHealth:   runtime.HealthUnknown,
+			Fallback:       true,
+			FallbackReason: runtime.FallbackAwaitingSource,
+		}, RouteValidation{}, false, Counts{}, SnapshotMetadata{}, time.Time{}, nil))
+	})
+
+	t.Run("after a successful source check", func(t *testing.T) {
+		_, err := connected.Refresh(t.Context())
+		require.NoError(t, err)
+		status := connected.Status()
+		require.Equal(t, runtime.HealthOK, status.SourceHealth)
+		assertSelectedEmbedded(t, NewAdminStatus(status, RouteValidation{}, false, Counts{}, SnapshotMetadata{}, time.Time{}, nil))
+	})
+}
+
+// TestAdminStatusFailedUpstreamServesEmbeddedFallback proves that a selected
+// upstream source that fails still reports the fallback and its reason while
+// the runtime serves the embedded baseline.
+func TestAdminStatusFailedUpstreamServesEmbeddedFallback(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(upstream.Close)
+	settings := identityTestSettings(filepath.Join(t.TempDir(), "runtime"), "", "")
+	settings.Source = string(runtime.SourceStarmap)
+	settings.SourceURL = upstream.URL
+	connected, err := OpenRuntime(t.Context(), storage.NewMockStore(), settings, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, connected.Close(context.Background())) })
+
+	_, err = connected.Refresh(t.Context())
+	require.Error(t, err)
+	report := NewAdminStatus(connected.Status(), RouteValidation{}, false, Counts{}, SnapshotMetadata{}, time.Time{}, nil)
+
+	assert.Equal(t, "starmap", report.Runtime.SourceKind)
+	assert.True(t, report.Runtime.Fallback)
+	assert.Equal(t, runtime.FallbackSourceUnavailable, report.Runtime.FallbackReason)
+	assert.NotEqual(t, "ok", report.SourceHealth)
+	assert.True(t, report.Summary().Fallback)
 }

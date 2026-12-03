@@ -21,6 +21,7 @@ import (
 // once — enough behavior to prove the controller's side of the contract.
 type authenticatorStub struct {
 	providers   []string
+	labels      map[string]string
 	claim       string
 	subject     string
 	completeErr error
@@ -29,6 +30,8 @@ type authenticatorStub struct {
 }
 
 func (a *authenticatorStub) Providers() []string { return a.providers }
+
+func (a *authenticatorStub) Labels() map[string]string { return a.labels }
 
 func (a *authenticatorStub) Begin(w http.ResponseWriter, r *http.Request, provider string) error {
 	if a.completeErr != nil {
@@ -147,7 +150,7 @@ func TestAnUnconfiguredDeploymentAnswersTheOperator(t *testing.T) {
 
 	listed := identityGet(mux, "/console/identity/providers")
 	require.Equal(t, http.StatusOK, listed.Code)
-	assert.JSONEq(t, `{"providers": []}`, listed.Body.String())
+	assert.JSONEq(t, `{"providers": [], "labels": {}}`, listed.Body.String())
 
 	began := identityGet(mux, "/console/identity/google")
 	assert.Equal(t, http.StatusServiceUnavailable, began.Code)
@@ -158,15 +161,19 @@ func TestAnUnconfiguredDeploymentAnswersTheOperator(t *testing.T) {
 }
 
 // TestProvidersAreListedForFirstContact pins what the console reads before
-// drawing its buttons.
+// drawing its buttons: the names, and the display names an operator set.
 func TestProvidersAreListedForFirstContact(t *testing.T) {
 	gate := localauth.NewGate(launchToken(t, 1), "127.0.0.1")
-	stub := &authenticatorStub{providers: []string{"github", "google"}}
+	stub := &authenticatorStub{
+		providers: []string{"github", "google", "oidc"},
+		labels:    map[string]string{"oidc": "Example SSO"},
+	}
 	mux := identityRoutes(NewConsoleIdentityController(stub, gate))
 
 	listed := identityGet(mux, "/console/identity/providers")
 	require.Equal(t, http.StatusOK, listed.Code)
-	assert.JSONEq(t, `{"providers": ["github", "google"]}`, listed.Body.String())
+	assert.JSONEq(t, `{"providers": ["github", "google", "oidc"], "labels": {"oidc": "Example SSO"}}`,
+		listed.Body.String())
 }
 
 // TestBeginRedirectsToTheProvider covers the outbound half of the dance.

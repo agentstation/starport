@@ -1,6 +1,6 @@
 // Package config provides configuration management for Starport.
 // It supports loading configuration from environment variables and .env files,
-// with comprehensive validation and hot reload capabilities for rate limiting rules.
+// and validates the result.
 package config
 
 import (
@@ -121,6 +121,10 @@ type TelemetryConfig struct {
 	// tracer stays a no-op. The loader fills this field; it carries no env
 	// tag because the gateway prefix does not apply.
 	TracesEndpoint string
+	// TracesEndpointIsBase reports that TracesEndpoint came from the general
+	// OTEL_EXPORTER_OTLP_ENDPOINT. The exporter sends spans to the /v1/traces
+	// path below a general endpoint and uses a trace-specific URL as is.
+	TracesEndpointIsBase bool
 
 	// UsageExport names where finalized usage records stream. An http or
 	// https URL posts NDJSON batches; any other value is a file path that
@@ -363,8 +367,9 @@ type SecurityConfig struct {
 	// LocalTokenPath is the file holding this machine's local admin token.
 	//
 	// It carries no environment tag on purpose. The gateway reads it from here
-	// and the CLI reads it from Paths, and both derive from one function, so
-	// the two cannot disagree about where the credential lives. A second knob
+	// and the CLI reads it from ConfiguredPaths. Both derive it from the same
+	// root layers, the process environment and the configuration file, so the
+	// two cannot disagree about where the credential lives. A second knob
 	// for this one file would make disagreeing possible, and a CLI that rotates
 	// a token the running gateway never reads is worse than no command at all.
 	// An operator who needs the file elsewhere moves everything with
@@ -387,17 +392,26 @@ type SecurityConfig struct {
 // one otherwise.
 func (c SecurityConfig) LocalTokenReadOnly() bool { return c.localTokenReadOnly }
 
-// LoggingConfig defines logging settings
+// LoggingConfig defines logging settings. Gateway startup applies the level,
+// format, and output. Logs go to standard error by default, so standard output
+// keeps the one-time key and the console link. No writer rotates a log file,
+// so startup warns that the rotation settings have no effect.
 type LoggingConfig struct {
 	Level      string `env:"LEVEL,default=info"`
 	Format     string `env:"FORMAT,default=json"`
-	Output     string `env:"OUTPUT,default=stdout"`
+	Output     string `env:"OUTPUT,default=stderr"`
 	FilePath   string `env:"FILE_PATH"`
 	MaxSize    int    `env:"MAX_SIZE,default=100"`
 	MaxBackups int    `env:"MAX_BACKUPS,default=3"`
 	MaxAge     int    `env:"MAX_AGE,default=7"`
 	Compress   bool   `env:"COMPRESS,default=true"`
 }
+
+// Log outputs. Every development profile writes to logOutputStderr.
+const (
+	logOutputStderr = "stderr"
+	logOutputFile   = "file"
+)
 
 // CacheConfig defines cache settings
 type CacheConfig struct {
@@ -456,6 +470,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.BudgetAdmission.Validate(); err != nil {
+		return err
+	}
+	if err := c.Identity.SCIM.Validate(); err != nil {
 		return err
 	}
 

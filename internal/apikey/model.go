@@ -99,6 +99,9 @@ func (k APIKey) Validate() error {
 			return ErrInvalidScope
 		}
 	}
+	if err := k.validateSCIM(); err != nil {
+		return err
+	}
 	for _, model := range k.AllowedModels {
 		if model == "" {
 			return ErrInvalidModel
@@ -128,10 +131,14 @@ func (k APIKey) IsExpired() bool {
 	return k.IsExpiredAt(time.Now())
 }
 
-// HasScope reports whether the API key grants a scope.
+// HasScope reports whether the API key grants a scope. Only the scim scope
+// itself grants scim.
 func (k APIKey) HasScope(scope string) bool {
 	if scope == "" {
 		return false
+	}
+	if scope == ScopeSCIM {
+		return k.IsSCIM()
 	}
 	for _, candidate := range k.Scopes {
 		if candidate == scope || candidate == "*" {

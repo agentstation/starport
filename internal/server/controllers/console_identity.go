@@ -21,6 +21,8 @@ type IdentityAuthenticator interface {
 	// Providers reports the configured provider names for the console to
 	// offer.
 	Providers() []string
+	// Labels reports the display names an operator set, by provider name.
+	Labels() map[string]string
 	// Begin redirects the browser to the named provider's consent page.
 	Begin(w http.ResponseWriter, r *http.Request, provider string) error
 	// Complete verifies the provider's callback and returns the one-time
@@ -66,16 +68,25 @@ const identityRefusal = "That did not open a console session. Start again from t
 
 // Providers handles GET /console/identity/providers. An unconfigured
 // deployment answers an empty list with 200: the console asks this on first
-// contact, and "none" is a normal answer there, not a failure.
+// contact, and "none" is a normal answer there, not a failure. The labels
+// object holds the display names an operator set.
 func (c *ConsoleIdentityController) Providers(w http.ResponseWriter, _ *http.Request) {
 	names := []string{}
+	labels := map[string]string{}
 	if c.authenticator != nil {
 		names = c.authenticator.Providers()
+		if configured := c.authenticator.Labels(); configured != nil {
+			labels = configured
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string][]string{providersField: names})
+	_ = json.NewEncoder(w).Encode(map[string]any{providersField: names, identityLabelsField: labels})
 }
+
+// identityLabelsField names the operator display names in the providers
+// answer.
+const identityLabelsField = "labels"
 
 // Begin handles GET /console/identity/{provider}: it sends the browser to
 // the provider's consent page.
@@ -117,7 +128,8 @@ func (c *ConsoleIdentityController) Callback(w http.ResponseWriter, r *http.Requ
 		c.refuse(w, r, err)
 		return
 	}
-	for _, cookie := range localauth.SessionCookies(value, session, requestIsSecure(r)) {
+	for _, cookie := range localauth.SessionCookies(value, session, c.gate.SecureCookies(r)) {
+		// codeql[go/cookie-secure-not-set] Secure follows the request scheme in localauth.Gate.SecureCookies; a loopback HTTP console would drop a Secure cookie.
 		http.SetCookie(w, cookie)
 	}
 	log.Info().
@@ -143,7 +155,8 @@ func (c *ConsoleIdentityController) unconfigured(w http.ResponseWriter) {
 // do: a refusal with a stale cookie would leave the console claiming a
 // session while every request behind it fails.
 func (c *ConsoleIdentityController) refuse(w http.ResponseWriter, r *http.Request, cause error) {
-	for _, cookie := range localauth.ClearedSessionCookies(requestIsSecure(r)) {
+	for _, cookie := range localauth.ClearedSessionCookies(c.gate.SecureCookies(r)) {
+		// codeql[go/cookie-httponly-not-set] Only the session marker is readable; it carries no authority, and the session credential cookie is HttpOnly.
 		http.SetCookie(w, cookie)
 	}
 	log.Warn().Err(cause).Msg("Refused an identity console session")

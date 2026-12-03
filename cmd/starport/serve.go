@@ -41,7 +41,8 @@ func openGateway(cfg *config.Config, listener net.Listener) (gatewayRuntime, err
 // serveGateway composes serve. The listener binds the configured port before
 // the one-time key prints, so a busy port fails while the root stays clean.
 // The greeting waits until the application opens, so a failed run leaves no
-// welcome stamp behind.
+// welcome stamp behind. The logging settings apply as soon as the
+// configuration loads.
 func serveGateway(
 	ctx context.Context,
 	options starportcli.GatewayOptions,
@@ -56,6 +57,7 @@ func serveGateway(
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
 	}
+	defer configureLogging(cfg.Logging, processLogStreams())()
 	listener, err := endpoint.Listen(ctx, cfg.Server.Host, cfg.Server.Port)
 	if err != nil {
 		return app.BindFailure(err)

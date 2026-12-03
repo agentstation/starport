@@ -448,18 +448,25 @@ type EmbeddingResponse struct {
 	Usage    *Usage      `json:"usage,omitempty"`
 }
 
-// Embedding is one OpenRouter embedding vector.
+// Embedding is one OpenRouter embedding vector. Embedding holds a []float32,
+// or a base64 string when the request named the base64 encoding format.
 type Embedding struct {
-	Object    string    `json:"object"`
-	Index     int       `json:"index"`
-	Embedding []float32 `json:"embedding"`
+	Object    string `json:"object"`
+	Index     int    `json:"index"`
+	Embedding any    `json:"embedding"`
 }
 
-// EncodeEmbedding converts one canonical embedding result to OpenRouter wire values.
-func EncodeEmbedding(response inference.EmbeddingResponse) EmbeddingResponse {
+// EncodeEmbedding converts one canonical embedding result to OpenRouter wire
+// values. encodingFormat is the format the request named: base64 writes each
+// vector as a base64 string, and any other value writes a float array.
+func EncodeEmbedding(response inference.EmbeddingResponse, encodingFormat string) EmbeddingResponse {
 	data := make([]Embedding, len(response.Data))
 	for index, embedding := range response.Data {
-		data[index] = Embedding{Object: "embedding", Index: embedding.Index, Embedding: embedding.Vector}
+		var vector any = embedding.Vector
+		if encodingFormat == inference.EmbeddingEncodingBase64 {
+			vector = embedding.Base64()
+		}
+		data[index] = Embedding{Object: "embedding", Index: embedding.Index, Embedding: vector}
 	}
 	var usage *Usage
 	if !response.Usage.TokensUnknown && !response.Usage.Estimated {

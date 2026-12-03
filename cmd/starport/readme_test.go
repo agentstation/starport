@@ -548,7 +548,7 @@ func runReadmeCommandWith(t *testing.T, paths config.Paths, startDevelopment sta
 		LoadConfig: func(ctx context.Context) (*config.Config, error) {
 			return config.NewLoader().WithPaths(paths).WithEnvironment(nil).WithEnvFiles().Load(ctx)
 		},
-		ResolvePaths: func() (config.Paths, error) { return paths, nil },
+		ResolvePaths: func(context.Context) (config.Paths, error) { return paths, nil },
 		Diagnose: func(context.Context, diagnosis.Options) diagnosis.Report {
 			return diagnosis.Report{}
 		},

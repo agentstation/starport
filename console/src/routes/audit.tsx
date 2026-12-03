@@ -1,9 +1,16 @@
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ScrollText } from "lucide-react";
+import { Download, ScrollText } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { accessMessage, ApiError, type AuditFilters, type AuditRecord } from "@/lib/api";
+import {
+  accessMessage,
+  ApiError,
+  exportAuditLog,
+  type AuditFilters,
+  type AuditRecord,
+  type AuditVerification,
+} from "@/lib/api";
 import { queries } from "@/lib/queries";
 import { RANGE_LABELS, rangeOf, sinceOf } from "@/lib/timeRange";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
@@ -22,6 +29,11 @@ import { cn } from "@/lib/utils";
 // mutation leaves one record naming its actor, its action, its subject, the
 // request that carried it, and whether the store accepted it. The trail
 // never holds a credential value.
+//
+// Each record also links to the one before it by hash, so the page states
+// whether the chain holds and exports it with its hashes. The chain is
+// tamper-evident, not tamper-proof: a database owner can rewrite all of it,
+// which only an off-host copy of the hashes exposes.
 //
 // The filters live in the address, so an investigation is a link: a
 // reviewer hands over "this actor, this action, before this instant" and
@@ -168,6 +180,37 @@ const columns = helper.columns([
   }),
 ]);
 
+// ChainStatus states the last chain walk as one pill: verified, or broken at
+// the first seq that fails. A walk that did not answer states that instead.
+function ChainStatus({ chain, failed }: { chain?: AuditVerification; failed?: Error | null }) {
+  if (failed) {
+    return (
+      <Pill tone="neutral" title={failed.message}>
+        Chain not checked
+      </Pill>
+    );
+  }
+  if (chain?.ok === true) {
+    const range =
+      chain.checked && chain.checked > 0
+        ? `${chain.checked} records checked, seq ${chain.first_seq} to ${chain.last_seq}`
+        : "No records to check";
+    return (
+      <Pill tone="success" title={range}>
+        Chain verified
+      </Pill>
+    );
+  }
+  if (chain?.ok === false) {
+    return (
+      <Pill tone="error" title={chain.reason}>
+        Chain broken at seq {chain.broken_seq}
+      </Pill>
+    );
+  }
+  return null;
+}
+
 function AuditLog() {
   const access = useGatewayAccess();
   const search = Route.useSearch();
@@ -219,6 +262,32 @@ function AuditLog() {
     enabled: access,
     placeholderData: keepPreviousData,
   });
+
+  const chain = useQuery({ ...queries.auditChain(), enabled: access });
+
+  // The export holds the chained records in the page's time window, with
+  // their hashes, so the saved file re-verifies away from this gateway.
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const exportTrail = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const blob = await exportAuditLog({ since: sinceISO, until: search.until });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `starport-audit-${range}.ndjson`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const rows = (trail.data?.pages ?? []).flatMap((page) => page.data ?? []);
   const hasFilters = Boolean(search.actor || search.action || search.until);
@@ -295,7 +364,29 @@ function AuditLog() {
       <PageHeader
         title="Audit log"
         description="Every admin mutation on this gateway, newest first: who asked, what it touched, which request carried it, and how it ended."
+        meta={<ChainStatus chain={chain.data} failed={chain.error} />}
+        actions={
+          <GhostButton
+            disabled={exporting || !access}
+            onClick={() => void exportTrail()}
+            title="Download the chained records in this time window as NDJSON, with their hashes"
+          >
+            <Download className="size-3.5" aria-hidden="true" />
+            {exporting ? "Exporting…" : "Export NDJSON"}
+          </GhostButton>
+        }
       />
+      {chain.data?.ok === false && (
+        <p role="alert" className="text-sm text-error">
+          The hash chain breaks at seq {chain.data.broken_seq}: {chain.data.reason}. Compare
+          an export with the hashes the audit.recorded webhook sent off this host.
+        </p>
+      )}
+      {exportError && (
+        <p role="alert" className="text-xs text-error">
+          Export failed: {exportError}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <input

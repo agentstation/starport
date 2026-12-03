@@ -21,7 +21,7 @@ func TestEmbeddingUsageProvenance(t *testing.T) {
 		{"measured positive", inference.Usage{InputTokens: 8, TotalTokens: 8}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			encoded, err := json.Marshal(EncodeEmbedding(inference.EmbeddingResponse{Model: "provider/model", Usage: test.usage}))
+			encoded, err := json.Marshal(EncodeEmbedding(inference.EmbeddingResponse{Model: "provider/model", Usage: test.usage}, ""))
 			require.NoError(t, err)
 			var wire map[string]jsontext.Value
 			require.NoError(t, json.Unmarshal(encoded, &wire))

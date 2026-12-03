@@ -53,12 +53,23 @@ func TestStrategyOrdersAllThreeSources(t *testing.T) {
 		})
 	}
 	for _, eligible := range []failure.Kind{
-		failure.Authentication, failure.Permission, failure.Quota,
-		failure.Billing, failure.RateLimit,
+		failure.Authentication, failure.Permission, failure.Billing,
 	} {
 		require.True(t, CanAdvance(failure.New(
 			eligible,
 			"eligible",
+			false,
+			failure.ProviderDetails{StateScope: failure.ScopeCredential},
+			nil,
+		)))
+	}
+	// The classifier gives quota and rate-limit failures offering scope, so a
+	// credential scope on them is not a shape the provider error path makes.
+	// Even so, they do not advance the source.
+	for _, offeringKind := range []failure.Kind{failure.Quota, failure.RateLimit} {
+		require.False(t, CanAdvance(failure.New(
+			offeringKind,
+			"offering",
 			false,
 			failure.ProviderDetails{StateScope: failure.ScopeCredential},
 			nil,

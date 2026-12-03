@@ -67,7 +67,11 @@ func (c *Config) InspectRecoverySelection(ctx context.Context) (*RecoverySelecti
 		return nil, errors.New("recovery administrator token differs from its canonical selection")
 	}
 	if c.Identity.Enabled() {
-		if err := c.Identity.RuntimeAcquisition().Validate(); err != nil {
+		acquisition, err := c.IdentityAcquisition()
+		if err != nil {
+			return nil, errors.New("recovery identity settings are incomplete")
+		}
+		if err := acquisition.Validate(); err != nil {
 			return nil, errors.New("recovery identity settings are incomplete")
 		}
 	}

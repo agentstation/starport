@@ -2,8 +2,11 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
@@ -33,9 +36,10 @@ const (
 	AttrTTFTMS     = "starport.ttft_ms"
 )
 
-// TracesConfigured reports whether the standard OpenTelemetry environment
-// names an OTLP endpoint. The exporter itself reads the same variables, so
-// this answers only the on-or-off question.
+// TracesConfigured reports whether the process environment names an OTLP
+// endpoint. It answers only the on-or-off question for the process
+// environment. The configuration also reads the configuration file and
+// passes the selected endpoint to NewTracing.
 func TracesConfigured() bool {
 	return os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" ||
 		os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != ""
@@ -50,12 +54,44 @@ type Tracing struct {
 	shutdown   func(context.Context) error
 }
 
-// NewTracing builds a tracer that exports over OTLP HTTP. The exporter reads
-// the standard OTEL_EXPORTER_OTLP_ENDPOINT variables itself; call this only
-// when TracesConfigured reports true, so an unconfigured deployment never
-// dials a default endpoint.
-func NewTracing(ctx context.Context) (*Tracing, error) {
-	exporter, err := otlptracehttp.New(ctx)
+// defaultTracesPath is the OTLP/HTTP path for spans below a general endpoint.
+const defaultTracesPath = "/v1/traces"
+
+// TraceEndpoint names the OTLP/HTTP collector that spans export to. The
+// configuration resolves it from the process environment and the
+// configuration file, so the exporter does not read the environment itself.
+type TraceEndpoint struct {
+	// URL is the collector address.
+	URL string
+	// Base marks a general OTLP endpoint (OTEL_EXPORTER_OTLP_ENDPOINT). Spans
+	// go to its /v1/traces path. A trace-specific URL
+	// (OTEL_EXPORTER_OTLP_TRACES_ENDPOINT) is used as is.
+	Base bool
+}
+
+// exportURL applies the OTLP endpoint rules. The error names no part of the
+// URL, because a collector URL can carry credentials.
+func (e TraceEndpoint) exportURL() (string, error) {
+	target, err := url.Parse(e.URL)
+	if err != nil || target.Host == "" {
+		return "", errors.New("the OTLP trace endpoint is not an absolute URL")
+	}
+	if e.Base {
+		target.Path, target.RawPath = path.Join(target.Path, defaultTracesPath), ""
+	}
+	return target.String(), nil
+}
+
+// NewTracing builds a tracer that exports over OTLP HTTP to endpoint. The
+// endpoint takes precedence over the process environment. Call this only when
+// a deployment names an endpoint, so an unconfigured deployment never dials a
+// default endpoint.
+func NewTracing(ctx context.Context, endpoint TraceEndpoint) (*Tracing, error) {
+	target, err := endpoint.exportURL()
+	if err != nil {
+		return nil, err
+	}
+	exporter, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpointURL(target))
 	if err != nil {
 		return nil, err
 	}

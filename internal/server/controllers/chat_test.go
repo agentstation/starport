@@ -235,6 +235,39 @@ func TestChatControllerRejectsUnknownOpenAIField(t *testing.T) {
 	require.Contains(t, recorder.Body.String(), `"type":"invalid_request_error"`)
 }
 
+// TestCacheCostHeadersOmitUnknownParts holds the cache cost headers to what
+// Starport measured. A part it could not price has no header, rather than a
+// zero that reads as a measured cost.
+func TestCacheCostHeadersOmitUnknownParts(t *testing.T) {
+	send := func(cost *proxy.CacheCost) http.Header {
+		t.Helper()
+		response := chatFixture()
+		response.CacheCost = cost
+		controller := controllers.NewChatController(&mockProxy{chat: response})
+		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(
+			`{"model":"openai/gpt-4.1","messages":[{"role":"user","content":"hello"}]}`,
+		))
+		recorder := httptest.NewRecorder()
+		controller.Create(recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		return recorder.Header()
+	}
+
+	header := send(&proxy.CacheCost{ReadTokens: new(0.0012), WriteTokens: new(0.0003), TotalCost: new(0.0015)})
+	require.Equal(t, "0.001200", header.Get("X-Cache-Read-Cost"))
+	require.Equal(t, "0.000300", header.Get("X-Cache-Write-Cost"))
+	require.Equal(t, "0.001500", header.Get("X-Cache-Total-Cost"))
+
+	header = send(&proxy.CacheCost{ReadTokens: new(0.0012)})
+	require.Equal(t, "0.001200", header.Get("X-Cache-Read-Cost"))
+	require.NotContains(t, header, "X-Cache-Write-Cost")
+	require.NotContains(t, header, "X-Cache-Total-Cost")
+
+	header = send(&proxy.CacheCost{WriteTokens: new(0.0003)})
+	require.NotContains(t, header, "X-Cache-Read-Cost")
+	require.Equal(t, "0.000300", header.Get("X-Cache-Write-Cost"))
+}
+
 func chatFixture() *proxy.ChatCompletionResponse {
 	return &proxy.ChatCompletionResponse{Response: inference.ChatResponse{
 		ID: "chatcmpl-test", CreatedUnix: 1744329600, Model: "openai/gpt-4.1", ModelUsed: "openai/gpt-4.1",

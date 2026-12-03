@@ -446,7 +446,7 @@ func TestDevelopmentLoaderUsesProcessSettingsAndGuardedRuntime(t *testing.T) {
 	if cfg.Security.MasterKey != "" || cfg.Security.EnableTLS || cfg.Security.EnableCORS {
 		t.Fatalf("development security = %#v", cfg.Security)
 	}
-	if cfg.Logging.Output != "stdout" || cfg.Logging.FilePath != "" {
+	if cfg.Logging.Output != "stderr" || cfg.Logging.FilePath != "" {
 		t.Fatalf("development local settings were not guarded")
 	}
 	credential, found := cfg.providerEnvironment.Lookup("OPENAI_API_KEY")
@@ -526,6 +526,9 @@ func TestLoaderReadsStandardOTLPEndpoint(t *testing.T) {
 	if cfg.Telemetry.TracesEndpoint != "http://collector.example:4318" {
 		t.Errorf("TracesEndpoint = %q, want the general OTLP endpoint", cfg.Telemetry.TracesEndpoint)
 	}
+	if !cfg.Telemetry.TracesEndpointIsBase {
+		t.Error("TracesEndpointIsBase = false, want true for the general OTLP endpoint")
+	}
 
 	cfg = loadTestConfig(t, map[string]string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT":        "http://general.example:4318",
@@ -534,10 +537,47 @@ func TestLoaderReadsStandardOTLPEndpoint(t *testing.T) {
 	if cfg.Telemetry.TracesEndpoint != "http://traces.example:4318/v1/traces" {
 		t.Errorf("TracesEndpoint = %q, want the specific traces endpoint to win", cfg.Telemetry.TracesEndpoint)
 	}
+	if cfg.Telemetry.TracesEndpointIsBase {
+		t.Error("TracesEndpointIsBase = true, want false for the trace-specific endpoint")
+	}
 
 	cfg = loadTestConfig(t, nil)
 	if cfg.Telemetry.TracesEndpoint != "" {
 		t.Errorf("TracesEndpoint = %q, want empty without OTLP environment", cfg.Telemetry.TracesEndpoint)
+	}
+}
+
+// TestLoaderReadsOTLPEndpointFromConfigurationFile covers an endpoint that
+// only the configuration file sets. It must select the endpoint and its form,
+// because the exporter receives both from the configuration.
+func TestLoaderReadsOTLPEndpointFromConfigurationFile(t *testing.T) {
+	dir := t.TempDir()
+	file := writeEnvFile(t, dir, "otlp.env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://general.example:4318\nOTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://traces.example:4318/spans")
+	cfg, err := NewLoader().
+		WithPaths(PathsForConfigDir(dir)).
+		WithEnvironment(nil).
+		WithEnvFiles(file).
+		Load(t.Context())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Telemetry.TracesEndpoint != "http://traces.example:4318/spans" || cfg.Telemetry.TracesEndpointIsBase {
+		t.Errorf("traces endpoint = %q, base %t; want the trace-specific file value as is",
+			cfg.Telemetry.TracesEndpoint, cfg.Telemetry.TracesEndpointIsBase)
+	}
+
+	file = writeEnvFile(t, dir, "general.env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://general.example:4318")
+	cfg, err = NewLoader().
+		WithPaths(PathsForConfigDir(dir)).
+		WithEnvironment(nil).
+		WithEnvFiles(file).
+		Load(t.Context())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Telemetry.TracesEndpoint != "http://general.example:4318" || !cfg.Telemetry.TracesEndpointIsBase {
+		t.Errorf("traces endpoint = %q, base %t; want the general file value as a base",
+			cfg.Telemetry.TracesEndpoint, cfg.Telemetry.TracesEndpointIsBase)
 	}
 }
 

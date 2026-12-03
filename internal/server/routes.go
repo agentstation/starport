@@ -165,7 +165,7 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			r.With(s.enforceBudgets, s.requireAnyScope("audio:write")).Post("/audio/speech", s.controllers.OpenRouterMedia.Speech)
 			r.With(s.enforceBudgets, s.requireAnyScope("audio:write")).Post("/audio/transcriptions", s.controllers.OpenRouterMedia.Transcribe)
 
-			// Videos. The same four paths under this family's prefix, because
+			// Videos. The same six routes under this family's prefix, because
 			// a job identifier a caller polls has to be reachable from the
 			// family the caller submitted it through.
 			r.Route("/videos", func(r chi.Router) {
@@ -340,6 +340,10 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 						r.Post("/", s.controllers.Members.CreateGrant)
 						r.Delete("/", s.controllers.Members.DeleteGrant)
 					})
+					// SCIM provisioning: its state, and the one token a
+					// directory presents. A rotation shows the secret once.
+					r.Get("/scim", s.controllers.SCIM.Status)
+					r.Post("/scim/token", s.controllers.SCIM.RotateToken)
 
 					// System information
 					r.Get("/metrics", s.controllers.Admin.Metrics)
@@ -349,8 +353,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 					r.Get("/activity", s.controllers.Activity.AdminList)
 					r.Get("/activity/export", s.controllers.Activity.AdminExport)
 					// The audit trail: who changed what on this admin
-					// surface, newest first.
+					// surface, newest first. verify checks the hash chain,
+					// and export streams it with its hashes.
 					r.Get("/audit", s.controllers.Audit.List)
+					r.Get("/audit/verify", s.controllers.Audit.Verify)
+					r.Get("/audit/export", s.controllers.Audit.Export)
 					r.Get("/providers", s.controllers.ProviderOperations.Status)
 					r.Get("/providers/{provider}/incidents", s.controllers.ProviderOperations.Incidents)
 					r.Post("/providers/refresh", s.controllers.ProviderOperations.Refresh)
@@ -376,6 +383,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			})
 		})
 	})
+
+	// SCIM 2.0 directory provisioning. It sits outside every other
+	// authentication group: only the SCIM token reaches it, in every
+	// authentication mode, and that token reaches nothing else.
+	mux.Route(SCIMBasePath, func(r chi.Router) { mountSCIM(r, s.auth, s.scimRateLimit, s.controllers.SCIM) })
 
 	// Console session grants. Both routes sit outside every authentication
 	// group on purpose: the request itself carries the credential — a ticket in
@@ -415,8 +427,9 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 // setupMiddleware returns the middleware chain for the server
 func (s *Server) setupMiddleware() []func(http.Handler) http.Handler {
 	return []func(http.Handler) http.Handler{
-		RequestID, // Generate request ID
-		ClientIP,  // Trust only the direct TCP peer address
+		RequestID,   // Generate request ID
+		ClientIP,    // Trust only the direct TCP peer address
+		AuditSource, // Carry that address and the User-Agent to the audit trail
 		TracingMiddleware(s.tracing),
 		LoggingMiddleware, // Log requests
 		Recoverer,         // Recover from panics
@@ -450,6 +463,13 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET /console/identity/providers            - List configured OAuth providers
 //   GET /console/identity/{provider}           - Start the provider's consent flow
 //   GET /console/identity/{provider}/callback  - Finish it and mint a session
+//
+// SCIM 2.0 Provisioning (the SCIM token alone):
+//   GET /scim/v2/ServiceProviderConfig, /ResourceTypes, /Schemas - Discovery
+//   GET, POST /scim/v2/Users            - List with a filter, or provision a user
+//   GET, PUT, PATCH, DELETE /scim/v2/Users/{id}   - Read, replace, change, or remove a user
+//   GET, POST /scim/v2/Groups           - List with a filter, or create a managed team
+//   GET, PUT, PATCH, DELETE /scim/v2/Groups/{id}  - Read, replace, change, or remove a team
 //
 // OpenAI-Compatible API (v1):
 //   POST /v1/chat/completions   - Create chat completion
@@ -562,11 +582,16 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET    /api/v1/admin/teams/{team_id}/grants           - List a team's account grants
 //   POST   /api/v1/admin/account-grants                   - Grant an account to one user or one team
 //   DELETE /api/v1/admin/account-grants                   - Remove a grant named in the query string
+//   GET    /api/v1/admin/scim                             - SCIM provisioning state and token metadata
+//   POST   /api/v1/admin/scim/token                       - Issue the SCIM token, revoke earlier ones, show the secret once
 //   GET    /api/v1/admin/info              - System information
 //   GET    /api/v1/admin/metrics           - System metrics
 //   GET    /api/v1/admin/webhooks          - Webhook summary
 //   GET    /api/v1/admin/activity          - List request activity across keys
 //   GET    /api/v1/admin/activity/export   - Stream that activity as NDJSON or CSV
+//   GET    /api/v1/admin/audit             - List the audit trail, newest first
+//   GET    /api/v1/admin/audit/verify      - Check the audit hash chain
+//   GET    /api/v1/admin/audit/export      - Stream the chained audit trail as NDJSON
 //   GET    /api/v1/admin/providers         - Provider runtime status
 //   GET    /api/v1/admin/providers/{provider}/incidents - Provider incident log and observed transitions
 //   POST   /api/v1/admin/providers/refresh - Reconcile provider credentials

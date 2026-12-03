@@ -245,6 +245,7 @@ func (r *repository) List(ctx context.Context, query Query) (Page, error) {
 	ordered = trimToCursor(ordered, query.Cursor)
 	ordered = trimToTimeRange(ordered, query.Since, query.Until)
 
+	// codeql[go/uncontrolled-allocation-size] limit is clamped to MaxListLimit (1000) above, so the request cannot choose a large allocation.
 	page := Page{Records: make([]Record, 0, limit)}
 	for start := 0; start < len(ordered) && len(page.Records) < limit; start += batchSize {
 		stop := min(start+batchSize, len(ordered))

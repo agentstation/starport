@@ -1349,7 +1349,7 @@
       "section": "logging",
       "field": "Logging.Output",
       "type": "string",
-      "default": "stdout",
+      "default": "stderr",
       "default_source": "tag",
       "secret": false
     },
@@ -1701,6 +1701,59 @@
       "secret": false
     },
     {
+      "name": "STARPORT_IDENTITY_OIDC_ISSUER_URL",
+      "section": "identity",
+      "field": "Identity.OIDC.IssuerURL",
+      "type": "string",
+      "secret": true,
+      "redaction": "url"
+    },
+    {
+      "name": "STARPORT_IDENTITY_OIDC_CLIENT_ID",
+      "section": "identity",
+      "field": "Identity.OIDC.ClientID",
+      "type": "string",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_OIDC_CLIENT_SECRET",
+      "section": "identity",
+      "field": "Identity.OIDC.ClientSecret",
+      "type": "string",
+      "secret": true,
+      "redaction": "value"
+    },
+    {
+      "name": "STARPORT_IDENTITY_OIDC_CLIENT_SECRET_REFERENCE",
+      "section": "identity",
+      "field": "Identity.OIDC.ClientSecretReference",
+      "type": "string",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_OIDC_EXTRA_SCOPES",
+      "section": "identity",
+      "field": "Identity.OIDC.ExtraScopes",
+      "type": "[]string",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_OIDC_GROUPS_CLAIM",
+      "section": "identity",
+      "field": "Identity.OIDC.GroupsClaim",
+      "type": "string",
+      "default": "groups",
+      "default_source": "tag",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_OIDC_DISPLAY_NAME",
+      "section": "identity",
+      "field": "Identity.OIDC.DisplayName",
+      "type": "string",
+      "secret": false
+    },
+    {
       "name": "STARPORT_IDENTITY_ROLES_ADMIN_GROUPS",
       "section": "identity",
       "field": "Identity.Roles.AdminGroups",
@@ -1726,6 +1779,15 @@
       "section": "identity",
       "field": "Identity.Roles.AuditorEmails",
       "type": "[]string",
+      "secret": false
+    },
+    {
+      "name": "STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE",
+      "section": "identity",
+      "field": "Identity.SCIM.RequestsPerMinute",
+      "type": "int",
+      "default": "600",
+      "default_source": "tag",
       "secret": false
     },
     {

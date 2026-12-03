@@ -18,7 +18,7 @@ Route planning gives each offering in the generation one verdict. An offering th
 | `adapter_not_ready` | This build has no adapter that can carry a request to the provider. | Use a build with an adapter for the provider. |
 | `catalog_retired` | The offering lifecycle is retired. | Select another offering. |
 | `catalog_unavailable` | The catalog declares the offering unavailable. | Wait for a new generation, or select another offering. |
-| `offering_unavailable` | The provider status withholds the offering now. | Read the provider status. |
+| `offering_unavailable` | The gateway availability state withholds the offering now. This is runtime state, not a catalog fact. | Read `offerings[].state` and `offerings[].reason` in the provider status. |
 | `operation_unsupported` | The offering and the adapter share no operation with a usable endpoint. | Use a build that supports the operation. |
 | `operation_unpriced` | Each shared operation has no catalog price, so the gateway cannot bill it. | Add a price in the Starmap catalog. |
 
@@ -46,50 +46,53 @@ The provider status at `GET /api/v1/admin/providers` shows both facts for each p
 
 The output of `starport doctor` also gives the number of provider adapters and routable offerings in this build.
 
-## No removal targets in Starport
+## Remove a model from the routes of one deployment
 
-Starport shows no removal targets. Starport has no removal store, route, command, or console screen for catalog records. Starmap owns the rename and restore behavior of catalog records. To remove a model from the routes of one deployment, change the account or key permissions, or change the Starmap catalog.
+Starport has no removal targets. A removal target is a store, route, command, or console screen that deletes a catalog record. Starmap owns the rename and restore behavior of catalog records. To remove a model from the routes of one deployment, change the account model access or the key model access. To remove it from each deployment, change the Starmap catalog.
 
 ## Find why a model does not route
 
-### Audience
+**Audience:** An operator who finds a model in the catalog and cannot send a request to it.
 
-An operator who finds a model in the catalog and cannot send a request to it.
+**Before you start:**
 
-### Before you start
-
-- Get an admin gateway API key in `$STARPORT_ADMIN_KEY`.
-- Get the provider ID and the provider model ID of the offering.
+- Set `$STARPORT_URL` to the gateway address, for example `http://127.0.0.1:7827`.
+- Get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
+- Set `$PROVIDER` to the provider ID and `$PROVIDER_MODEL` to the provider model ID of the offering.
 - Install `jq`.
 
-### Steps
+**Steps:**
 
-1. Read the provider status.
-2. Find the provider, and read `adapter.state`.
-3. Find the offering, and read `routing.state` and `routing.reason`.
-4. Read `operator_credential.state` for the provider.
-5. Apply the correction for the exclusion or the credential state.
+1. Read the routing verdict of the offering.
 
-### Expected result
+   ```bash
+   set -o pipefail
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/providers" \
+     | jq --arg p "$PROVIDER" --arg m "$PROVIDER_MODEL" \
+       '.providers[] | select(.provider_id == $p) | .offerings[] | select(.provider_model_id == $m) | .routing'
+   ```
 
-`routing.state` is `routable`, and `operator_credential.state` is `ready`.
+2. Read `adapter.state` and `operator_credential.state` of the provider.
 
-### Verification
+   ```bash
+   set -o pipefail
+   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/providers" \
+     | jq --arg p "$PROVIDER" '.providers[] | select(.provider_id == $p) | {adapter: .adapter.state, credential: .operator_credential.state}'
+   ```
 
-```bash
-curl -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" <gateway-url>/api/v1/admin/providers \
-  | jq '.providers[] | select(.provider_id == "<provider-id>") | .offerings[] | select(.provider_model_id == "<provider-model-id>") | .routing'
-```
+3. Apply the correction for the exclusion or the credential state.
+
+**Expected result:** The first command prints this:
 
 ```json
 { "state": "routable" }
 ```
 
-### If it fails
+The second command prints `"ready"` for `adapter` and for `credential`.
 
-If `routing.state` is `unroutable` and `routing.reason` is absent, read the catalog price of the operation. If the state is `unknown`, the gateway has not published a route plan yet. Read [Catalog failures](../troubleshoot/catalog-failures.md).
+**If it fails:** If `routing.state` is `unroutable` and `routing.reason` is absent, read the catalog price of the operation. If the state is `unknown`, the gateway has not published a route plan yet. Read [Catalog failures](../troubleshoot/catalog-failures.md).
 
-### Related settings
+**Related settings:**
 
-- `STARPORT_CATALOG_ACQUISITION_ENABLED` controls provider observations.
+- `STARPORT_CATALOG_ACQUISITION_ENABLED` controls scheduled provider observations.
 - Refer to [Observations, authority, and acceptance](observations-and-authority.md).

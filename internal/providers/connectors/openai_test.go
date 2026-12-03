@@ -6,8 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/agentstation/starport/internal/inference"
 )
 
 func TestNewOpenAIConnector(t *testing.T) {
@@ -320,6 +323,60 @@ func TestOpenAIConnector_Embeddings(t *testing.T) {
 	}
 	if len(resp.Data[0].Embedding) != 3 {
 		t.Errorf("Expected 3 dimensions, got %d", len(resp.Data[0].Embedding))
+	}
+}
+
+// TestOpenAIConnectorEmbeddingsRequestFloatsForABase64Caller proves the
+// connector asks for float vectors when the caller names base64. The fake
+// provider answers in the format it is asked for, as an OpenAI-compatible
+// provider does, and the connector reads float vectors alone.
+func TestOpenAIConnectorEmbeddingsRequestFloatsForABase64Caller(t *testing.T) {
+	for _, format := range []string{"base64", "float", ""} {
+		t.Run("format "+format, func(t *testing.T) {
+			var sent map[string]any
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+					t.Errorf("decode provider request: %v", err)
+				}
+				vector := `[0.25,-1.5]`
+				if sent["encoding_format"] == "base64" {
+					vector = `"AACAPgAAwL8="`
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"object":"list","model":"text-embedding-3-small",`+
+					`"data":[{"object":"embedding","index":0,"embedding":`+vector+`}],`+
+					`"usage":{"prompt_tokens":2,"total_tokens":2}}`)
+			}))
+			defer server.Close()
+			connector, err := NewOpenAIConnector(ProviderConfig{
+				BaseURL: server.URL + "/v1", Timeout: 5 * time.Second, MaxConnections: 10,
+			})
+			if err != nil {
+				t.Fatalf("NewOpenAIConnector() error = %v", err)
+			}
+
+			request := EmbeddingRequestFromInference(inference.EmbeddingRequest{
+				Model: "text-embedding-3-small", Input: inference.EmbeddingInput{Texts: []string{"hello"}},
+				EncodingFormat: format,
+			})
+			request.Credential = testAPIMaterial("test-key")
+			request.Endpoint = InferenceEndpoint{Type: "openai", URL: server.URL + "/v1/embeddings"}
+			resp, err := connector.Embeddings(context.Background(), approveConnectorFixture(t, request))
+			if err != nil {
+				t.Fatalf("Embeddings() error = %v", err)
+			}
+
+			if format == "" {
+				if _, present := sent["encoding_format"]; present {
+					t.Errorf("provider request names encoding_format %v; want it omitted", sent["encoding_format"])
+				}
+			} else if sent["encoding_format"] != "float" {
+				t.Errorf("provider request encoding_format = %v; want float", sent["encoding_format"])
+			}
+			if len(resp.Data) != 1 || !slices.Equal(resp.Data[0].Embedding, []float32{0.25, -1.5}) {
+				t.Errorf("embedding data = %+v; want one vector [0.25 -1.5]", resp.Data)
+			}
+		})
 	}
 }
 

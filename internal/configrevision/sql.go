@@ -90,7 +90,7 @@ func (s *Store) Initialize(ctx context.Context, seed map[string]string, actor, o
 		return Revision{}, err
 	}
 	target := revisionTarget{sequence: 1, authority: AuthorityShared, checksum: config.SharedValuesChecksum(seed)}
-	if revision, found, err := s.replay(ctx, operationID, target); found || err != nil {
+	if revision, found, err := s.replay(ctx, operationID, target, seed); found || err != nil {
 		return revision, err
 	}
 	head, err := s.Head(ctx)
@@ -110,7 +110,7 @@ func (s *Store) Initialize(ctx context.Context, seed map[string]string, actor, o
 		return revision.Revision, nil
 	}
 	// A concurrent initializer can own the head. Only a durable read names it.
-	if replayed, found, replayErr := s.replay(ctx, operationID, target); found || replayErr != nil {
+	if replayed, found, replayErr := s.replay(ctx, operationID, target, seed); found || replayErr != nil {
 		return replayed, replayErr
 	}
 	if head, readErr := s.Head(ctx); readErr == nil {
@@ -147,6 +147,9 @@ func (s *Store) Migrate(ctx context.Context, target string, seed map[string]stri
 	if revision, found, err := s.operation(ctx, operationID, false); err != nil || found {
 		if err == nil && (revision.Authority != target || (target == AuthorityShared && revision.Checksum != config.SharedValuesChecksum(seed))) {
 			err = ErrOperationConflict
+		}
+		if err == nil && target == AuthorityShared {
+			err = s.CheckOperationValues(ctx, operationID, seed)
 		}
 		return revision, err
 	}
@@ -187,7 +190,7 @@ func (s *Store) commit(ctx context.Context, expected int64, authority string, va
 		return Revision{}, errors.New("commit requires the current positive revision sequence")
 	}
 	target := revisionTarget{sequence: expected + 1, authority: authority, checksum: config.SharedValuesChecksum(values)}
-	if revision, found, err := s.replay(ctx, operationID, target); found || err != nil {
+	if revision, found, err := s.replay(ctx, operationID, target, values); found || err != nil {
 		return revision, err
 	}
 	head, err := s.Head(ctx)
@@ -221,7 +224,7 @@ func (s *Store) commit(ctx context.Context, expected int64, authority string, va
 		}
 		return Revision{}, &StaleRevisionError{Expected: expected, Current: current}
 	}
-	if replayed, found, replayErr := s.replay(ctx, operationID, target); found || replayErr != nil {
+	if replayed, found, replayErr := s.replay(ctx, operationID, target, values); found || replayErr != nil {
 		return replayed, replayErr
 	}
 	return Revision{}, err
@@ -258,14 +261,16 @@ func (s *Store) write(ctx context.Context, action string, settings []string, rev
 	if settings != nil {
 		subject = config.AuditSubject(revision.RevisionID, settings)
 	}
-	if err := s.trail.RecordTx(ctx, tx, audit.Record{
+	entry, err := s.trail.AppendTx(ctx, tx, audit.Record{
 		Actor: revision.Actor, Action: action, Subject: subject, Outcome: audit.OutcomeOK,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit shared configuration revision: %w", err)
 	}
+	s.trail.Publish(entry)
 	return nil
 }
 
@@ -297,8 +302,8 @@ type writtenRevision struct {
 }
 
 // replay returns the revision of a repeated operation ID. A different target
-// is ErrOperationConflict.
-func (s *Store) replay(ctx context.Context, operationID string, target revisionTarget) (Revision, bool, error) {
+// or different values are ErrOperationConflict.
+func (s *Store) replay(ctx context.Context, operationID string, target revisionTarget, values map[string]string) (Revision, bool, error) {
 	revision, found, err := s.operation(ctx, operationID, false)
 	if err != nil || !found {
 		return Revision{}, false, err
@@ -306,7 +311,27 @@ func (s *Store) replay(ctx context.Context, operationID string, target revisionT
 	if revision.Sequence != target.sequence || revision.Authority != target.authority || revision.Checksum != target.checksum {
 		return Revision{}, true, ErrOperationConflict
 	}
+	if err := s.CheckOperationValues(ctx, operationID, values); err != nil {
+		return Revision{}, true, err
+	}
 	return revision, true, nil
+}
+
+// CheckOperationValues refuses a retry whose values differ from the revision
+// that the operation ID committed. The checksum omits credentials, so it
+// compares the unsealed values: a changed source credential with a reused
+// operation ID is ErrOperationConflict. A revision that this process cannot
+// unseal is an *UnsealError. An operation ID that committed nothing is
+// ErrOperationConflict, because nothing proves the retry.
+func (s *Store) CheckOperationValues(ctx context.Context, operationID string, values map[string]string) error {
+	stored, found, err := s.OperationRevision(ctx, operationID)
+	if err != nil {
+		return err
+	}
+	if !found || !maps.Equal(stored.Values, values) {
+		return ErrOperationConflict
+	}
+	return nil
 }
 
 // Operation returns the revision that an operation ID committed, without its

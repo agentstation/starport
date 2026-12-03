@@ -162,9 +162,9 @@ test("creates with every account as the unasked default", async () => {
     },
   ]);
 
-  // Validation ran inside the dialog, so the operator learns the credential
-  // works before the modal closes — and it addressed the credential the
-  // create returned, not the whole plane.
+  // Validation ran inside the dialog, so the operator learns that Starport
+  // holds the stored credential before the modal closes — and it addressed
+  // the credential the create returned, not the whole plane.
   await waitFor(() =>
     expect(screen.getByText(/Applied and validated/)).toBeTruthy(),
   );

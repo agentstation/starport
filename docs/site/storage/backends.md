@@ -66,8 +66,8 @@ The adapter does not retry a failed command. A failed write can have an unknown 
 
 ```dotenv
 STARPORT_STORAGE_MODE=valkey
-STARPORT_STORAGE_VALKEY_URL=valkeys://<valkey-host>:6379/0
-STARPORT_STORAGE_VALKEY_USERNAME=<valkey-user>
+STARPORT_STORAGE_VALKEY_URL=valkeys://valkey.internal.example:6379/0
+STARPORT_STORAGE_VALKEY_USERNAME=starport
 STARPORT_STORAGE_VALKEY_CA_FILE=/etc/starport/certificates/valkey-ca.pem
 ```
 
@@ -84,7 +84,33 @@ STARPORT_STORAGE_VALKEY_CA_FILE=/etc/starport/certificates/valkey-ca.pem
 | `STARPORT_FILES_RETENTION` | `720h` |
 | `STARPORT_FILES_SWEEP_INTERVAL` | `1h` |
 
-The object store backend uses `STARPORT_FILES_OBJECT_STORE_BUCKET`, `_REGION`, `_ENDPOINT`, `_PREFIX`, `_ACCESS_KEY_ID`, and `_SECRET_ACCESS_KEY`. It accepts an S3-compatible service, such as Amazon S3, Cloudflare R2, MinIO, or Backblaze B2. An incomplete object store setting stops startup. Refer to the [operator guide](../../OPERATOR-GUIDE.md#file-storage).
+`STARPORT_FILES_BACKEND` selects `filesystem` (the default) or `objectstore`. Keep the file directory on persistent storage, and include it in the same backup as the KV store.
+
+Use an object store when more than one gateway serves files. The object store accepts an S3-compatible service, such as Amazon S3, Cloudflare R2, MinIO, or Backblaze B2:
+
+```dotenv
+STARPORT_FILES_BACKEND=objectstore
+STARPORT_FILES_OBJECT_STORE_BUCKET=starport-files
+STARPORT_FILES_OBJECT_STORE_REGION=us-east-1
+STARPORT_FILES_OBJECT_STORE_ENDPOINT=https://account.r2.cloudflarestorage.com
+STARPORT_FILES_OBJECT_STORE_PREFIX=production/
+```
+
+- Supply `STARPORT_FILES_OBJECT_STORE_ACCESS_KEY_ID` and `STARPORT_FILES_OBJECT_STORE_SECRET_ACCESS_KEY` from a secret source. Never write them into a shared file.
+- Set the endpoint for a bucket that AWS does not host.
+- Set a prefix to share one bucket between two deployments.
+- An incomplete object store setting stops startup. Starport does not use the file system in its place.
+- The service must support conditional creation on `PutObject` and `CompleteMultipartUpload`. Before the first file upload or video job, Starport runs one bounded probe of these operations. If the probe fails, file and video requests return HTTP 503, and other requests continue.
+
+**Check the selected backend.** Use a gateway API key with the admin role in `$STARPORT_ADMIN_KEY`. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
+
+```bash
+set -o pipefail
+curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/info" | jq -r '.files.backend'
+```
+
+**Expected result:** The command prints `filesystem` or `objectstore`. A deployment without file storage prints `not configured`.
 
 ## Supported versions
 
@@ -93,7 +119,7 @@ The object store backend uses `STARPORT_FILES_OBJECT_STORE_BUCKET`, `_REGION`, `
 | Valkey | 7.2.14 |
 | PostgreSQL | 16.15 |
 
-The real-backend qualification covers these releases only. The Valkey qualification covers one standalone writable primary. CI pins each release by image digest. Another release of either service stays UNVERIFIED until a qualification run records it.
+The real-backend qualification covers these releases only. The Valkey qualification covers one standalone writable primary. CI pins each release by image digest. The result for another release of either service is not yet measured. A qualification run must record it.
 
 Redis, MySQL, and Valkey Cluster are not qualified. Each one needs its own compatibility result. The code does not state a minimum object store version. Test your own service versions before production use.
 

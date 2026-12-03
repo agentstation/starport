@@ -45,9 +45,6 @@ const (
 // DefaultCatalogSourceRepository is the signed publication repository.
 const DefaultCatalogSourceRepository = "agentstation/starmap"
 
-// DefaultCatalogSourceChannel is the publication channel of the repository.
-const DefaultCatalogSourceChannel = "catalog/v1"
-
 // catalogStateSubdirectory is where a Starport process keeps its catalog state
 // under the user state root.
 const catalogStateSubdirectory = "starport/catalog"
@@ -302,8 +299,8 @@ func (e *RemovedSettingError) Error() string {
 var removedCatalogSettings = []RemovedSettingError{
 	{
 		Name:        "STARPORT_CATALOG_REFRESH_ON_START",
-		Replacement: "STARPORT_CATALOG_ACQUISITION_ENABLED",
-		Reason:      "the connected runtime always reads its source at startup",
+		Replacement: "STARPORT_CATALOG_SOURCE_STARTUP_POLICY",
+		Reason:      "the source startup policy and STARPORT_CATALOG_SOURCE_REFRESH_MODE decide the startup source read, and an offline network mode or a generation pin prevents it",
 	},
 	{
 		Name:        "STARPORT_CATALOG_REFRESH_INTERVAL",
