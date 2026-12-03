@@ -1,17 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { useMemo } from "react";
 
 import { authorLabel, AuthorLinks } from "@/components/authors/AuthorCard";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { EntityLogo } from "@/components/catalog/EntityLogo";
 import { offeringAvailability } from "@/components/models/ModelDetail";
+import { BackLink } from "@/components/ui/BackLink";
+import { DataTable, dataColumns, type DataColumn } from "@/components/ui/DataTable";
+import { MiddleTruncate } from "@/components/ui/MiddleTruncate";
+import { QueryError } from "@/components/ui/QueryError";
 import { DetailSkeleton } from "@/components/ui/skeleton";
-import {
-  ApiError,
-  type Model,
-  type ProviderRuntimeStatus,
-} from "@/lib/api";
+import { ApiError, type Model } from "@/lib/api";
 import { queries, settle } from "@/lib/queries";
 import { formatContext } from "@/lib/format";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
@@ -33,53 +33,80 @@ export const Route = createFileRoute("/authors_/$authorId")({
   component: AuthorDetailPage,
 });
 
-function BackLink() {
-  return (
-    <Link
-      to="/authors"
-      className="flex items-center gap-1.5 text-xs text-text-3 transition-colors duration-150 ease-standard hover:text-text-1"
-    >
-      <ArrowLeft className="size-3.5" />
-      Authors
-    </Link>
-  );
-}
+// AuthorModelRow is one catalog model of the author. A model the author
+// lists that this snapshot does not hold keeps its row, without a link.
+type AuthorModelRow = {
+  id: string;
+  model: Model | undefined;
+  total: number;
+  available: number;
+};
 
-function ModelRow({
-  model,
-  providers,
-}: {
-  model: Model;
-  providers: ProviderRuntimeStatus[] | undefined;
-}) {
-  const { total, available } = offeringAvailability(model, providers);
-  return (
-    <Link
-      to="/models/$modelId"
-      params={{ modelId: model.id }}
-      className="grid grid-cols-[minmax(280px,1fr)_110px_170px] items-center border-b border-border-1 px-2.5 py-2 transition-colors duration-150 ease-standard hover:bg-bg-hover"
-    >
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate font-mono text-xs text-text-1">
-          {model.id}
-        </span>
-        {model.name && model.name !== model.id && (
-          <span className="hidden min-w-0 truncate text-xs text-text-4 @4xl:inline">
-            {model.name}
+const authorModelColumn = dataColumns<AuthorModelRow>();
+
+// The model ID leads; a narrow screen drops availability, then context.
+const AUTHOR_MODEL_COLUMNS: DataColumn<AuthorModelRow>[] = authorModelColumn.columns([
+  authorModelColumn.accessor((row) => row.id, {
+    id: "model",
+    header: "Model",
+    sortFn: "alphanumeric",
+    size: 280,
+    minSize: 160,
+    meta: { flex: true },
+    cell: ({ row }) => {
+      const { id, model } = row.original;
+      if (!model) {
+        return (
+          <span className="flex min-w-0 text-text-3">
+            <MiddleTruncate value={id} tail={8} />
           </span>
-        )}
-      </div>
-      <span className="text-right font-mono text-xs tabular-nums text-text-2">
-        {formatContext(model.context_length)}
-      </span>
-      <span className="text-right text-xs tabular-nums text-text-3">
-        {total === 0
-          ? "no providers"
-          : `${available} of ${total} provider${total === 1 ? "" : "s"} available`}
-      </span>
-    </Link>
-  );
-}
+        );
+      }
+      return (
+        <Link
+          to="/models/$modelId"
+          params={{ modelId: id }}
+          className="flex min-w-0 items-center gap-2 text-text-1 transition-colors duration-150 ease-standard hover:text-accent-link max-md:-my-2.5 max-md:min-h-11"
+        >
+          <MiddleTruncate value={id} tail={8} />
+          {model.name && model.name !== id && (
+            <span className="hidden min-w-0 truncate text-xs text-text-3 @4xl:inline">
+              {model.name}
+            </span>
+          )}
+        </Link>
+      );
+    },
+  }),
+  authorModelColumn.accessor((row) => row.model?.context_length ?? -1, {
+    id: "context",
+    header: "Context",
+    sortFn: "basic",
+    size: 110,
+    meta: { align: "end", priority: 1 },
+    cell: ({ row }) =>
+      row.original.model ? (
+        <span className="font-mono text-xs tabular-nums text-text-2">
+          {formatContext(row.original.model.context_length)}
+        </span>
+      ) : null,
+  }),
+  authorModelColumn.accessor((row) => row.available, {
+    id: "availability",
+    header: "Availability",
+    sortFn: "basic",
+    size: 190,
+    meta: { align: "end", priority: 2 },
+    cell: ({ row }) => {
+      const { model, total, available } = row.original;
+      let text: string;
+      if (!model) text = "Not in this snapshot";
+      else if (total === 0) text = "No providers";
+      else text = `${available} of ${total} provider${total === 1 ? "" : "s"} available`;
+      return <span className="text-xs tabular-nums text-text-3">{text}</span>;
+    },
+  }),
+]);
 
 function AuthorDetailPage() {
   const { authorId } = Route.useParams();
@@ -98,31 +125,48 @@ function AuthorDetailPage() {
     enabled: keyUsable,
   });
 
+  const rows = useMemo<AuthorModelRow[]>(() => {
+    const byId = new Map((models.data ?? []).map((model) => [model.id, model]));
+    return [...(author.data?.models ?? [])].sort().map((id) => {
+      const model = byId.get(id);
+      const { total, available } = model
+        ? offeringAvailability(model, status.data?.providers)
+        : { total: 0, available: 0 };
+      return { id, model, total, available };
+    });
+  }, [author.data, models.data, status.data]);
+
   if (author.isPending) {
     return <DetailSkeleton />;
   }
   if (author.error) {
+    // The loader turns a 404 into the not-found page, so an error here is a
+    // failed read, which names itself and offers a retry.
     const missing =
       author.error instanceof ApiError && author.error.status === 404;
     return (
       <div className="flex flex-col gap-4">
-        <BackLink />
-        <p className="text-base text-text-3">
-          {missing
-            ? "This author is not in the current catalog snapshot."
-            : `Failed to load author: ${author.error.message}`}
-        </p>
+        <BackLink to="/authors">Authors</BackLink>
+        {missing ? (
+          <p className="text-base text-text-3">
+            This author is not in the current catalog snapshot.
+          </p>
+        ) : (
+          <QueryError
+            what="this author"
+            error={author.error}
+            onRetry={() => void author.refetch()}
+          />
+        )}
       </div>
     );
   }
 
   const record = author.data;
-  const byId = new Map((models.data ?? []).map((model) => [model.id, model]));
-  const catalog = [...(record.models ?? [])].sort();
 
   return (
     <div className="flex flex-col gap-5">
-      <BackLink />
+      <BackLink to="/authors">Authors</BackLink>
 
       <PageHeader
         leading={
@@ -136,9 +180,9 @@ function AuthorDetailPage() {
         title={authorLabel(record)}
         meta={
           <>
-            <span className="font-mono text-xs text-text-4">{record.id}</span>
+            <span className="font-mono text-xs text-text-3">{record.id}</span>
             {record.headquarters && (
-              <span className="text-xs text-text-4">{record.headquarters}</span>
+              <span className="text-xs text-text-3">{record.headquarters}</span>
             )}
           </>
         }
@@ -156,54 +200,28 @@ function AuthorDetailPage() {
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-medium text-text-2">
-            Models · {catalog.length}
+            Models · {rows.length}
           </h2>
           <Link
             to="/models"
             search={{ author: record.id }}
-            className="text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+            className="inline-flex items-center text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:min-h-11"
           >
             Browse in the models list
           </Link>
         </div>
-        {catalog.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="text-sm text-text-3">
             No models from this author in the current catalog snapshot.
           </p>
         ) : (
-          <div className="text-sm max-sm:overflow-x-auto">
-            <div className="grid grid-cols-[minmax(280px,1fr)_110px_170px] border-b border-border-1 px-2.5 py-1.5 text-xs font-medium text-text-3">
-              <span>model</span>
-              <span className="text-right">context</span>
-              <span className="text-right">availability</span>
-            </div>
-            {catalog.map((modelId) => {
-              const model = byId.get(modelId);
-              if (!model) {
-                return (
-                  <div
-                    key={modelId}
-                    className="grid grid-cols-[minmax(280px,1fr)_110px_170px] items-center border-b border-border-1 px-2.5 py-2"
-                  >
-                    <span className="truncate font-mono text-xs text-text-4">
-                      {modelId}
-                    </span>
-                    <span />
-                    <span className="text-right text-xs text-text-4">
-                      not in this snapshot
-                    </span>
-                  </div>
-                );
-              }
-              return (
-                <ModelRow
-                  key={modelId}
-                  model={model}
-                  providers={status.data?.providers}
-                />
-              );
-            })}
-          </div>
+          <DataTable
+            aria-label={`Models by ${authorLabel(record)}`}
+            columns={AUTHOR_MODEL_COLUMNS}
+            data={rows}
+            getRowId={(row) => row.id}
+            rowTestId="author-model-row"
+          />
         )}
       </section>
     </div>

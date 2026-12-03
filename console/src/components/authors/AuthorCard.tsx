@@ -91,7 +91,7 @@ export function AuthorLinks({ author }: { author: CatalogAuthor }) {
           variant="quiet"
           // relative lifts these above the card's stretched detail link,
           // which would otherwise swallow the click.
-          className="relative"
+          className="relative max-md:min-h-11"
         >
           {link.label}
         </ExternalLink>

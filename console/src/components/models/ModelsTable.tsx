@@ -1,31 +1,16 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { useMemo } from "react";
 
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
+import { MiddleTruncate } from "@/components/ui/MiddleTruncate";
+import { Pill } from "@/components/ui/Pill";
 import type { Model } from "@/lib/api";
-import { formatContext, formatPricePair } from "@/lib/format";
+import { formatContext, formatPriceLine } from "@/lib/format";
 import { operationsOf } from "@/lib/modelFilter";
 import { cn } from "@/lib/utils";
 
 const helper = dataColumns<Model>();
-
-function CapabilityBadge({
-  children,
-  title,
-}: {
-  children: ReactNode;
-  title?: string;
-}) {
-  return (
-    <span
-      title={title}
-      className="inline-flex h-5 shrink-0 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-3"
-    >
-      {children}
-    </span>
-  );
-}
 
 // BadgeList caps a badge row at a count and folds the rest into "+N"
 // (full list in the title tooltip). The previous overflow-hidden clip
@@ -36,12 +21,14 @@ function BadgeList({ labels, max }: { labels: string[]; max: number }) {
   return (
     <>
       {shown.map((label) => (
-        <CapabilityBadge key={label}>{label}</CapabilityBadge>
+        <Pill key={label} tone="neutral">
+          {label}
+        </Pill>
       ))}
       {extra > 0 && (
-        <CapabilityBadge title={labels.slice(max).join(", ")}>
+        <Pill tone="neutral" title={labels.slice(max).join(", ")}>
           +{extra}
-        </CapabilityBadge>
+        </Pill>
       )}
     </>
   );
@@ -90,9 +77,12 @@ function promptPriceNumber(model: Model): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-// Default widths sum to 1,100px so the table fits a 1,440px viewport beside
+// Default widths sum to 1,130px so the table fits a 1,440px viewport beside
 // the sidebar without a horizontal scrollbar; a reader drags a column wider.
-const columns = helper.columns([
+// A narrower table drops whole priority tiers, highest first: capabilities,
+// then price, then context, then operations, so the name and the ID never
+// clip behind a scrollbar.
+const COLUMNS = helper.columns([
   helper.accessor((row) => row.name ?? row.id, {
     id: "model",
     header: "Model",
@@ -121,6 +111,7 @@ const columns = helper.columns([
     header: "Capabilities",
     size: 170,
     minSize: 120,
+    meta: { priority: 4 },
     cell: ({ row }) => (
       <div className="flex gap-1 overflow-hidden">
         <BadgeList labels={capabilityLabels(row.original)} max={3} />
@@ -132,9 +123,7 @@ const columns = helper.columns([
   helper.accessor((row) => operationsOf(row).join(" "), {
     id: "operations",
     header: "Operations",
-    // Priority columns: a narrow content column drops price, then context,
-    // then operations, so the name and ID never clip behind a scrollbar.
-    meta: { minTableWidth: 790 },
+    meta: { priority: 1 },
     sortFn: "alphanumeric",
     size: 170,
     minSize: 120,
@@ -151,7 +140,7 @@ const columns = helper.columns([
     sortUndefined: "last",
     size: 100,
     minSize: 90,
-    meta: { align: "end", minTableWidth: 890 },
+    meta: { align: "end", priority: 2 },
     cell: ({ row }) => (
       <span className="font-mono text-xs tabular-nums text-text-2">
         {formatContext(row.original.context_length)}
@@ -160,15 +149,14 @@ const columns = helper.columns([
   }),
   helper.accessor(promptPriceNumber, {
     id: "price",
-    header: "Price / 1M",
+    header: "Price / M",
     sortFn: "basic",
     sortUndefined: "last",
-    // The pair reads "$3.00 / M in · $15.00 / M out": a column narrower
-    // than the pair clips the output side, which is the number a reader
-    // compares.
+    // The pair reads "$3 / M in · $15 / M out": a column narrower than the
+    // pair clips the output side, which is the number a reader compares.
     size: 240,
     minSize: 200,
-    meta: { align: "end", minTableWidth: 1130 },
+    meta: { align: "end", priority: 3 },
     cell: ({ row }) => <PriceCell model={row.original} />,
   }),
 ]);
@@ -183,23 +171,26 @@ function ModelCell({ model }: { model: Model }) {
       to="/models/$modelId"
       params={{ modelId: model.id }}
       onClick={(event) => event.stopPropagation()}
+      // Below md the link fills the 44px row (DESIGN.md touch targets); the
+      // negative margin gives back the cell padding so the row stays 44px.
       className={cn(
-        "block min-w-0 truncate",
-        named ? "text-sm text-text-1" : "font-mono text-xs text-text-1",
+        "flex min-w-0 items-center text-text-1 max-md:-my-2.5 max-md:min-h-11",
+        named ? "text-sm" : "font-mono text-xs",
       )}
     >
-      {named ? model.name : model.id}
+      <span className="min-w-0 truncate">{named ? model.name : model.id}</span>
     </Link>
   );
 }
 
-// IdCell renders the routable id in dim mono with a copy affordance
-// that appears on row hover and whenever keyboard focus is in the row.
+// IdCell renders the routable id in dim mono, cut in the middle so both the
+// author and the version stay readable, with a copy affordance that appears
+// on row hover and whenever keyboard focus is in the row.
 function IdCell({ model }: { model: Model }) {
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
-      <span className="min-w-0 truncate font-mono text-xs text-text-3">
-        {model.id}
+    <div className="flex min-w-0 items-center gap-1.5 max-md:-my-2.5">
+      <span className="min-w-0 text-xs text-text-3">
+        <MiddleTruncate value={model.id} tail={8} />
       </span>
       <span className="shrink-0 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100">
         <CopyButton text={model.id} subject={model.id} />
@@ -208,17 +199,28 @@ function IdCell({ model }: { model: Model }) {
   );
 }
 
+// PriceCell reads the console-wide price line. An unknown side makes the
+// whole line a dash, never $0.
 function PriceCell({ model }: { model: Model }) {
-  const pair = formatPricePair(model.pricing?.prompt, model.pricing?.completion);
-  if (pair === null) {
-    return <span className="text-text-3">—</span>;
-  }
   return (
-    <span className="whitespace-nowrap font-mono text-xs tabular-nums text-text-2">
-      {pair}
+    <span
+      data-testid="model-price"
+      className="whitespace-nowrap font-mono text-xs tabular-nums text-text-2"
+    >
+      {formatPriceLine(model.pricing?.prompt, model.pricing?.completion)}
     </span>
   );
 }
+
+// The capabilities column earns its width only when it says something. Most
+// catalog rows carry no capability badge, so a page whose rows mostly have
+// none drops the column rather than show a column of blanks.
+function capabilityShare(models: Model[]): number {
+  if (models.length === 0) return 0;
+  return models.filter((model) => capabilityLabels(model).length > 0).length / models.length;
+}
+
+const WITHOUT_CAPABILITIES = COLUMNS.filter((column) => column.id !== "capabilities");
 
 // ModelsTable renders the filtered catalog through the shared DataTable:
 // the column definitions above own every cell, the table owns sorting,
@@ -226,10 +228,11 @@ function PriceCell({ model }: { model: Model }) {
 // the model detail page.
 export function ModelsTable({ models }: { models: Model[] }) {
   const navigate = useNavigate();
+  const showCapabilities = useMemo(() => capabilityShare(models) >= 0.5, [models]);
   return (
     <DataTable
       aria-label="Models"
-      columns={columns}
+      columns={showCapabilities ? COLUMNS : WITHOUT_CAPABILITIES}
       data={models}
       getRowId={(model) => model.id}
       initialSorting={[{ id: "model", desc: false }]}

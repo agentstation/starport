@@ -9,6 +9,7 @@ import {
   credentialRank,
 } from "@/components/providers/ProviderCard";
 import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { Select } from "@/components/ui/Select";
 import { CardGridSkeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -181,9 +182,7 @@ function ProvidersPage() {
       body = <CatalogOnly catalog={catalog.data ?? []} query={trimmed} />;
     } else {
       body = (
-        <p className="text-base text-text-3">
-          Failed to load providers: {status.error.message}
-        </p>
+        <QueryError what="providers" error={status.error} onRetry={() => void status.refetch()} />
       );
     }
   } else if (status.isPending) {
@@ -234,15 +233,15 @@ function ProvidersPage() {
         }
       />
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex h-8 flex-1 basis-56 items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
-          <Search className="size-3.5 shrink-0 text-text-4" />
+        <label className="flex h-8 max-md:min-h-11 flex-1 basis-56 items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
+          <Search aria-hidden="true" className="size-3.5 shrink-0 text-text-3" />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search providers"
             aria-label="Search providers"
-            className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3"
+            className="w-full self-stretch bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3"
           />
         </label>
         <Select
