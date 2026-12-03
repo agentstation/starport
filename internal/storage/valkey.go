@@ -37,7 +37,16 @@ func openValkey(config ValkeyConfig, prefix string) (KVStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	store, err := openValkeyClient(config, opts, prefix)
+	if err != nil {
+		return nil, err
+	}
+	return store, nil
+}
 
+// openValkeyClient opens a store with options that valkeyConnectionOptions
+// derived from config.
+func openValkeyClient(config ValkeyConfig, opts valkey.ClientOption, prefix string) (*ValkeyStore, error) {
 	// Create client
 	client, err := valkey.NewClient(opts)
 	if err != nil {
