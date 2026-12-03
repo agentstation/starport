@@ -50,7 +50,10 @@ export function CopyButton({
             onClick={copy}
             aria-label={name}
             className={cn(
-              "flex h-7 max-md:min-h-11 max-md:min-w-11 shrink-0 items-center max-md:justify-center gap-1.5 rounded-xs px-1.5 text-xs transition-colors duration-150 ease-standard hover:bg-bg-hover",
+              "flex h-7 max-md:min-h-11 max-md:min-w-11 shrink-0 items-center gap-1.5 rounded-xs px-1.5 text-xs transition-colors duration-150 ease-standard hover:bg-bg-hover",
+              // An icon-only control centers its icon in the 44px square; a
+              // labeled one keeps its text where the row starts it.
+              !label && "max-md:justify-center",
               copied ? "text-success" : "text-text-3 hover:text-text-2",
               className,
             )}

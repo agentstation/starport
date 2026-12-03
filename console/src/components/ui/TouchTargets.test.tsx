@@ -78,6 +78,14 @@ describe("touch targets below md", () => {
     const copy = screen.getByRole("button", { name: "Copy openai/gpt-5" });
     expect(copy.className).toMatch(TALL);
     expect(copy.className).toMatch(WIDE);
+    expect(copy.className).toContain("max-md:justify-center");
+  });
+
+  it("a labeled copy control keeps its text at the start", () => {
+    render(<CopyButton text="http://127.0.0.1/v1" label="OpenAI SDK" />);
+    const copy = screen.getByRole("button", { name: "Copy OpenAI SDK" });
+    expect(copy.className).toMatch(TALL);
+    expect(copy.className).not.toContain("justify-center");
   });
 
   it("the dialog close control is 44px square", () => {
