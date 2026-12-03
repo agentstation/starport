@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { ModelPicker, supportsReasoning } from "@/components/chat/ModelPicker";
+import { Button } from "@/components/ui/button";
 import { INPUT_CLASS, TEXTAREA_CLASS } from "@/components/ui/Form";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -110,9 +111,9 @@ function BarButton({
             type="button"
             aria-label={label}
             className={cn(
-              "flex h-11 items-center gap-1 rounded-sm px-2 text-sm transition-colors duration-150 ease-standard sm:h-8",
+              "flex h-8 items-center justify-center gap-1 rounded-sm px-2 text-sm transition-colors duration-150 ease-standard max-md:h-11 max-md:min-w-11",
               active ? "bg-bg-hover text-text-1" : "text-text-3 hover:bg-bg-hover hover:text-text-2",
-              "disabled:cursor-not-allowed disabled:text-text-4 disabled:hover:bg-transparent",
+              "disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent",
               className,
             )}
             {...props}
@@ -245,7 +246,7 @@ function ParamsPopover({
             />,
           )}
         </div>
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           Provider routing — comma-separated provider IDs.
         </p>
         <div className="grid grid-cols-2 gap-3">
@@ -465,9 +466,9 @@ export function Composer({
                 // chip carries the name the reader picked the file by.
                 <span className="flex h-14 items-center gap-1.5 bg-bg-panel pl-2 pr-6 text-xs text-text-2">
                   {attachment.kind === "audio" ? (
-                    <AudioLines aria-hidden="true" className="size-3.5 shrink-0 text-text-4" />
+                    <AudioLines aria-hidden="true" className="size-3.5 shrink-0 text-text-3" />
                   ) : (
-                    <FileText aria-hidden="true" className="size-3.5 shrink-0 text-text-4" />
+                    <FileText aria-hidden="true" className="size-3.5 shrink-0 text-text-3" />
                   )}
                   <span className="max-w-32 truncate">{attachment.name}</span>
                 </span>
@@ -524,7 +525,7 @@ export function Composer({
                   onClick={() => onCompareRemove?.(id)}
                   disabled={streaming}
                   aria-label={`Remove ${id} from comparison`}
-                  className="rounded-full p-0.5 text-text-4 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1 disabled:opacity-40"
+                  className="rounded-full p-0.5 text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1 disabled:opacity-40"
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -680,27 +681,26 @@ export function Composer({
           </Popover>
 
           {streaming ? (
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="icon"
               onClick={onStop}
               aria-label="Stop generating"
-              className="flex size-8 items-center justify-center rounded-sm bg-bg-hover text-text-1 transition-colors duration-150 ease-standard hover:bg-border-2"
             >
               <Square aria-hidden="true" className="size-3.5" fill="currentColor" />
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="button"
+              variant={canSend ? "default" : "secondary"}
+              size="icon"
               onClick={send}
               disabled={!canSend}
               aria-label="Send message"
-              className={cn(
-                "flex size-8 items-center justify-center rounded-sm transition-colors duration-150 ease-standard",
-                canSend ? "bg-accent text-accent-ink hover:opacity-90" : "bg-bg-hover text-text-4",
-              )}
             >
-              <ArrowUp aria-hidden="true" className="size-4" />
-            </button>
+              <ArrowUp aria-hidden="true" />
+            </Button>
           )}
         </div>
       </div>
