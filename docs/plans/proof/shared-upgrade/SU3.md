@@ -137,8 +137,10 @@ PostgreSQL: image
 `ghcr.io/agentstation/fixtures/postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94`
 (the `ci.yml` service image), on 127.0.0.1:55433 only, container label
 project `su-su3-sql-source`. MySQL was not configured, so the MySQL
-contract subtests did not run (UNVERIFIED for MySQL; the plan excludes MySQL
-as a source).
+contract subtests did not run (UNVERIFIED for MySQL). The plan excludes MySQL
+as a source, but the CI job "Verify durable work and complete backup
+storage" runs `./internal/sqlstore` with `TEST_MYSQL_DSN`, so these tests
+run on MySQL there first. The lane brief gives no MySQL port.
 
 All commands ran with `GOTOOLCHAIN=go1.27.4 GOWORK=off`.
 
@@ -146,6 +148,7 @@ All commands ran with `GOTOOLCHAIN=go1.27.4 GOWORK=off`.
 |---|---|
 | `TEST_POSTGRES_URL=… go test -count=1 -timeout 5m -v ./internal/sqlstore -run Upgrade` | pass, exit 0: 9 tests, 16 subtests (8 sqlite, 8 postgres), 25 PASS lines |
 | `TEST_POSTGRES_URL=… go test -count=1 -timeout 8m ./internal/sqlstore ./internal/architecture ./internal/audit` | pass, exit 0 |
+| `TEST_POSTGRES_URL=… go test -count=1 -timeout 8m -json ./internal/sqlstore` | pass, exit 0: 272 pass, 0 fail, 12 skip (all skips are existing MySQL-only tests) |
 | `go vet ./internal/sqlstore` | pass, exit 0 |
 | `make lint` | pass, exit 0, 0 issues |
 | `bash scripts/verify-package-layout.sh` | pass, exit 0 |

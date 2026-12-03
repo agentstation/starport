@@ -52,10 +52,11 @@ type upgradeMigrationRow struct {
 
 func upgradeMigrationRows(t *testing.T, db *DB) []upgradeMigrationRow {
 	t.Helper()
-	rows, err := db.QueryContext(t.Context(), "SELECT name, CAST(applied_at AS TEXT) FROM schema_migrations ORDER BY name")
+	text := "TEXT"
 	if db.dialect == TypeMySQL {
-		rows, err = db.QueryContext(t.Context(), "SELECT name, CAST(applied_at AS CHAR) FROM schema_migrations ORDER BY name")
+		text = "CHAR"
 	}
+	rows, err := db.QueryContext(t.Context(), "SELECT name, CAST(applied_at AS "+text+") FROM schema_migrations ORDER BY name")
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var result []upgradeMigrationRow
