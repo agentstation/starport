@@ -209,11 +209,12 @@ test("a fast read moves between pages without a skeleton", async () => {
     if (document.querySelector('[role="status"][aria-busy="true"]')) skeleton = true;
   });
   watch.observe(document.body, { childList: true, subtree: true });
-  // setImmediate stays real, so each turn lets real work run while the fake
-  // clock does not move.
+  // realTimeout is taken before the clock is faked, so each turn lets real
+  // work run while the fake clock does not move.
+  const realTimeout = setTimeout;
   const turn = async () => {
     await vi.advanceTimersByTimeAsync(0);
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => realTimeout(resolve, 0));
   };
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   try {
