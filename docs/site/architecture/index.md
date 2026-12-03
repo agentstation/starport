@@ -13,7 +13,16 @@ This area is for an operator who plans a Starport deployment. Make three decisio
 2. Select a catalog source topology. The topology sets the network egress, the catalog freshness, and the GitHub request budget.
 3. Select the storage backends. The storage recipe follows from the process count of the target.
 
-Then read the [deployment recipe](recipes.md) of the target. Each recipe gives the durable owners, the runnable checks, and the recovery procedure.
+Then read the deployment recipe of the target. Each recipe gives the durable owners, the checks, and the recovery procedure.
+
+## Pages in this area
+
+| Page | Use it to |
+| --- | --- |
+| [Architecture targets](targets.md) | Compare the seven targets T1 to T7 and their status in this release. |
+| [Catalog source topologies](topologies.md) | Select where each gateway gets its catalog. |
+| [Select storage for a target](storage-selection.md) | Match each target to a storage recipe. |
+| [Deployment recipes](recipes.md) | Read the durable owners, the checks, the recovery, and the latency profile of each target. |
 
 ## Process count is not organization size
 
@@ -21,4 +30,4 @@ A developer can run several gateway replicas. An enterprise can run one gateway 
 
 ## Release limits
 
-Some targets are complete in this release. Other targets are specification targets that wait for qualification. Each topic in this area states the status of each target.
+Some targets are complete in this release. Other targets wait for qualification, which is a tested result for durability, recovery, and replica behavior. [Architecture targets](targets.md#target-status) gives the status of each target.

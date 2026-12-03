@@ -100,7 +100,7 @@ function CommandInput({
         }}
         data-slot="command-input"
         className={cn(
-          "h-14 w-full bg-transparent text-md text-text-1 outline-none placeholder:text-text-4 disabled:cursor-not-allowed disabled:opacity-50",
+          "h-14 w-full bg-transparent text-md text-text-1 outline-none placeholder:text-text-3 disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         {...props}

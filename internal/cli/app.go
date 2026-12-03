@@ -98,8 +98,9 @@ type Initializer func(context.Context, InitOptions) (InitResult, error)
 // ConfigLoader reads and validates effective configuration.
 type ConfigLoader func(context.Context) (*config.Config, error)
 
-// PathResolver resolves platform configuration and data paths.
-type PathResolver func() (config.Paths, error)
+// PathResolver resolves the product roots from the process environment and
+// the selected configuration file, the layers that a serving gateway reads.
+type PathResolver func(context.Context) (config.Paths, error)
 
 // Diagnoser runs read-only startup checks.
 type Diagnoser func(context.Context, diagnosis.Options) diagnosis.Report
@@ -143,6 +144,9 @@ type Dependencies struct {
 	PreparePopulatedRecovery      PopulatedRecoveryPreparer
 	ActivatePopulatedRecovery     PopulatedRecoveryActivator
 	InspectPopulatedRecovery      PopulatedRecoveryInspector
+	// VerifyAudit backs audit verify. An absent verifier reports a runtime
+	// failure.
+	VerifyAudit AuditVerifier
 	// Docs supplies the embedded documentation site for docs export. An
 	// absent source reports that the build has no documentation site.
 	Docs DocsSource
@@ -202,7 +206,7 @@ func New(deps Dependencies) (*urfavecli.Command, error) {
 				DeliverCredential: func(ctx context.Context, result InitResult) error {
 					return deliverCredential(ctx, cmd.Writer, result, false, "")
 				},
-				Greet: func() { greetOnce(cmd.Writer, deps) },
+				Greet: func() { greetOnce(ctx, cmd.Writer, deps) },
 			}
 			if err := deps.RunServer(ctx, options, output); err != nil {
 				return runtimeFailure{cause: err}
@@ -339,7 +343,7 @@ func New(deps Dependencies) (*urfavecli.Command, error) {
 	auth := newAuthCommand(deps, usageError)
 	ui := newUICommand(deps, usageError)
 
-	commands := []*urfavecli.Command{development, serve, ui, auth, doctor, configCommand, newMigrationCommand(deps, usageError), newFleetCommand(deps, usageError), newCatalogCommand(deps, usageError), newBackupCommand(deps, usageError), newDocsCommand(deps, usageError)}
+	commands := []*urfavecli.Command{development, serve, ui, auth, doctor, configCommand, newMigrationCommand(deps, usageError), newFleetCommand(deps, usageError), newCatalogCommand(deps, usageError), newBackupCommand(deps, usageError), newAuditCommand(deps, usageError), newDocsCommand(deps, usageError)}
 	commands = append(commands, deps.ExtraCommands...)
 	commands = append(commands, version, man, help)
 	root := &urfavecli.Command{

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { openConsole, resetGateway, stubGateway } from "@/test/console";
@@ -129,5 +129,94 @@ describe("settings", () => {
     await waitFor(() =>
       expect(screen.getByText("Reading the webhook state needs an admin-scoped key.")).toBeTruthy(),
     );
+  });
+
+  // The section index is a list of titles beside a long page. An entry that
+  // names a section the page no longer renders would jump nowhere, so each
+  // one is held to a rendered section with the same title.
+  it("links each section index entry to a rendered section and moves focus there", async () => {
+    stubGateway({
+      "/api/v1/admin/info": INFO,
+      "/api/v1/admin/webhooks": WEBHOOKS,
+    });
+    openConsole("/settings");
+    await screen.findByText("https://hooks.example.com/starport");
+
+    const index = screen.getByRole("navigation", { name: "Settings sections" });
+    const entries = within(index).getAllByRole("link");
+    expect(entries).toHaveLength(12);
+    for (const entry of entries) {
+      const id = entry.getAttribute("href")?.slice(1) ?? "";
+      const section = document.getElementById(id);
+      expect(section?.tagName).toBe("SECTION");
+      expect(section?.querySelector("h2")?.textContent).toBe(entry.textContent);
+    }
+
+    fireEvent.click(within(index).getByRole("link", { name: "Webhooks" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Webhooks" }));
+  });
+
+  it("issues the SCIM token once and rotates it behind a confirmation", async () => {
+    let tokens: { id: string; name: string; active: boolean; created_at: string }[] = [];
+    let rotations = 0;
+    stubGateway({
+      "/api/v1/admin/scim": () =>
+        new Response(
+          JSON.stringify({ configured: true, base_url: "https://gateway.example.com/scim/v2", tokens }),
+          { headers: { "content-type": "application/json" } },
+        ),
+      "/api/v1/admin/scim/token": () => {
+        rotations += 1;
+        const token = { id: `scim-${rotations}`, name: "scim", active: true, created_at: "2026-09-01T10:00:00Z" };
+        tokens = [token];
+        return new Response(
+          JSON.stringify({ token, secret: `STARPORT_SECRET_${rotations}`, base_url: "https://gateway.example.com/scim/v2" }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    openConsole("/settings");
+
+    await screen.findByText("https://gateway.example.com/scim/v2");
+    expect(screen.getByTestId("scim-token-state").textContent).toBe("not issued");
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+    await screen.findByText("STARPORT_SECRET_1");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByText("STARPORT_SECRET_1")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("scim-token-state").textContent).toMatch(/^issued/));
+
+    fireEvent.click(screen.getByRole("button", { name: "Rotate token" }));
+    await screen.findByText(/The current token stops working at once/);
+    expect(rotations).toBe(1);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rotate token" }));
+    await screen.findByText("STARPORT_SECRET_2");
+    expect(rotations).toBe(2);
+  });
+
+  it("states that provisioning needs an identity provider", async () => {
+    stubGateway({ "/api/v1/admin/scim": { configured: false, base_url: "", tokens: [] } });
+    openConsole("/settings");
+
+    await screen.findByText(/Provisioning is unavailable until an identity provider is configured/);
+    expect(screen.queryByRole("button", { name: "Create token" })).toBeNull();
+  });
+
+  // The auditor role reads the admin plane and changes nothing, so the
+  // section states the token and leaves out the create and rotate controls.
+  it("shows an auditor the SCIM token state without a control that changes it", async () => {
+    stubGateway({
+      "/api/v1/auth/access": { admin_access: "read" },
+      "/api/v1/admin/scim": {
+        configured: true,
+        base_url: "https://gateway.example.com/scim/v2",
+        tokens: [{ id: "scim-1", name: "scim", active: true, created_at: "2026-09-01T10:00:00Z" }],
+      },
+    });
+    openConsole("/settings");
+
+    await screen.findByText("https://gateway.example.com/scim/v2");
+    expect(screen.getByTestId("scim-token-state").textContent).toMatch(/^issued/);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Rotate token" })).toBeNull());
+    expect(screen.queryByRole("button", { name: "Create token" })).toBeNull();
   });
 });

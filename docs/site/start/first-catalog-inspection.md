@@ -2,14 +2,14 @@
 title: Inspect the catalog
 area: start
 order: 1
-summary: Read the embedded catalog from the command line and the model list from a gateway, and separate catalog membership from a callable offering.
+summary: Search the embedded catalog without a credential, install the agent skill, and separate catalog membership from a callable offering.
 ---
 
-The catalog tells you which models and offerings Starport knows. It does not tell you that a provider will accept your request. This topic shows both questions and the commands that answer each one.
+The catalog tells you which models and offerings Starport knows. It does not tell you that a provider will accept your request. This topic finds the routable models of the embedded generation without a credential or a running gateway. [Check the model list and a callable offering](local-persistent.md#check-the-model-list-and-a-callable-offering) answers the second question after you start a gateway.
 
 ## Two questions about a model
 
-**Catalog membership:** Is the model in the active catalog generation, with an offering that Starport can route? The catalog commands and the model lists answer this question.
+**Catalog membership:** Is the model in the accepted catalog generation? On a running gateway, the [discovery route](../catalog-lifecycle/discovery.md#the-discovery-route) answers this question for the models that your gateway API key can see. The `starport models` commands and the model lists of a gateway show only the models that have a route. Refer to [Membership and routability](../catalog-lifecycle/routability.md).
 
 **Callable offering:** Will a provider accept a request for this model with the credential that Starport resolves? Only a provider request answers this question.
 
@@ -19,7 +19,7 @@ A model can be in the catalog and still fail at the provider. Some causes are a 
 
 **Audience:** a developer who wants to find a model ID before a gateway runs.
 
-**Before you start:** Install Starport. You do not need a provider credential or network access.
+**Before you start:** [Install Starport](local-persistent.md#install-starport). You do not need a provider credential or network access.
 
 **Steps:**
 
@@ -37,7 +37,7 @@ A model can be in the catalog and still fail at the provider. Some causes are a 
 
 **Expected result:** The search prints one line for each match and a count. The `show` command prints the model record and a list of offerings.
 
-**Verification:** The `show` output has an `offerings` array. Each offering names a provider and an availability value:
+The `show` output has an `offerings` array. Each offering names a provider and an availability value:
 
 ```json
 {
@@ -54,60 +54,36 @@ The value `unknown` is correct for an embedded catalog. The command sends no pro
 
 **Related settings:** none. These commands read only the embedded generation.
 
-## List models from a running gateway
+## Install the agent skill
 
-**Audience:** a client developer who has a gateway API key with the scope `models:read`.
+**Audience:** a developer who uses a coding agent that reads skills from a shared skills root.
 
-**Before you start:** Start a gateway. Refer to [Run a persistent local gateway](local-persistent.md).
+**Before you start:** [Install Starport](local-persistent.md#install-starport). You do not need a provider credential or network access.
 
 **Steps:**
 
-1. Export the gateway API key:
+1. Install the skill that the binary embeds:
 
    ```bash
-   export STARPORT_API_KEY="<gateway-api-key>"
+   starport agent setup
    ```
 
-2. Request the model list:
+   The command writes the skill to `$AGENTS_HOME/skills/starport/SKILL.md`. When `AGENTS_HOME` is not set, it writes to `~/.agents/skills/starport/SKILL.md`. Add `--dir "<skills-root>"` to select another skills root.
+
+2. Make sure that the installed file exists:
 
    ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     http://127.0.0.1:7827/v1/models
+   head -n 3 "${AGENTS_HOME:-$HOME/.agents}/skills/starport/SKILL.md"
    ```
 
-**Expected result:** The response is a JSON object with a `data` array of models.
+**Expected result:** The command prints `Installed the starport skill:` and the file path. The file starts with front matter that has the line `name: starport`.
 
-**Verification:** The `data` array contains the model ID that you want to call.
+**If it fails:** If your agent reads skills from another directory, run `starport agent setup --dir "<skills-root>"`. To read the skill without an installation, run `starport agent setup --print`.
 
-**If it fails:** A `401` response means that the request has no valid key. A `403` response means that the key does not hold `models:read`.
+**Related settings:** `AGENTS_HOME`. The command replaces an older copy, so run it again after you upgrade Starport.
 
-**Related settings:** `STARPORT_CACHE_MODELS_ENABLED`.
+## Next steps
 
-## What the model list includes
-
-`GET /v1/models` and `GET /api/v1/models` list only routable offerings from the active catalog generation. Starport drops an offering for each of these reasons:
-
-- No registered adapter supports the provider.
-- The catalog marks the model as retired or not available.
-- The catalog marks the offering as not available.
-- The offering does not support the operation.
-- The offering has no price for the operation.
-
-This filter is catalog policy. It does not check provider credentials. The list keeps a model when no usable credential exists for it. Refer to [Routability](../catalog-lifecycle/routability.md) for the full rule.
-
-Model discovery at `GET /api/v1/catalog/discovery` reports readiness as `unknown` for every entry. Discovery does not test provider access.
-
-## Prove that an offering is callable
-
-Send one small request with the model ID:
-
-```bash
-curl --fail-with-body \
-  -H "Authorization: Bearer $STARPORT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"openai/gpt-4o-mini","max_tokens":16,"messages":[{"role":"user","content":"Hello"}]}' \
-  http://127.0.0.1:7827/v1/chat/completions
-```
-
-A `200` response proves that the provider accepted the credential for this offering. Starport records provider failures, such as authentication, quota, and billing failures, in its provider state. Refer to [Catalog failures](../troubleshoot/catalog-failures.md) when a listed model fails.
+- Start a gateway and send a first request. Refer to [Run a persistent local gateway](local-persistent.md).
+- Read which offerings a gateway can route. Refer to [Membership and routability](../catalog-lifecycle/routability.md).
+- Read what the model lists and the discovery route include. Refer to [Discovery compared with the model lists](../catalog-lifecycle/discovery.md#discovery-compared-with-the-model-lists).

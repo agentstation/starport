@@ -161,6 +161,12 @@ type Dependencies struct {
 	// degrade the members and teams endpoints to 503, loudly, so the
 	// console reads "not configured" rather than "nobody is here".
 	Identity identity.Repositories
+	// Directory applies SCIM provisioning to the people plane, or nil when
+	// no identity provider is configured. The SCIM routes then answer 503.
+	Directory *identity.Directory
+	// SCIMBaseURL is the absolute SCIM base, such as
+	// https://gw.example.com/scim/v2. Discovery documents and locations name it.
+	SCIMBaseURL string
 	// Telemetry serves the Prometheus scrape and counts budget refusals. A
 	// nil surface removes the /metrics route and observes nothing, which is
 	// what a deployment that turned metrics off gets.
@@ -288,6 +294,8 @@ func New(config *Config, dependencies Dependencies) (*Server, error) {
 		LocalGate:           dependencies.LocalGate,
 		IdentityAuth:        dependencies.IdentityAuth,
 		Identity:            dependencies.Identity,
+		Directory:           dependencies.Directory,
+		SCIMBaseURL:         dependencies.SCIMBaseURL,
 		Audit:               dependencies.Audit,
 		Events:              dependencies.Events,
 	}
@@ -324,6 +332,10 @@ func (s *Server) requireAccountAccess(next http.Handler) http.Handler {
 
 func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	return s.auth.RequireAdmin(next)
+}
+
+func (s *Server) requireAdminRead(next http.Handler) http.Handler {
+	return s.auth.RequireAdminRead(next)
 }
 
 // requireSwitchAccess guards the authentication switch.

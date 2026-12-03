@@ -31,7 +31,7 @@ func docsDependencies(t *testing.T, site fs.FS) (Dependencies, func() string) {
 		t.Error("docs export loaded the configuration")
 		return nil, errors.New("configuration is not available")
 	}
-	deps.ResolvePaths = func() (config.Paths, error) {
+	deps.ResolvePaths = func(context.Context) (config.Paths, error) {
 		t.Error("docs export resolved the product paths")
 		return config.Paths{}, errors.New("paths are not available")
 	}

@@ -68,7 +68,7 @@ func runContext(
 		LoadConfig: func(loadCtx context.Context) (*config.Config, error) {
 			return config.LoadWithDefaults(loadCtx)
 		},
-		ResolvePaths:                  config.PlatformPaths,
+		ResolvePaths:                  config.ConfiguredPaths,
 		Diagnose:                      diagnosis.Run,
 		MigrateRuntime:                app.MigrateRuntime,
 		InitializeFleet:               app.InitializeFleet,
@@ -86,6 +86,7 @@ func runContext(
 		PublishBackupFiles:            app.PublishBackupFiles,
 		ActivateRecovery:              app.ActivateRecovery,
 		InspectRecoveryActivation:     app.InspectRecoveryActivation,
+		VerifyAudit:                   app.VerifyAudit,
 		PreparePopulatedRecovery: func(ctx context.Context, cfg *config.Config, request starportcli.PopulatedRecoveryRequest) (starportcli.PopulatedRecoveryPreparation, error) {
 			result, err := app.PreparePopulatedRecovery(ctx, cfg, app.PopulatedRecoveryRequest(request))
 			return starportcli.PopulatedRecoveryPreparation(result), err

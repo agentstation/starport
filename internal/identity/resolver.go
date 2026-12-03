@@ -27,7 +27,8 @@ func NewAccountResolver(users UserRepository, grants AccountGrantRepository) (*A
 // ReachableAccounts reports every account the subject's grants reach. A
 // subject with no user — one whose user was removed while a session still
 // lived — reaches nothing, which is a normal answer here, not a failure:
-// the session stays valid and simply has no accounts behind it.
+// the session stays valid and simply has no accounts behind it. A user the
+// directory deactivated reaches nothing either.
 func (r *AccountResolver) ReachableAccounts(ctx context.Context, subject string) ([]string, error) {
 	record, err := r.users.GetBySubject(ctx, subject)
 	if errors.Is(err, ErrUserNotFound) {
@@ -35,6 +36,9 @@ func (r *AccountResolver) ReachableAccounts(ctx context.Context, subject string)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if record.User.Deactivated {
+		return []string{}, nil
 	}
 	return r.grants.ReachableAccounts(ctx, record.User.ID)
 }

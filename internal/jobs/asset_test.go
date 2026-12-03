@@ -177,6 +177,60 @@ func TestAFailedFetchLeavesACompletedJobAndRetries(t *testing.T) {
 	require.Equal(t, 2, runner.fetches)
 }
 
+// TestAFetchThatNeverLandsStopsAtTheRetrievalDeadline bounds the retry above.
+// A completed job whose fetch always fails stores no asset key, so it never
+// gets the expiry a stored asset carries. The retrieval window ends at the
+// terminal time plus the retention. After it, a read asks the provider nothing
+// and the caller reads an expired asset rather than a retry without end.
+func TestAFetchThatNeverLandsStopsAtTheRetrievalDeadline(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	service, records, _, clock := newAssetService(t)
+	runner := finishingRunner()
+	runner.fetchErr = errProviderUnreachable
+
+	job, err := service.Submit(ctx, open(runner), submissionFor(accountA))
+	require.NoError(t, err)
+	finished, err := service.Refresh(ctx, runner, accountA, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, jobs.JobStateCompleted, finished.State)
+	require.Empty(t, finished.AssetKey)
+	require.Equal(t, 1, runner.fetches)
+	require.Empty(t, service.AssetStatus(finished))
+
+	// One second inside the window still retries. Without this half, a service
+	// that never retried would pass the half below.
+	clock.now = finished.TerminalAt.Add(retentionWindow - time.Second)
+	_, err = service.Refresh(ctx, runner, accountA, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, 2, runner.fetches)
+
+	clock.now = finished.TerminalAt.Add(retentionWindow)
+	for range 2 {
+		read, err := service.Refresh(ctx, runner, accountA, job.ID)
+		require.NoError(t, err)
+		require.Equal(t, jobs.JobStateCompleted, read.State)
+		require.Equal(t, "expired", service.AssetStatus(read))
+	}
+	require.Equal(t, 2, runner.fetches)
+
+	_, err = service.Sweep(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, runner.fetches)
+
+	_, reader, err := service.Open(ctx, accountA, job.ID)
+	require.ErrorIs(t, err, jobs.ErrAssetExpired)
+	require.Nil(t, reader)
+
+	// The deadline is derived, so the record does not change and a record
+	// written before this rule reads the same way.
+	stored, err := records.Get(ctx, accountA, job.ID)
+	require.NoError(t, err)
+	require.Empty(t, stored.AssetKey)
+	require.True(t, stored.AssetExpiredAt.IsZero())
+}
+
 // TestTheSweepDeletesAnAssetPastItsWindow is the retention rule. The bytes go
 // and the record stays: a completed job stays completed after its asset
 // expires, because the work happened and the account paid for it. The expired

@@ -58,7 +58,8 @@ func (c *LaunchController) Launch(w http.ResponseWriter, r *http.Request) {
 		c.refuse(w, r, err)
 		return
 	}
-	for _, cookie := range localauth.SessionCookies(value, session, requestIsSecure(r)) {
+	for _, cookie := range localauth.SessionCookies(value, session, c.gate.SecureCookies(r)) {
+		// codeql[go/cookie-secure-not-set] Secure follows the request scheme in localauth.Gate.SecureCookies; a loopback HTTP console would drop a Secure cookie.
 		http.SetCookie(w, cookie)
 	}
 	log.Info().
@@ -75,7 +76,8 @@ func (c *LaunchController) Launch(w http.ResponseWriter, r *http.Request) {
 // means the token was rotated, and leaving the cookie in place would let the
 // console keep claiming to hold a session while every request behind it fails.
 func (c *LaunchController) refuse(w http.ResponseWriter, r *http.Request, cause error) {
-	for _, cookie := range localauth.ClearedSessionCookies(requestIsSecure(r)) {
+	for _, cookie := range localauth.ClearedSessionCookies(c.gate.SecureCookies(r)) {
+		// codeql[go/cookie-httponly-not-set] Only the session marker is readable; it carries no authority, and the session credential cookie is HttpOnly.
 		http.SetCookie(w, cookie)
 	}
 	// The reason is logged and not sent. An operator debugging this is at the
@@ -94,23 +96,4 @@ func (c *LaunchController) clock() time.Time {
 		return c.now()
 	}
 	return time.Now()
-}
-
-// requestIsSecure reports whether the browser reached this gateway over TLS.
-//
-// A Secure cookie set on a plain-HTTP loopback console is one the browser
-// discards without saying so, and an operator would see a launch that reported
-// success and a console that stayed signed out. A forwarded scheme is honoured
-// because the common deployment behind TLS terminates it at a proxy, and the
-// gateway's own listener is plain in exactly that case.
-//
-// The forwarded header is attacker-controllable where no proxy sets it, and
-// that is harmless in this direction: the only thing a forged value can do is
-// mark the caller's own cookie Secure, which withholds it from the caller's own
-// plain-HTTP requests. There is no value of this header that loosens a cookie.
-func requestIsSecure(r *http.Request) bool {
-	if r.TLS != nil {
-		return true
-	}
-	return r.Header.Get("X-Forwarded-Proto") == "https"
 }

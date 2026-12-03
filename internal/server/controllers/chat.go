@@ -155,11 +155,17 @@ func (h *ChatController) handleNonStream(w http.ResponseWriter, r *http.Request,
 	}
 
 	// Set cache pricing headers if available
+	// A part that Starport could not measure has no header, rather than a
+	// zero that reads as a measurement.
 	if resp.CacheCost != nil {
-		w.Header().Set("X-Cache-Write-Cost", fmt.Sprintf("%.6f", resp.CacheCost.WriteTokens))
-		w.Header().Set("X-Cache-Read-Cost", fmt.Sprintf("%.6f", resp.CacheCost.ReadTokens))
-		if resp.CacheCost.TotalCost > 0 {
-			w.Header().Set("X-Cache-Total-Cost", fmt.Sprintf("%.6f", resp.CacheCost.TotalCost))
+		if resp.CacheCost.WriteTokens != nil {
+			w.Header().Set("X-Cache-Write-Cost", fmt.Sprintf("%.6f", *resp.CacheCost.WriteTokens))
+		}
+		if resp.CacheCost.ReadTokens != nil {
+			w.Header().Set("X-Cache-Read-Cost", fmt.Sprintf("%.6f", *resp.CacheCost.ReadTokens))
+		}
+		if resp.CacheCost.TotalCost != nil {
+			w.Header().Set("X-Cache-Total-Cost", fmt.Sprintf("%.6f", *resp.CacheCost.TotalCost))
 		}
 	}
 

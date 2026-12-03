@@ -10,10 +10,14 @@ import { cn } from "@/lib/utils";
 export function CopyButton({
   text,
   label,
+  subject,
   className,
 }: {
   text: string | (() => string);
   label?: string;
+  // subject names what the button copies when no visible label says it, so
+  // an icon-only chip still has a distinct accessible name ("Copy {subject}").
+  subject?: string;
   // className lets a caller size or align the chip inside its own row, for
   // example a label column that is the copy control of the row.
   className?: string;
@@ -35,7 +39,8 @@ export function CopyButton({
   };
 
   const Icon = copied ? Check : Copy;
-  const name = label ? `Copy ${label}` : "Copy";
+  const named = label ?? subject;
+  const name = named ? `Copy ${named}` : "Copy";
   return (
     <Tooltip>
       <TooltipTrigger

@@ -7,12 +7,13 @@ import { ModelMultiPicker, ModelPicker } from "@/components/models/ModelPicker";
 import { TokenInput } from "@/components/ui/TokenInput";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import type { RowData, TableFeatures } from "@tanstack/react-table";
+import { Empty } from "@/components/ui/Empty";
 import { DestructiveButton, Field, GhostButton, INPUT_CLASS, PrimaryButton, RowAction, TEXTAREA_CLASS } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -769,37 +770,19 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
     `  -d '{"model":"@preset/fast-cheap","messages":[{"role":"user","content":"Hello"}]}'`,
   ].join("\n");
   return (
-    <div className="flex flex-col items-center gap-4 rounded-md border border-border-1 bg-bg-panel px-6 py-12">
-      <SlidersHorizontal aria-hidden="true" className="size-6 text-text-4" />
-      <p className="text-sm text-text-2">
-        No presets yet. Create one to reuse a model, prompt, and routing
-        policy across requests.
-      </p>
-      <PrimaryButton onClick={onCreate}>
-        <Plus className="size-3.5" />
-        New preset
-      </PrimaryButton>
-      <div className="w-full max-w-xl overflow-x-auto rounded-sm border border-border-1 bg-bg-canvas p-3">
-        <pre className="font-mono text-xs leading-relaxed text-text-2">
-          {curl}
-        </pre>
-      </div>
-    </div>
-  );
-}
-
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">Presets</h1>
-      <p className="mt-1 text-sm text-text-3">
-        Reusable request configurations. Reference one from any request with{" "}
-        <code className="rounded-xs bg-bg-raised px-1 py-0.5 font-mono text-xs text-text-2">
-          @preset/name
-        </code>
-        .
-      </p>
-    </div>
+    <Empty
+      icon={SlidersHorizontal}
+      action={
+        <PrimaryButton onClick={onCreate}>
+          <Plus className="size-3.5" />
+          New preset
+        </PrimaryButton>
+      }
+      snippet={curl}
+    >
+      No presets yet. Create one to reuse a model, prompt, and routing policy
+      across requests.
+    </Empty>
   );
 }
 
@@ -1005,17 +988,26 @@ function PresetsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <Header />
-        <TitleActions>
-          {canCreate && (
+      <PageHeader
+        title="Presets"
+        description={
+          <>
+            Reusable request configurations. Reference one from any request with{" "}
+            <code className="rounded-xs bg-bg-raised px-1 py-0.5 font-mono text-xs text-text-2">
+              @preset/name
+            </code>
+            .
+          </>
+        }
+        actions={
+          canCreate && (
             <PrimaryButton onClick={() => setModal({ kind: "create" })}>
               <Plus className="size-3.5" />
               New preset
             </PrimaryButton>
-          )}
-        </TitleActions>
-      </div>
+          )
+        }
+      />
       {body}
       {(modal?.kind === "create" || editing) && (
         <EditorModal

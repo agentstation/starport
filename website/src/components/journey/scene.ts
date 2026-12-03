@@ -47,6 +47,10 @@ export type FrameOptions = {
   // The ground, when it is not the frame's own: the hero still frames the
   // server chapter on the night ground of the hero.
   ground?: Palette;
+  // The machine under the host, and the request that rests on it, left out
+  // of a still that frames the host alone: the hero ends above the machine,
+  // and on the narrowest phones the host's chip rows reach past its top.
+  omitMachine?: boolean;
 };
 
 // The palette stops: the Starport role tokens, read off the ground scopes in
@@ -114,17 +118,36 @@ function minFontPx(viewport: Viewport) {
   return viewport === 'compact' ? 10 : 11;
 }
 
-// The width, in world units, of mono text as a frame at this zoom draws it.
-// Hit-testing shares this with the drawing, so a row laid out from measured
-// text and its hover targets agree. Without a document (a script), the mono
-// face's advance stands in.
+// The face of a canvas label: mono for a machine value (in backticks), sans
+// one step up for prose (mono renders one size down from adjacent sans).
+// Scene.face draws with it, and measureChip measures with it.
+function faceOf(label: string, size: number) {
+  return label.includes('`') ? { mono: true, text: label.replace(/`/g, ''), size } : { mono: false, text: label, size: size + 0.5 };
+}
+
+// A chip's width in world units: its text, the padding, and a floor and a
+// cap, all in screen pixels at this zoom.
+function chipSpan(textWidth: number, zoom: number, maxW = 290 / zoom) {
+  return Math.max(24 / zoom, Math.min(textWidth + 24 / zoom, maxW));
+}
+
+// The width, in world units, of text as a frame at this zoom draws it.
+// Layout outside a frame (the hero camera) shares this with the drawing, so
+// a row laid out from measured text and the frame around it agree. Without
+// a document (a script), an average advance stands in.
 let gauge: CanvasRenderingContext2D | null | undefined;
-export function measureMono(text: string, size: number, weight: number, zoom: number, viewport: Viewport, fit = 1) {
+export function measureText(text: string, mono: boolean, size: number, weight: number, zoom: number, viewport: Viewport, fit = 1) {
   const fontSize = Math.max(size, (minFontPx(viewport) * fit) / zoom);
   if (gauge === undefined) gauge = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
   if (!gauge) return fontSize * 0.6 * text.length;
-  gauge.font = `${weight} ${fontSize.toFixed(2)}px ${monoFamily}`;
+  gauge.font = `${weight} ${fontSize.toFixed(2)}px ${mono ? monoFamily : sansFamily}`;
   return gauge.measureText(text).width;
+}
+
+// The width of a chip as Scene.chip draws it, measured outside a frame.
+export function measureChip(label: string, zoom: number, viewport: Viewport, fit = 1) {
+  const face = faceOf(label, 10.5);
+  return chipSpan(measureText(face.text, face.mono, face.size, 500, zoom, viewport, fit), zoom);
 }
 
 // Per-viewport layout: the zoom range over which small labels fade (level of
@@ -175,11 +198,17 @@ function paletteOf(paperMix: number, washMix: number): Palette {
   // the page's own ground on night and on the wash, and the accent ink on
   // paper, where the ground is too light to show the gold.
   const accentCarrier = mixRgb(mixRgb(STOPS.night, STOPS.washInk, paperMix), STOPS.wash, washMix);
+  // The muted tone sits nearer the ink on the light grounds. At 56% it holds
+  // 6.1:1 on night but only 4.0:1 on paper and 3.4:1 on the wash, under the
+  // 4.5:1 that the small proof captions need. At 70% paper holds 6.4:1 and
+  // the wash 5.0:1 (4.6:1 under the chapter tint), and night keeps its own
+  // tone. The wash value matches the wash `--text-3` in tokens.css.
+  const mutedMix = mix(0.56, 0.7, Math.max(inkMix, washMix));
   return {
     background,
     chromeBackground,
     ink,
-    muted: mixRgb(chromeBackground, ink, 0.56),
+    muted: mixRgb(chromeBackground, ink, mutedMix),
     accent,
     accentText,
     accentCarrier,
@@ -496,8 +525,8 @@ export class Scene {
   chip(label: string, x: number, y: number, alpha: number, lit: number, color: Rgb, align: 'left' | 'center' | 'right' = 'left', maxW = this.px(290)) {
     if (alpha <= 0.01) return 0;
     const { ctx, palette } = this;
+    const w = this.chipWidth(label, maxW);
     const value = this.face(label, 10.5, 500);
-    const w = Math.max(this.px(24), Math.min(ctx.measureText(value).width + this.px(24), maxW));
     const h = this.px(22);
     const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     this.roundRect(left, y - h / 2, w, h, h / 2);
@@ -510,16 +539,20 @@ export class Scene {
     return w;
   }
 
+  // The width a chip takes for its label, so a row can wrap before it.
+  chipWidth(label: string, maxW = this.px(290)) {
+    const value = this.face(label, 10.5, 500);
+    return chipSpan(this.ctx.measureText(value).width, this.zoom, maxW);
+  }
+
   // Sets the font for a label and returns the label without its backticks:
   // mono for a machine value, sans one step up for prose (mono renders one
   // size down from adjacent sans).
   face(label: string, size: number, weight: number) {
-    if (label.includes('`')) {
-      this.mono(size, weight);
-      return label.replace(/`/g, '');
-    }
-    this.sans(size + 0.5, weight);
-    return label;
+    const face = faceOf(label, size);
+    if (face.mono) this.mono(face.size, weight);
+    else this.sans(face.size, weight);
+    return face.text;
   }
 
   // Width of a label in the current font, for laying tags out beside titles.

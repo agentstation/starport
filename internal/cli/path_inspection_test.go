@@ -18,7 +18,7 @@ func TestConfigPathsUsesEffectivePrimaryFileWithoutCreatingState(t *testing.T) {
 	loader := config.NewLoader().WithEnvironment(map[string]string{"STARPORT_CONFIG_DIR": paths.ConfigDir})
 	deps, stdout, _ := testDependencies()
 	deps.LoadConfig = func(ctx context.Context) (*config.Config, error) { return loader.Load(ctx) }
-	deps.ResolvePaths = func() (config.Paths, error) { return paths, nil }
+	deps.ResolvePaths = func(context.Context) (config.Paths, error) { return paths, nil }
 	require.NoError(t, Run(t.Context(), []string{"starport", "config", "paths", "--json"}, deps))
 	var got config.Paths
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))

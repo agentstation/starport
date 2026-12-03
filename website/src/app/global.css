@@ -9,20 +9,52 @@
 @source '../../node_modules/fumadocs-ui/dist';
 
 /*
- * The one accent is the beacon amber in DESIGN.md. The light theme uses the
- * deep fill so that white text on it keeps AA contrast. The dark theme uses
- * the bright fill with dark ink.
+ * The one accent is the beacon amber in DESIGN.md. The light theme uses a
+ * deep fill. The active sidebar link sits on a 10% tint of the fill over
+ * the #f1f1f1 rail, which the browser paints as rgb(232 223 217). Its label
+ * keeps 4.86:1 there (5.65:1 on the bare rail). White text on the fill keeps
+ * 6.38:1. The dark theme uses the bright fill with dark ink.
  */
 :root {
-  --color-fd-primary: #b45309;
+  --color-fd-primary: #9c4607;
   --color-fd-primary-foreground: #ffffff;
-  --color-fd-ring: #b45309;
+  --color-fd-ring: #9c4607;
 }
 
 .dark {
   --color-fd-primary: #f0b23e;
   --color-fd-primary-foreground: #1a1204;
   --color-fd-ring: #f0b23e;
+}
+
+/*
+ * The light muted text (Fumadocs: hsl(0 0% 45.1%), #737373) is 4.2:1 on the
+ * sidebar rail and 4.35:1 on the page. #666666 keeps AA on both (5.1:1 and
+ * 5.3:1). The rule skips the dark theme, whose own muted value passes.
+ */
+:root:not(.dark) {
+  --color-fd-muted-foreground: #666666;
+}
+
+/*
+ * Fumadocs removes the outline from the mobile "On this page" trigger and
+ * puts no ring in its place. The inset ring stays inside the full-width bar.
+ */
+[data-toc-popover-trigger]:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+
+/*
+ * The sticky docs chrome covers the top of the page: the header and the
+ * "On this page" bar on a phone, the bar alone on a tablet, nothing on a
+ * desktop. `--fd-docs-row-3` is the sum of their heights, so the skip link
+ * target and each element that takes focus inside the article stop below
+ * them. `:where` keeps the rule at zero specificity, so the heading anchors
+ * keep the scroll margin that Fumadocs gives them.
+ */
+:where(#nd-page, #nd-page *) {
+  scroll-margin-top: calc(var(--fd-docs-row-3, 0px) + 1rem);
 }
 
 /*

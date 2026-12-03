@@ -283,15 +283,97 @@ func requiredFeatures(req *ChatCompletionRequest, modalities []string) []string 
 	return features
 }
 
-// planningRefusal maps unsupported operations and modalities to caller errors.
+// planningRefusal maps unsupported operations and modalities, and a price cap
+// that refused every route, to caller errors.
 func planningRefusal(err error) error {
 	if errors.Is(err, routing.ErrOperationUnsupported) {
 		return &ValidationError{Field: fieldModel, Message: err.Error()}
+	}
+	if errors.Is(err, routing.ErrPriceExceeded) {
+		return &ValidationError{Field: fieldProviderMaxPrice, Message: err.Error()}
 	}
 	if !errors.Is(err, routing.ErrModalityUnsupported) {
 		return nil
 	}
 	return &ValidationError{Field: fieldMessages, Message: err.Error()}
+}
+
+// chatRoutingRequest is the routing request both chat paths send. The route
+// admission below plans the same request, so its answer is the answer the
+// routed request would get.
+func chatRoutingRequest(
+	req *ChatCompletionRequest,
+	connReq *connectors.ChatRequest,
+	keyConfig *router.APIKeyConfig,
+	metadata *router.RequestMetadata,
+) *router.Request {
+	return &router.Request{
+		ChatRequest:         connReq,
+		Models:              req.Request.FallbackModels,
+		ProviderPreferences: transformProviderPreferences(req.Provider),
+		APIKeyConfig:        keyConfig,
+		Metadata:            metadata,
+		AccountID:           req.AccountID,
+		RequestID:           req.RequestID,
+	}
+}
+
+// admitChatRoute plans the chat route from the caller's own request before the
+// document parser runs. Recognition is paid, and a parse that the planner then
+// refuses charges the caller for a document no model can read. It returns
+// only a planning refusal. Every other error is left for the routed request,
+// which plans again after the parse against the availability of that moment.
+func (p *proxy) admitChatRoute(
+	ctx context.Context,
+	req *ChatCompletionRequest,
+	keyConfig *router.APIKeyConfig,
+	metadata *router.RequestMetadata,
+) error {
+	if !req.Request.DocumentParser.Requested() || !carriesDocument(req.Request.Messages) {
+		return nil
+	}
+	connReq, err := TransformChatRequest(req)
+	if err != nil {
+		// The parsed request is transformed again below and reports its own error.
+		return nil
+	}
+	_, _, err = p.router.SelectModel(ctx, chatRoutingRequest(req, connReq, keyConfig, metadata))
+	if errors.Is(err, runtimecatalog.ErrModelNotCatalogued) ||
+		errors.Is(err, router.ErrNoModelsAvailable) ||
+		planningRefusal(err) != nil {
+		return err
+	}
+	return nil
+}
+
+// chatRouteFailure maps a completion routing error to the caller error.
+func chatRouteFailure(req *ChatCompletionRequest, err error) error {
+	if errors.Is(err, runtimecatalog.ErrModelNotCatalogued) {
+		return err
+	}
+	if errors.Is(err, router.ErrNoModelsAvailable) {
+		return &RoutingError{Model: req.Request.Model, Reason: "no models available for routing", Err: err}
+	}
+	if refusal := planningRefusal(err); refusal != nil {
+		return refusal
+	}
+	return &RoutingError{
+		Model:  req.Request.Model,
+		Reason: "failed to route request",
+		Err:    connectors.NormalizeFailure("", err),
+	}
+}
+
+// streamRouteFailure maps a stream routing error to the caller error.
+func streamRouteFailure(req *ChatCompletionRequest, err error) error {
+	if refusal := planningRefusal(err); refusal != nil {
+		return refusal
+	}
+	return &RoutingError{
+		Model:  req.Request.Model,
+		Reason: "failed to execute stream route",
+		Err:    err,
+	}
 }
 
 // proxy implements the Proxy interface
@@ -343,6 +425,9 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	// rewrite would land on a text-only model the caller never asked for.
 	keyConfig := transformAPIKeyConfig(req.APIKeyConfig)
 	metadata := p.buildRequestMetadata(req)
+	if err := p.admitChatRoute(ctx, req, keyConfig, metadata); err != nil {
+		return nil, chatRouteFailure(req, err)
+	}
 
 	parsed, parsing, err := p.parseDocuments(ctx, req, keyConfig)
 	if err != nil {
@@ -365,15 +450,7 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	}
 
 	// Create routing request
-	routingReq := &router.Request{
-		ChatRequest:         connReq,
-		Models:              req.Request.FallbackModels,
-		ProviderPreferences: transformProviderPreferences(req.Provider),
-		APIKeyConfig:        keyConfig,
-		Metadata:            metadata,
-		AccountID:           req.AccountID,
-		RequestID:           req.RequestID,
-	}
+	routingReq := chatRoutingRequest(req, connReq, keyConfig, metadata)
 	if hasCacheControl {
 		routingReq.PrepareAttempt = func(route routing.Route, attempt *connectors.ChatRequest) *connectors.ChatRequest {
 			if route.PromptCacheKnown && route.PromptCache {
@@ -389,20 +466,7 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	// Route the request with fallback
 	result, err := p.router.RouteWithFallback(ctx, routingReq)
 	if err != nil {
-		if errors.Is(err, runtimecatalog.ErrModelNotCatalogued) {
-			return nil, err
-		}
-		if errors.Is(err, router.ErrNoModelsAvailable) {
-			return nil, &RoutingError{Model: req.Request.Model, Reason: "no models available for routing", Err: err}
-		}
-		if refusal := planningRefusal(err); refusal != nil {
-			return nil, refusal
-		}
-		return nil, &RoutingError{
-			Model:  req.Request.Model,
-			Reason: "failed to route request",
-			Err:    connectors.NormalizeFailure("", err),
-		}
+		return nil, chatRouteFailure(req, err)
 	}
 
 	// Transform response
@@ -423,17 +487,8 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	}
 
 	// Calculate cache costs if cache control was used
-	if hasCacheControl && result.ChatResponse != nil && result.Usage.PromptTokens > 0 {
-		if writeRate, _, ok := cacheTokenPrices(result.CatalogSnapshot, result.ModelUsed); ok {
-			promptTokens := float64(result.Usage.PromptTokens)
-			writeCost := promptTokens * writeRate
-			readCost := 0.0
-			proxyResp.CacheCost = &CacheCost{
-				WriteTokens: writeCost,
-				ReadTokens:  readCost,
-				TotalCost:   writeCost + readCost,
-			}
-		}
+	if hasCacheControl && result.ChatResponse != nil {
+		proxyResp.CacheCost = cacheCost(result.CatalogSnapshot, result.ModelUsed, result.Usage)
 	}
 
 	return proxyResp, nil
@@ -472,6 +527,9 @@ func (p *proxy) ProcessChatCompletionStream(ctx context.Context, req *ChatComple
 	// reason a completion does. See ProcessChatCompletion above.
 	keyConfig := transformAPIKeyConfig(req.APIKeyConfig)
 	metadata := p.buildRequestMetadata(req)
+	if err := p.admitChatRoute(ctx, req, keyConfig, metadata); err != nil {
+		return nil, streamRouteFailure(req, err)
+	}
 
 	// Request capture retains parser accounting through stream completion or failure.
 	parsed, _, err := p.parseDocuments(ctx, req, keyConfig)
@@ -500,15 +558,7 @@ func (p *proxy) ProcessChatCompletionStream(ctx context.Context, req *ChatComple
 	}
 
 	// Create routing request
-	routingReq := &router.Request{
-		ChatRequest:         connReq,
-		Models:              req.Request.FallbackModels,
-		ProviderPreferences: transformProviderPreferences(req.Provider),
-		APIKeyConfig:        keyConfig,
-		Metadata:            metadata,
-		AccountID:           req.AccountID,
-		RequestID:           req.RequestID,
-	}
+	routingReq := chatRoutingRequest(req, connReq, keyConfig, metadata)
 	if hasCacheControl {
 		routingReq.PrepareAttempt = func(route routing.Route, attempt *connectors.ChatRequest) *connectors.ChatRequest {
 			if route.PromptCacheKnown && route.PromptCache {
@@ -522,14 +572,7 @@ func (p *proxy) ProcessChatCompletionStream(ctx context.Context, req *ChatComple
 
 	stream, err := p.router.RouteStream(ctx, routingReq)
 	if err != nil {
-		if refusal := planningRefusal(err); refusal != nil {
-			return nil, refusal
-		}
-		return nil, &RoutingError{
-			Model:  req.Request.Model,
-			Reason: "failed to execute stream route",
-			Err:    err,
-		}
+		return nil, streamRouteFailure(req, err)
 	}
 	normalized := newUsageNormalizingStream(stream, req.Request.Messages, p.estimator)
 	if owned {
@@ -731,25 +774,56 @@ func (p *proxy) acquireSnapshot(ctx context.Context) (*runtimecatalog.RoutableSn
 	return snapshot, release, nil
 }
 
-func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string) (float64, float64, bool) {
+// cacheCost prices the cache use that one response reports at the selected
+// offering's rates. A part is nil when its rate or its token count is
+// unknown, so a header never reports a zero that Starport did not measure.
+// The total is nil unless both parts are known. The result is nil when no
+// part is known.
+func cacheCost(snapshot *runtimecatalog.RoutableSnapshot, modelID string, usage connectors.Usage) *CacheCost {
+	writeRate, readRate := cacheTokenPrices(snapshot, modelID)
+	cost := &CacheCost{}
+	// The cache write count has no presence marker, so only a nonzero count
+	// is a measurement.
+	if writeRate != nil && usage.CacheWriteTokens > 0 {
+		cost.WriteTokens = new(float64(usage.CacheWriteTokens) * *writeRate)
+	}
+	if cached, known := usage.PromptTokensDetails.ReportedCachedTokens(); readRate != nil && known {
+		cost.ReadTokens = new(float64(cached) * *readRate)
+	}
+	switch {
+	case cost.WriteTokens != nil && cost.ReadTokens != nil:
+		cost.TotalCost = new(*cost.WriteTokens + *cost.ReadTokens)
+	case cost.WriteTokens == nil && cost.ReadTokens == nil:
+		return nil
+	}
+	return cost
+}
+
+// cacheTokenPrices returns the cache write and read prices for one token of
+// the offering that serves modelID. A nil price is one the catalog does not
+// state, or the offering does not cache prompts.
+func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string) (write, read *float64) {
 	if snapshot == nil {
-		return 0, 0, false
+		return nil, nil
 	}
 	route, ok := snapshot.ResolveRoute(modelID)
 	if !ok {
-		return 0, 0, false
+		return nil, nil
 	}
 	offering, err := snapshot.Offering(route)
 	if err != nil || !offering.Supports(starmapcatalogs.ProviderOperationChatCompletions) ||
 		offering.Service.PromptCache == nil || !*offering.Service.PromptCache ||
 		offering.Pricing == nil || offering.Pricing.Tokens == nil {
-		return 0, 0, false
+		return nil, nil
 	}
 	tokens := offering.Pricing.Tokens
-	if tokens.CacheWrite == nil && tokens.CacheRead == nil {
-		return 0, 0, false
+	if tokens.CacheWrite != nil {
+		write = new(modelTokenPrice(tokens.CacheWrite))
 	}
-	return modelTokenPrice(tokens.CacheWrite), modelTokenPrice(tokens.CacheRead), true
+	if tokens.CacheRead != nil {
+		read = new(modelTokenPrice(tokens.CacheRead))
+	}
+	return write, read
 }
 
 func modelTokenPrice(cost *starmapcatalogs.ModelTokenCost) float64 {

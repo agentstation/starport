@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 
 import { LoadFailed } from "@/components/ui/LoadFailed";
-import { identityBeginPath, identityProviders } from "@/lib/api";
+import { type IdentityProvider, identityBeginPath, identityProviders } from "@/lib/api";
 
 // labels maps the provider names the gateway serves to how people write them.
 // A provider outside the map still renders, capitalized, so a new provider on
-// the gateway side does not need a console release to be reachable.
+// the gateway side does not need a console release to be reachable. A label
+// the operator set on the gateway wins over this map.
 const labels: Record<string, string> = {
   google: "Google",
   github: "GitHub",
   workos: "SSO",
+  oidc: "OpenID Connect",
 };
 
 export function providerLabel(name: string): string {
@@ -31,7 +33,7 @@ export function providerLabel(name: string): string {
 // chain of redirects the browser must follow, so the navigation has to leave
 // the app entirely and come back with the session cookie already set.
 export function IdentitySignIn() {
-  const [providers, setProviders] = useState<string[]>([]);
+  const [providers, setProviders] = useState<IdentityProvider[]>([]);
   const [failure, setFailure] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -70,13 +72,13 @@ export function IdentitySignIn() {
         <span aria-hidden="true" className="h-px flex-1 bg-border-1" />
       </div>
       <div className="flex flex-col gap-2">
-        {providers.map((name) => (
+        {providers.map(({ name, label }) => (
           <a
             key={name}
             href={identityBeginPath(name)}
             className="flex h-9 items-center justify-center rounded-sm border border-border-2 px-4 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1"
           >
-            Sign in with {providerLabel(name)}
+            Sign in with {label ?? providerLabel(name)}
           </a>
         ))}
       </div>

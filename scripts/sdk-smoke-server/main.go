@@ -160,7 +160,7 @@ func embeddings(w http.ResponseWriter, r *http.Request) {
 	_ = openrouter.WriteJSON(w, http.StatusOK, openrouter.EncodeEmbedding(inference.EmbeddingResponse{
 		Model: request.Model, Data: []inference.Embedding{{Index: 0, Vector: []float32{0.1, 0.2, 0.3}}},
 		Usage: inference.Usage{InputTokens: 1, TotalTokens: 1},
-	}))
+	}, request.EncodingFormat))
 }
 
 func models(w http.ResponseWriter, _ *http.Request) {

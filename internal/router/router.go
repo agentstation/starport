@@ -187,13 +187,16 @@ func New(registry connectors.Registry, opts ...Option) ModelRouter {
 
 // routePlanFailure maps a planner failure onto the router error contract and
 // returns nil when the failure carries no routing meaning and the caller must
-// add its own context. Two refusals survive the collapse
+// add its own context. Three refusals survive the collapse
 // onto ErrNoModelsAvailable: every other planning failure invites a retry
-// elsewhere, but a model that cannot read the media the caller sent, or that
-// serves other operations entirely, refuses the same request every time. The
-// caller needs to hear which one it was.
+// elsewhere, but a model that cannot read the media the caller sent, that
+// serves other operations entirely, or that no offering serves within the
+// request price cap refuses the same request every time. The caller needs to
+// hear which one it was.
 func routePlanFailure(err error) error {
-	if errors.Is(err, routing.ErrModalityUnsupported) || errors.Is(err, routing.ErrOperationUnsupported) {
+	if errors.Is(err, routing.ErrModalityUnsupported) ||
+		errors.Is(err, routing.ErrOperationUnsupported) ||
+		errors.Is(err, routing.ErrPriceExceeded) {
 		return err
 	}
 	if errors.Is(err, routing.ErrNoCandidate) {
@@ -211,7 +214,7 @@ func (r *modelRouter) SelectModel(ctx context.Context, req *Request) (string, co
 	if owned {
 		defer runtime.Release()
 	}
-	plan, err := r.planRoute(ctx, req, runtime)
+	plan, _, err := r.planRoute(ctx, req, runtime)
 	if err != nil {
 		if mapped := routePlanFailure(err); mapped != nil {
 			return "", nil, mapped
@@ -245,7 +248,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 	if owned {
 		defer runtime.Release()
 	}
-	plan, err := r.planRoute(ctx, req, runtime)
+	plan, plannedSnapshot, err := r.planRoute(ctx, req, runtime)
 	if err != nil {
 		if mapped := routePlanFailure(err); mapped != nil {
 			return nil, mapped
@@ -346,7 +349,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 		CredentialSource: credentialSourceUsed(result.Attempts),
 		Attempts:         len(result.Attempts),
 		Metadata:         responseMetadata(result.Attempts, selectionReason(result.Attempts)),
-		CatalogSnapshot:  runtime.Snapshot(),
+		CatalogSnapshot:  plannedSnapshot,
 	}, nil
 }
 

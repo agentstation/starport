@@ -84,7 +84,9 @@ func (h *EmbeddingsController) Create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := h.writeEmbeddingResponse(w, resp.Response); err != nil {
+	// The response, cached or fresh, holds float vectors. The format the
+	// caller named applies here, at the public boundary.
+	if err := h.writeEmbeddingResponse(w, resp.Response, request.EncodingFormat); err != nil {
 		h.logError(ctx, err, "failed to write response")
 	}
 }
@@ -96,9 +98,11 @@ func (h *EmbeddingsController) decodeEmbedding(r *http.Request) (inference.Embed
 	return openai.DecodeEmbedding(r.Body)
 }
 
-func (h *EmbeddingsController) writeEmbeddingResponse(w http.ResponseWriter, response inference.EmbeddingResponse) error {
+func (h *EmbeddingsController) writeEmbeddingResponse(
+	w http.ResponseWriter, response inference.EmbeddingResponse, encodingFormat string,
+) error {
 	if h.protocol == ProtocolOpenRouter {
-		return openrouter.WriteJSON(w, http.StatusOK, openrouter.EncodeEmbedding(response))
+		return openrouter.WriteJSON(w, http.StatusOK, openrouter.EncodeEmbedding(response, encodingFormat))
 	}
-	return openai.WriteJSON(w, http.StatusOK, openai.EncodeEmbedding(response))
+	return openai.WriteJSON(w, http.StatusOK, openai.EncodeEmbedding(response, encodingFormat))
 }

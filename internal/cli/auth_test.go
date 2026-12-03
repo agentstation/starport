@@ -20,7 +20,7 @@ func authDependencies(t *testing.T) (Dependencies, *bytes.Buffer, config.Paths) 
 	t.Helper()
 	deps, stdout, _ := testDependencies()
 	paths := config.PathsForConfigDir(t.TempDir())
-	deps.ResolvePaths = func() (config.Paths, error) { return paths, nil }
+	deps.ResolvePaths = func(context.Context) (config.Paths, error) { return paths, nil }
 	return deps, stdout, paths
 }
 

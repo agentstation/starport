@@ -76,7 +76,8 @@ type RuntimeReport struct {
 	// vocabulary.
 	SourceKind string `json:"source_kind"`
 	// Fallback reports whether the runtime serves the embedded catalog
-	// because no upstream generation is active.
+	// because no generation from a selected upstream source is active. It
+	// is false when the operator selects the embedded source.
 	Fallback bool `json:"fallback"`
 	// FallbackReason names why the runtime fell back. It reads from the
 	// closed fallback vocabulary.
@@ -220,7 +221,8 @@ type Summary struct {
 	Freshness string `json:"freshness"`
 	// SourceKind names the selected source from the closed vocabulary.
 	SourceKind string `json:"source_kind"`
-	// Fallback reports whether the gateway serves the embedded baseline.
+	// Fallback reports whether the gateway serves the embedded baseline in
+	// place of its selected upstream source.
 	Fallback bool `json:"fallback"`
 	// Providers is how many providers the served catalog carries.
 	Providers int `json:"providers"`
@@ -264,19 +266,20 @@ func NewAdminStatus(
 	if operations == nil {
 		operations = []Operation{}
 	}
+	source := projectSource(status)
 	return AdminStatus{
 		Runtime: RuntimeReport{
 			Usable:         status.Usable,
 			SourceKind:     SafeSourceKind(status.SourceKind),
-			Fallback:       status.Fallback,
-			FallbackReason: safeFallbackReason(status.FallbackReason),
+			Fallback:       source.fallback,
+			FallbackReason: source.fallbackReason,
 			Lease:          status.Lease,
 			LastRunID:      status.LastRunID,
 			StartedAt:      status.StartedAt,
 			ObservedAt:     status.ObservedAt,
 		},
 		RouteValidation: validation,
-		SourceHealth:    SafeHealth(status.SourceHealth),
+		SourceHealth:    source.health,
 		UpstreamHealth:  SafeHealth(status.UpstreamHealth),
 		Acquisition: AcquisitionReport{
 			Enabled:    acquisitionEnabled,
@@ -308,6 +311,40 @@ func NewAdminStatus(
 		Snapshot:     snapshot,
 		NextUpdateAt: nextUpdateAt,
 		Operations:   operations,
+	}
+}
+
+// sourceProjection is the fallback state and the source health of one
+// runtime status, after the selected source kind is applied.
+type sourceProjection struct {
+	fallback       bool
+	fallbackReason string
+	health         string
+}
+
+// projectSource reports the fallback state and the source health. The Starmap
+// runtime reports a fallback whenever no upstream layer is active. A selected
+// embedded source never makes an upstream layer: the operator chose the
+// baseline, and its read reaches no external system and cannot fail. For that
+// source the baseline is the selected catalog, not a fallback, and the source
+// is healthy before its first read. Any other source keeps the runtime values,
+// so a failed upstream that leaves the embedded baseline in service still
+// reports the fallback and its reason.
+func projectSource(status runtime.Status) sourceProjection {
+	if status.SourceKind != runtime.SourceEmbedded {
+		return sourceProjection{
+			fallback:       status.Fallback,
+			fallbackReason: safeFallbackReason(status.FallbackReason),
+			health:         SafeHealth(status.SourceHealth),
+		}
+	}
+	health := status.SourceHealth
+	if health == "" || health == runtime.HealthUnknown {
+		health = runtime.HealthOK
+	}
+	return sourceProjection{
+		fallbackReason: safeFallbackReason(runtime.FallbackNone),
+		health:         SafeHealth(health),
 	}
 }
 

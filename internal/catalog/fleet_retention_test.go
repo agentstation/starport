@@ -235,6 +235,8 @@ func TestFleetRetentionCapacityRefusesWithoutMovingHead(t *testing.T) {
 	require.NoError(t, err)
 	_, err = fleet.CommitPublication(ctx, fleetTestPublication(t, grant, head, "over-capacity"))
 	require.ErrorContains(t, err, "retention capacity reached")
+	require.ErrorContains(t, err, "release protected generations, then wait for the next scheduled collection")
+	require.NotContains(t, err.Error(), "run collection", "no command runs collection")
 	after, err := kv.ScanWithPrefix(ctx, fleet.prefix, 10000)
 	require.NoError(t, err)
 	require.ElementsMatch(t, before, after)

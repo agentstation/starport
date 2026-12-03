@@ -102,4 +102,20 @@ describe("teams", () => {
     expect(deleteCalls()).toEqual([]);
     expect(screen.getByText("Platform")).toBeTruthy();
   });
+
+  // The auditor role reads the admin plane and changes nothing, so the page
+  // shows the roster and leaves out the create and delete controls.
+  it("shows an auditor the teams without a control that changes one", async () => {
+    stubGateway({
+      "/api/v1/auth/access": { admin_access: "read" },
+      "/api/v1/admin/teams": { teams: [TEAM] },
+      "/console/identity/providers": { providers: ["github"] },
+    });
+    openConsole("/teams");
+
+    expect(await screen.findByText("Platform")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New team" })).toBeNull();
+    expect(screen.queryByLabelText("Team name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete the Platform team" })).toBeNull();
+  });
 });

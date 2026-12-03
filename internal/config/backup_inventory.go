@@ -14,7 +14,10 @@ import (
 	"github.com/agentstation/starport/internal/recovery"
 )
 
-const backupCaptureFiles = "files"
+const (
+	backupCaptureFiles       = "files"
+	backupCaptureNotSelected = "not-selected"
+)
 
 // BackupFile identifies an original selected file in the recovery inventory.
 type BackupFile = recovery.BackupFile
@@ -105,7 +108,7 @@ func (c *Config) CollectBackupInventory(ctx context.Context, build string, limit
 
 func backupRoleCapture(entry productpaths.FileEntry) (string, error) {
 	if entry.Availability != "available" {
-		return "not-selected", nil
+		return backupCaptureNotSelected, nil
 	}
 	switch entry.ID {
 	case fileRoleEndpoint, fileRoleEndpointLock:
@@ -113,7 +116,11 @@ func backupRoleCapture(entry productpaths.FileEntry) (string, error) {
 		// the gateway stopped, and a restored record would name a process
 		// that exited. A backup omits the roles. An earlier build listed the
 		// record as not selected.
-		return "not-selected", nil
+		return backupCaptureNotSelected, nil
+	case fileRoleLogs:
+		// Log lines are diagnostic output, not gateway state. A restored log
+		// would mix the lines of two instances.
+		return backupCaptureNotSelected, nil
 	case pathRoleBadger:
 		return "kv-snapshot", nil
 	case pathRoleSQLite, "sqlite-wal", "sqlite-shm", "sqlite-journal":

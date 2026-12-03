@@ -8,11 +8,20 @@ through the private process in [SECURITY.md](../SECURITY.md).
 
 ## Set up a fork
 
-Install the Go version required by `go.mod`, Git, and Make. Docker is optional
-for Valkey integration tests.
+Install the Go version required by `go.mod`, Git, and Make. `make build` also
+builds the embedded console, so install Node.js and the pnpm version that
+`console/package.json` names. CI uses Node.js 24. Docker is optional for Valkey
+integration tests.
+
+`make check` also needs a Starmap source tree. Its first verifier,
+`scripts/verify-starmap-ownership.sh`, reads `../starmap` and exits with
+status `2` when that tree has no `pkg/catalogs` directory. Clone Starmap next
+to your fork, as below, or set `STARMAP_OWNERSHIP_STARMAP_ROOT` to another
+Starmap tree.
 
 ```bash
 export GITHUB_USER="replace-with-your-github-user"
+git clone https://github.com/agentstation/starmap.git
 git clone "https://github.com/${GITHUB_USER}/starport.git"
 cd starport
 git remote add upstream https://github.com/agentstation/starport.git

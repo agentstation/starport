@@ -2,13 +2,12 @@ package config
 
 import (
 	"path/filepath"
-	"slices"
 	"strconv"
 
 	catalogconfig "github.com/agentstation/starmap/pkg/catalogs/config"
 	"github.com/agentstation/starmap/pkg/productpaths"
 	"github.com/agentstation/starmap/pkg/productpaths/policy"
-	"github.com/agentstation/starmap/pkg/sources"
+	"github.com/agentstation/starport/internal/catalog/sourcecache"
 )
 
 // InferenceCredentialPolicyRole identifies the canonical inference selection policy tree.
@@ -43,6 +42,7 @@ const (
 	fileRoleRuntimeEvidence = "runtime-evidence"
 	fileRoleTLSCertificate  = "tls-certificate"
 	fileRoleTLSKey          = "tls-key"
+	fileRoleLogs            = "logs"
 
 	// fileRoleOperationJournal names the local save journal in the manifest.
 	fileRoleOperationJournal = "config-operation-journal"
@@ -170,7 +170,11 @@ func (c *Config) FileManifest(version string) (productpaths.FileManifest, error)
 		if err != nil {
 			return productpaths.FileManifest{}, err
 		}
-		add(item.id, item.path, item.kind, selectedAvailability(item.path != ""), access, item.creation, item.recovery)
+		var selectors []string
+		if item.id == fileRoleRuntimeEvidence {
+			selectors = []string{stateDirectoryEnvironment}
+		}
+		add(item.id, item.path, item.kind, selectedAvailability(item.path != ""), access, item.creation, item.recovery, selectors...)
 		if item.id == pathRoleBaseline {
 			report.Files[len(report.Files)-1].Patterns = []string{"*/manifest.json", "*/catalog.json", ".baseline-*/**"}
 		}
@@ -198,43 +202,38 @@ func (c *Config) FileManifest(version string) (productpaths.FileManifest, error)
 		add(fileRoleSourceFile, c.Catalog.SourceURL, fileKindRegular, fileAvailable, policy.DeploymentControlled,
 			"The operator selects a file catalog source.", "Preserve the source catalog and its access policy.", "STARPORT_CATALOG_SOURCE_URL")
 	}
-	for _, item := range []struct{ id, path, access string }{
-		{fileRoleTLSCertificate, c.Security.TLSCertPath, policy.DeploymentControlled}, {fileRoleTLSKey, c.Security.TLSKeyPath, policy.OwnerOnly},
+	for _, item := range []struct{ id, path, access, selector string }{
+		{fileRoleTLSCertificate, c.Security.TLSCertPath, policy.DeploymentControlled, tlsCertificateEnvironment},
+		{fileRoleTLSKey, c.Security.TLSKeyPath, policy.OwnerOnly, tlsKeyEnvironment},
 	} {
 		add(item.id, item.path, fileKindRegular, selectedAvailability(c.Security.EnableTLS && item.path != ""), item.access,
-			"The operator supplies TLS material.", "Renew through the deployment certificate procedure.")
+			"The operator supplies TLS material.", "Renew through the deployment certificate procedure.", item.selector)
 	}
 	add(cacheCAFileRole, c.Cache.CAFile, fileKindRegular, selectedAvailability(c.Cache.Enabled, c.Cache.Backend == "valkey", c.Cache.CAFile != ""), policy.DeploymentControlled,
 		"The operator supplies cache trust roots.", "Replace the trust bundle and restart the gateway to apply it.", cacheCAFileEnvironment)
 	add(valkeyCAFileRole, c.Storage.Valkey.CAFile, fileKindRegular, selectedAvailability(c.Storage.Distributed(), c.Storage.Valkey.CAFile != ""), policy.DeploymentControlled,
 		"The operator supplies durable KV trust roots.", "Replace the trust bundle and restart the gateway to apply it.", valkeyCAFileEnvironment)
-	add("logs", c.Logging.FilePath, fileKindRegular, filePlanned, policy.OwnerOnly,
-		"File logging has no implemented application writer.", "Current application logging uses streams.", "STARPORT_LOGGING_FILE_PATH")
-	selection := make(map[string]string)
-	if value, present := c.Catalog.canonicalValues[catalogconfig.AcquisitionSources]; present {
-		selection[catalogconfig.AcquisitionSources] = value
-	}
-	parsed, err := catalogconfig.Parse(selection)
+	add(fileRoleLogs, c.Logging.FilePath, fileKindRegular, selectedAvailability(c.Logging.Output == logOutputFile, c.Logging.FilePath != ""), policy.OwnerOnly,
+		"The gateway appends log lines when STARPORT_LOGGING_OUTPUT is file.", "The gateway does not rotate the file. Rotate or truncate it outside Starport.",
+		"STARPORT_LOGGING_FILE_PATH")
+	selection, present := c.Catalog.canonicalValues[catalogconfig.AcquisitionSources]
+	layout, err := sourcecache.Plan(p.CacheDir, selection, present)
 	if err != nil {
 		return productpaths.FileManifest{}, err
 	}
-	ids, explicit := parsed.AcquisitionSourceSelection()
-	if !explicit {
-		ids = []sources.ID{sources.LocalCatalogID, sources.ModelsDevHTTPID}
-	}
 	for _, source := range []struct {
-		role, path string
-		id         sources.ID
+		role string
+		tree sourcecache.Tree
 	}{
-		{fileRoleSourceHTTP, childPath(p.CacheDir, "models.dev"), sources.ModelsDevHTTPID},
-		{fileRoleSourceCheckout, childPath(p.CacheDir, "sources", "models.dev-git"), sources.ModelsDevGitID},
+		{fileRoleSourceHTTP, layout.HTTP},
+		{fileRoleSourceCheckout, layout.Checkout},
 	} {
 		access, err := policy.ForRole(source.role)
 		if err != nil {
 			return productpaths.FileManifest{}, err
 		}
-		selected := p.CacheDir != "" && slices.Contains(ids, source.id) && c.Catalog.SourceStartupPolicy != CatalogStartupRequireAuthority
-		add(source.role, source.path, fileKindTree, selectedAvailability(selected), access,
+		selected := source.tree.Selected && c.Catalog.SourceStartupPolicy != CatalogStartupRequireAuthority
+		add(source.role, source.tree.Path, fileKindTree, selectedAvailability(selected), access,
 			"Permitted explicit or scheduled source acquisition creates this cache.", "Rebuild only through permitted source access. Preserve accepted catalog evidence in runtime state.", "STARPORT_CACHE_DIR", "STARPORT_CATALOG_ACQUISITION_SOURCES")
 	}
 	c.addExternalStorage(&report)

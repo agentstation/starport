@@ -1,3 +1,4 @@
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { cloneElement, isValidElement, useId, type ReactNode } from "react";
 
 // Shared form scaffolding (DESIGN.md): 36px controls on the raised
@@ -7,10 +8,10 @@ import { cloneElement, isValidElement, useId, type ReactNode } from "react";
 // control contract.
 
 export const INPUT_CLASS =
-  "h-9 rounded-sm border border-border-2 bg-bg-raised px-3 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-4 focus-visible:border-accent aria-invalid:border-error";
+  "h-9 rounded-sm border border-border-2 bg-bg-raised px-3 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 focus-visible:border-accent aria-invalid:border-error";
 
 export const TEXTAREA_CLASS =
-  "rounded-sm border border-border-2 bg-bg-raised px-3 py-2 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-4 focus-visible:border-accent aria-invalid:border-error";
+  "rounded-sm border border-border-2 bg-bg-raised px-3 py-2 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 focus-visible:border-accent aria-invalid:border-error";
 
 // The control props Field wires. A control that spreads its props gets the
 // description and error linked and the invalid state marked; a control
@@ -88,25 +89,41 @@ export function GhostButton({
     <button
       type="button"
       {...props}
-      className="flex h-9 items-center rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover disabled:opacity-50"
+      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover disabled:opacity-50"
     >
       {children}
     </button>
   );
 }
 
+const PRIMARY_CLASS =
+  "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50";
+
 export function PrimaryButton({
   children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button
-      type="button"
-      {...props}
-      className="flex h-9 items-center gap-1.5 rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50"
-    >
+    <button type="button" {...props} className={PRIMARY_CLASS}>
       {children}
     </button>
+  );
+}
+
+// PrimaryLink is the primary action when the action goes to another page,
+// for example the one step an empty state names. It looks like PrimaryButton
+// and is a link, so it opens in a new tab and reads as navigation.
+export function PrimaryLink({
+  to,
+  children,
+}: {
+  to: LinkProps["to"];
+  children: React.ReactNode;
+}) {
+  return (
+    <Link to={to} className={PRIMARY_CLASS}>
+      {children}
+    </Link>
   );
 }
 
@@ -121,7 +138,7 @@ export function DestructiveButton({
     <button
       type="button"
       {...props}
-      className="flex h-9 items-center gap-1.5 rounded-sm bg-error px-4 text-sm font-medium text-error-ink transition-opacity duration-150 ease-standard hover:opacity-90 disabled:opacity-50"
+      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-error px-4 text-sm font-medium text-error-ink transition-opacity duration-150 ease-standard hover:opacity-90 disabled:opacity-50"
     >
       {children}
     </button>

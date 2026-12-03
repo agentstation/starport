@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,6 +252,51 @@ func TestSPAHandlerRedirectsDocsDirectories(t *testing.T) {
 		if location := recorder.Header().Get("Location"); location != wantLocation {
 			t.Fatalf("GET %s Location = %q, want %q", path, location, wantLocation)
 		}
+	}
+}
+
+// TestSPAHandlerDocsRedirectsStayOnThisOrigin proves that a docs directory
+// redirect cannot send a browser to another origin. The target is built from
+// a path that names a directory in the embedded site, so a hostile request
+// path either fails the lookup or yields a same-origin path under /docs/. The
+// query string can only follow the path.
+func TestSPAHandlerDocsRedirectsStayOnThisOrigin(t *testing.T) {
+	router := newSPARouter(t, builtDist())
+	redirects := 0
+	for _, target := range []string{
+		"/docs//evil.example/",
+		"/docs//evil.example",
+		"/docs/%2F%2Fevil.example",
+		"/docs/%2F%2Fevil.example/",
+		"/docs/%5Cevil.example",
+		"/docs/\\evil.example",
+		"/docs/start/%2E%2E/%2E%2E/%2F%2Fevil.example",
+		"/docs/https:%2F%2Fevil.example",
+		"/docs/start?next=//evil.example",
+		"/docs/start?next=https://evil.example/",
+		"/docs?next=//evil.example",
+	} {
+		recorder := serve(router, target)
+		if recorder.Code < 300 || recorder.Code > 399 {
+			continue
+		}
+		redirects++
+		location := recorder.Header().Get("Location")
+		parsed, err := url.Parse(location)
+		if err != nil {
+			t.Fatalf("GET %s Location = %q does not parse: %v", target, location, err)
+		}
+		if parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil {
+			t.Fatalf("GET %s Location = %q leaves this origin", target, location)
+		}
+		if !strings.HasPrefix(location, "/docs/") || strings.HasPrefix(location, "//") ||
+			strings.Contains(parsed.Path, "\\") {
+			t.Fatalf("GET %s Location = %q, want a path under /docs/", target, location)
+		}
+	}
+	// The query cases redirect, so the checks above ran on real targets.
+	if redirects == 0 {
+		t.Fatal("no hostile request produced a redirect, so the test proved nothing")
 	}
 }
 

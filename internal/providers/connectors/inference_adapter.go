@@ -290,10 +290,17 @@ func EmbeddingRequestFromInference(request inference.EmbeddingRequest) *Embeddin
 	default:
 		input = request.Input.Texts
 	}
+	// The connectors read float vectors alone. A caller that asks for
+	// base64 gets it from the public codec, so the provider is asked for
+	// floats whenever the caller names a format.
+	encodingFormat := ""
+	if request.EncodingFormat != "" {
+		encodingFormat = inference.EmbeddingEncodingFloat
+	}
 	return &EmbeddingsRequest{
 		Model:          request.Model,
 		Input:          input,
-		EncodingFormat: request.EncodingFormat,
+		EncodingFormat: encodingFormat,
 		Dimensions:     request.Dimensions,
 		User:           request.User,
 	}

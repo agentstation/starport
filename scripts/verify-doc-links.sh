@@ -8,6 +8,7 @@ files=(
   README.md
   DEVELOPMENT.md
   MODELS.md
+  RELEASING.md
   SECURITY.md
   docs/ARCHITECTURE.md
   docs/CACHE_CONTROL.md

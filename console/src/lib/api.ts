@@ -125,18 +125,36 @@ export async function openSession(token: string): Promise<void> {
 // because the reader holds no credential yet.
 const IDENTITY_PATH = "/console/identity";
 
+// IdentityProvider is one configured identity provider. The label is the
+// operator's display name for it, and only some providers carry one.
+export interface IdentityProvider {
+  name: string;
+  label?: string;
+}
+
 // identityProviders reports which identity providers this deployment
 // configured. An unconfigured deployment answers with an empty list. A
 // request that fails throws, so first contact can tell a gateway with no
 // providers from a gateway it could not reach.
-export async function identityProviders(init?: { signal?: AbortSignal }): Promise<string[]> {
+export async function identityProviders(init?: {
+  signal?: AbortSignal;
+}): Promise<IdentityProvider[]> {
   const response = await fetch(`${IDENTITY_PATH}/providers`, { signal: init?.signal });
   if (!response.ok) {
     throw new Error(`Identity providers request failed with status ${response.status}`);
   }
-  const parsed = (await response.json()) as { providers?: unknown };
+  const parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
   if (!Array.isArray(parsed.providers)) return [];
-  return parsed.providers.filter((name): name is string => typeof name === "string");
+  const labels =
+    parsed.labels !== null && typeof parsed.labels === "object"
+      ? (parsed.labels as Record<string, unknown>)
+      : {};
+  return parsed.providers
+    .filter((name): name is string => typeof name === "string")
+    .map((name) => {
+      const label = labels[name];
+      return typeof label === "string" && label !== "" ? { name, label } : { name };
+    });
 }
 
 // identityBeginPath is where a browser goes to authenticate through a named
@@ -985,6 +1003,41 @@ export function webhookSummary({ signal }: ReadOptions = {}): Promise<WebhookSum
   return request<WebhookSummary>("/api/v1/admin/webhooks", { signal });
 }
 
+// SCIMToken is the metadata of one SCIM token. The gateway keeps only a
+// hash, so no read returns the secret.
+export type SCIMToken = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+  expires_at?: string | null;
+};
+
+// SCIMStatus is what GET /api/v1/admin/scim states. configured is false
+// until an identity provider is set up, because SCIM provisions its users.
+export type SCIMStatus = {
+  configured?: boolean;
+  base_url?: string;
+  tokens?: SCIMToken[];
+};
+
+// IssuedSCIMToken carries the new secret. It exists in plaintext only in
+// this answer.
+export type IssuedSCIMToken = {
+  token: SCIMToken;
+  secret: string;
+  base_url: string;
+};
+
+export function scimStatus({ signal }: ReadOptions = {}): Promise<SCIMStatus> {
+  return request<SCIMStatus>("/api/v1/admin/scim", { signal });
+}
+
+// rotateSCIMToken issues a SCIM token and revokes every earlier one.
+export function rotateSCIMToken(): Promise<IssuedSCIMToken> {
+  return request<IssuedSCIMToken>("/api/v1/admin/scim/token", { method: "POST" });
+}
+
 export async function listAuthors({ signal }: ReadOptions = {}): Promise<CatalogAuthor[]> {
   const body = await request<{ authors?: CatalogAuthor[] }>("/api/v1/authors", { signal });
   return body?.authors ?? [];
@@ -1076,6 +1129,16 @@ export type AuthMode = {
 // does not have would answer 401.
 export function readAuthMode({ signal }: ReadOptions = {}): Promise<AuthMode> {
   return request<AuthMode>("/api/v1/auth/mode", { signal });
+}
+
+// AdminAccess is how far the presented credential reaches into the admin
+// plane: "write" holds admin, "read" holds admin:read alone (the auditor
+// role), and "none" holds neither. The gateway enforces it on every admin
+// route; the console reads it only to leave out the controls it would refuse.
+export type AdminAccess = { admin_access: "none" | "read" | "write" };
+
+export function getAdminAccess({ signal }: ReadOptions = {}): Promise<AdminAccess> {
+  return request<AdminAccess>("/api/v1/auth/access", { signal });
 }
 
 export function setAuthMode(mode: AuthMode["mode"]): Promise<AuthMode> {
@@ -1483,9 +1546,20 @@ export type Member = {
   subject: string;
   email?: string;
   display_name?: string;
+  // role is the member's effective role; an absent role reads as member.
+  // role_source names what set it: "mapping" is the operator's
+  // identity-provider mapping, which owns the role, and "console" is an
+  // admin. A member at the default role has no source.
+  role?: MemberRole;
+  role_source?: "mapping" | "console";
   created_at?: string;
   updated_at?: string;
 };
+
+// MemberRole is what a member may do on this deployment. A member holds its
+// granted accounts, an auditor also reads the admin plane, and an admin also
+// changes it.
+export type MemberRole = "member" | "auditor" | "admin";
 
 // TeamBudget bounds the team's nano-USD spend inside one fixed UTC
 // interval, summed over every key attributed to the team across every
@@ -1530,6 +1604,15 @@ export type AccountGrant = {
 export async function listMembers({ signal }: ReadOptions = {}): Promise<Member[]> {
   const body = await request<{ users?: Member[] }>("/api/v1/admin/users", { signal });
   return body?.users ?? [];
+}
+
+// setMemberRole sets a member's role from the console. The gateway refuses
+// with 409 a role the identity-provider mapping owns.
+export function setMemberRole(userId: string, role: MemberRole): Promise<Member> {
+  return request<Member>(
+    `/api/v1/admin/users/${encodeURIComponent(userId)}/role`,
+    { method: "PUT", body: { role } },
+  );
 }
 
 export async function listTeams({ signal }: ReadOptions = {}): Promise<Team[]> {
@@ -2234,6 +2317,17 @@ export type AuditRecord = {
   // request_id names the gateway request that made the mutation, or is
   // empty for a write without a request context.
   request_id?: string;
+  // source_ip is the TCP peer the gateway saw; behind a proxy it is the
+  // proxy's address.
+  source_ip?: string;
+  user_agent?: string;
+  // seq, prev_hash, and hash place the record on the tamper-evident chain.
+  // A record written before the chain existed carries seq 0 until the
+  // gateway chains it at startup.
+  seq?: number;
+  prev_hash?: string;
+  hash?: string;
+  chain_version?: number;
 };
 
 export type AuditPage = {
@@ -2249,6 +2343,56 @@ export type AuditFilters = {
   limit?: number;
   cursor?: string;
 };
+
+// AuditAnchor is the checkpoint a chain walk starts after: the last record
+// a retention prune removed, or the adoption of records older than the chain.
+export type AuditAnchor = {
+  seq?: number;
+  hash?: string;
+  row_count?: number;
+  reason?: string;
+  recorded_at?: string;
+};
+
+// AuditVerification is one walk over the hash chain. ok is false at the
+// first record that does not link or recompute, which broken_seq names.
+export type AuditVerification = {
+  ok?: boolean;
+  checked?: number;
+  first_seq?: number;
+  last_seq?: number;
+  broken_seq?: number;
+  reason?: string;
+  anchor?: AuditAnchor;
+};
+
+export function verifyAuditChain({ signal }: ReadOptions = {}): Promise<AuditVerification> {
+  return request<AuditVerification>("/api/v1/admin/audit/verify", { signal });
+}
+
+// auditExportPath bounds the export by time alone. Actor and action filters
+// stay out, so the file is a contiguous run of the chain that re-verifies.
+export function auditExportPath(window: { since?: string; until?: string }): string {
+  const params = new URLSearchParams();
+  if (window.since) params.set("from", window.since);
+  if (window.until) params.set("to", window.until);
+  const query = params.toString();
+  return `/api/v1/admin/audit/export${query ? `?${query}` : ""}`;
+}
+
+// exportAuditLog downloads the chained records as NDJSON under the held
+// credential, the way exportActivity does.
+export async function exportAuditLog(
+  window: { since?: string; until?: string },
+  { signal }: ReadOptions = {},
+): Promise<Blob> {
+  const response = await fetch(auditExportPath(window), {
+    signal,
+    headers: authorization(credential()),
+  });
+  if (!response.ok) throw await parseError(response);
+  return response.blob();
+}
 
 export function listAuditLog(filters: AuditFilters, { signal }: ReadOptions = {}): Promise<AuditPage> {
   const params = new URLSearchParams();

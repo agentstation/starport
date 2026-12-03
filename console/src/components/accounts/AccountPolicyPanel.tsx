@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { queries } from "@/lib/queries";
 import { announce, report } from "@/lib/mutations";
+import { useAdminReadOnly } from "@/lib/useGatewayAccess";
 
 // AccountPolicyPanel is the operator's policy for one account: whether it may
 // bring its own provider credentials, and which providers — and optionally
@@ -210,6 +211,9 @@ export function AccountPolicyPanel({
   }) => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
+  // An auditor reads the rules and changes none: the fields are disabled
+  // and the save control is left out.
+  const readOnly = useAdminReadOnly();
   const [byok, setByok] = useState(() => byokDraftOf(account.byok_policy));
   const [access, setAccess] = useState(() => accessDraftOf(account.access));
 
@@ -303,7 +307,7 @@ export function AccountPolicyPanel({
   return (
     <section data-testid="account-policy-panel" className="flex flex-col gap-4">
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset disabled={readOnly} className="flex flex-col gap-2">
         <legend className="text-xs font-medium text-text-2">
           May this account bring its own credentials?
         </legend>
@@ -369,7 +373,7 @@ export function AccountPolicyPanel({
         </label>
       </fieldset>
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset disabled={readOnly} className="flex flex-col gap-2">
         <legend className="text-xs font-medium text-text-2">
           Which providers may its requests use?
         </legend>
@@ -441,14 +445,16 @@ export function AccountPolicyPanel({
           </div>
         )}
       </fieldset>
-      <div>
-        <PrimaryButton
-          onClick={() => save.mutate({ byok_policy: byokBody(), access: accessBody() })}
-          disabled={byokInvalid || accessInvalid || save.isPending}
-        >
-          Save policy
-        </PrimaryButton>
-      </div>
+      {!readOnly && (
+        <div>
+          <PrimaryButton
+            onClick={() => save.mutate({ byok_policy: byokBody(), access: accessBody() })}
+            disabled={byokInvalid || accessInvalid || save.isPending}
+          >
+            Save policy
+          </PrimaryButton>
+        </div>
+      )}
     </section>
   );
 }

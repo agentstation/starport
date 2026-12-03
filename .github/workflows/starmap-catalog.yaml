@@ -87,16 +87,17 @@ jobs:
             go.sum
           commit-message: 'deps: sync Starmap catalog'
           title: 'deps: sync Starmap catalog'
-          body: |
-            Pin Starmap ${{ steps.update.outputs.version }} with verified catalog generation ${{ steps.update.outputs.generation }}.
+          body-path: ${{ steps.update.outputs.body_path }}
+          labels: ${{ steps.update.outputs.code_change == 'true' && 'starmap-code-change' || '' }}
 
-      - name: Enable squash merge after required checks
+      - name: Enable squash merge after required checks unless review is needed
         if: steps.pending.outputs.number != '' || steps.pull.outputs.pull-request-number != ''
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ steps.catalog_app.outputs.token }}
           PULL_NUMBER: ${{ steps.pull.outputs.pull-request-number || steps.pending.outputs.number }}
           APP_SLUG: ${{ steps.catalog_app.outputs.app-slug }}
+          CODE_CHANGE: ${{ steps.update.outputs.code_change }}
         run: |
           pull=$(gh api "repos/$GH_REPO/pulls/$PULL_NUMBER")
           jq -e --arg bot "${APP_SLUG}[bot]" --arg repo "$GH_REPO" '
@@ -108,6 +109,18 @@ jobs:
           fi
 
           head=$(jq -er '.head.sha' <<<"$pull")
+          # A Starmap code change needs human review. The body marker survives a failed label call.
+          if [[ "$CODE_CHANGE" == true ]] || jq -e '
+            ((.body // "") | contains("<!-- starmap-code-change -->"))
+            or any(.labels[]; .name == "starmap-code-change")
+          ' <<<"$pull" >/dev/null; then
+            # Only the run that pushed the code change turns auto-merge off. A reviewer can turn it on later.
+            if [[ "$CODE_CHANGE" == true ]] && jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then
+              gh pr merge "$PULL_NUMBER" --disable-auto
+            fi
+            printf '::notice::Pull request %s changes Starmap code. A human must review and merge it.\n' "$PULL_NUMBER"
+            exit 0
+          fi
           if [[ $(jq -r '.mergeable_state' <<<"$pull") == behind ]]; then
             gh api --method PUT "repos/$GH_REPO/pulls/$PULL_NUMBER/update-branch" -f "expected_head_sha=$head"
             exit 0

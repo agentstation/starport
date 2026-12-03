@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { AuthMode } from "@/lib/api";
+import { setApiKey, type AuthMode } from "@/lib/api";
 
 import { AuthModeControl } from "./AuthModeControl";
 
 const gateway = vi.hoisted(() => ({
   mode: { mode: "required", source: "default", can_change: true } as AuthMode,
   applied: [] as string[],
+  access: "write" as "none" | "read" | "write",
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -17,6 +18,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     readAuthMode: async () => gateway.mode,
+    getAdminAccess: async () => ({ admin_access: gateway.access }),
     setAuthMode: async (mode: AuthMode["mode"]) => {
       gateway.applied.push(mode);
       gateway.mode = { mode, source: "console", can_change: true };
@@ -45,6 +47,7 @@ function memoryStorage(): Storage {
 beforeEach(() => {
   gateway.mode = { mode: "required", source: "default", can_change: true };
   gateway.applied = [];
+  gateway.access = "write";
   vi.stubGlobal("localStorage", memoryStorage());
 });
 
@@ -144,4 +147,36 @@ test("a mode fixed by the operator renders as locked with the reason", async () 
 
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(gateway.applied).toEqual([]);
+});
+
+// The gateway's can_change covers where the caller is, not what the caller
+// holds. An auditor on this machine still reads the switch without the power
+// to move it, so the console draws it locked and says why.
+test("an auditor reads the switch and cannot move it", async () => {
+  localStorage.setItem("starport.apiKey", "STARPORT_test");
+  gateway.access = "read";
+  mount();
+  await waitFor(() => expect(screen.getByText(/auditor role reads the switch/)).toBeTruthy());
+
+  expect((choice("Open") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(choice("Open"));
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(gateway.applied).toEqual([]);
+});
+
+// The access answer belongs to the credential that asked. A writer's key
+// saved in the same tab after an auditor's reads its own answer, with no
+// reload and no refetch of the auditor's record.
+test("a new credential reads its own admin access", async () => {
+  localStorage.setItem("starport.apiKey", "STARPORT_auditor");
+  gateway.access = "read";
+  mount();
+  await waitFor(() => expect(screen.getByText(/auditor role reads the switch/)).toBeTruthy());
+
+  gateway.access = "write";
+  act(() => setApiKey("STARPORT_admin"));
+
+  await waitFor(() => expect((choice("Open") as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByText(/auditor role reads the switch/)).toBeNull();
 });

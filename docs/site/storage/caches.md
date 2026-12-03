@@ -36,7 +36,7 @@ Local memory is the default backend. To share response bytes between replicas, s
 
 ```dotenv
 STARPORT_CACHE_BACKEND=valkey
-STARPORT_CACHE_URL=valkeys://<cache-host>:6379
+STARPORT_CACHE_URL=valkeys://cache.internal.example:6379
 STARPORT_CACHE_CA_FILE=/etc/starport/certificates/cache-ca.pem
 ```
 
@@ -51,31 +51,146 @@ The deployment ID scopes each shared entry. The discovery and extraction caches 
 
 ## Semantic cache
 
-The semantic cache answers a close paraphrase of a cached chat request. It keeps vectors that point to exact cache entries. It keeps no response of its own. A match stays in one scope: the same account, catalog generation, model, sampling parameters, tools, and routing policy.
+The semantic cache answers a close paraphrase of a cached chat request. It keeps vectors that point to exact cache entries. It keeps no response of its own. A match stays in one scope: the same account, catalog generation, model, sampling parameters, tools, and routing policy. Only the prompt text can be different.
 
 ```dotenv
 STARPORT_SEMANTIC_CACHE_ENABLED=true
-STARPORT_SEMANTIC_CACHE_MODEL=<provider>/<embedding-model>
+STARPORT_SEMANTIC_CACHE_MODEL=openai/text-embedding-3-small
 STARPORT_SEMANTIC_CACHE_THRESHOLD=0.95
 STARPORT_SEMANTIC_CACHE_MAX_ENTRIES=128
 ```
 
 - The model must be a callable embedding offering. A model in the catalog without a usable credential or a price does not work.
 - An enabled semantic cache without a model stops startup.
-- The threshold is the minimum cosine similarity. It must be more than 0 and not more than 1.
-- The entry limit applies to each scope. The oldest vector goes first.
+- The threshold is the minimum cosine similarity. It must be more than 0 and not more than 1. The default is `0.95`.
+- The entry limit applies to each scope. The oldest vector goes first. The default is `128`.
 
-Each request must also opt in with the `X-Semantic-Cache: true` header. Each lookup sends an embedding request through the routing of the account, and that request has its own usage record. Refer to the [operator guide](../../OPERATOR-GUIDE.md#semantic-cache).
+Each request must also opt in with the `X-Semantic-Cache: true` header. Only a request that the exact cache can keep is eligible. Each lookup sends an embedding request through the routing of the account, and that request has its own usage record. An embedding or index failure does not stop the request. The gateway then sends the request to the provider.
+
+**Check a paraphrase match.** Set `STARPORT_URL`, `STARPORT_API_KEY` (a gateway API key with the `chat:write` scope), and `MODEL` (a chat model). The check uses a new value in the `user` field. The `user` field is part of the scope, so the check uses a clean scope, and no vector from an earlier run can match. The check has three parts:
+
+1. Send a question with the semantic opt-in. Starport stores its vector when the embedding request and the index write succeed.
+2. Send the same question again without the opt-in, until the exact cache answers. Without the opt-in, only the exact cache can answer, so a hit proves that the exact cache kept the response.
+3. Send a paraphrase with the opt-in.
+
+```bash
+ask() {
+  curl --fail -sS -o /dev/null -D headers.txt \
+    -H "Authorization: Bearer $STARPORT_API_KEY" \
+    -H "Content-Type: application/json" \
+    -H "X-Semantic-Cache: $2" \
+    -d "{\"model\":\"$MODEL\",\"user\":\"$SCOPE\",\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}]}" \
+    "$STARPORT_URL/v1/chat/completions" &&
+    grep -iE '^HTTP|^x-cache' headers.txt
+}
+SCOPE="check-$(date +%s)-$RANDOM"
+ask "What is the capital city of France?" true
+CACHED=no
+for attempt in 1 2 3 4 5; do
+  sleep 1
+  if ask "What is the capital city of France?" false > /dev/null && grep -qi '^x-cache: hit' headers.txt; then
+    CACHED=yes; echo "Cached after $attempt tries"; break
+  fi
+done
+if [ "$CACHED" != yes ]; then
+  echo "The exact cache did not keep the response. Stop."
+  false
+elif ask "What is the capital of France?" true &&
+  grep -qi '^x-cache: hit' headers.txt && grep -qi '^x-cache-similarity:' headers.txt; then
+  echo "Semantic match"
+else
+  echo "No semantic match"
+  false
+fi
+```
+
+**Expected result:** The first request prints a `200` status line and `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more. An exact hit has no `X-Cache-Similarity`, so this header proves the semantic match. Only then does the script print `Semantic match`.
+
+**If it fails:**
+
+- The script prints `The exact cache did not keep the response. Stop.`: the cache can delay or drop a write. Look in the gateway log for `failed to cache response`, and check the cache service. Run the check again with a new scope.
+- `curl` prints `The requested URL returned error`: the request failed. Correct the request first.
+- The script prints `No semantic match` after `X-Cache: MISS`: Starport found no match. The score of the pair is below the threshold, or Starport stored no vector for the first request. Starport stores no vector when the embedding request fails or when the cache refuses the first write. Read the usage records of the embedding requests. Their request IDs end in `-semantic-cache`.
 
 ## Response headers
 
 | Header | Meaning |
 | --- | --- |
-| `X-Cache: HIT` | The response came from a cache |
-| `X-Cache-Age` | The age of the cached entry |
-| `X-Cache-Similarity` | The cosine score of a semantic match |
+| `X-Cache: HIT` or `X-Cache: MISS` | The response came from a cache, or from the provider |
+| `X-Cache-Age` | The age of the cached entry in seconds. A hit on an entry that is less than one second old does not have it. |
+| `X-Cache-Similarity` | The cosine score of a semantic match. An exact hit does not have it. |
 
-`X-Cache` describes the Starport response cache only. Provider prompt caching is a different feature, with its own `X-Cache-Write-Cost`, `X-Cache-Read-Cost`, and `X-Cache-Total-Cost` headers. Refer to [Prompt cache control](../../CACHE_CONTROL.md#response-headers).
+`X-Cache` describes the Starport response cache only. It does not describe provider prompt caching.
+
+## Provider prompt caching
+
+Provider prompt caching is a different feature. The provider keeps a part of the prompt and charges a different price for a later read of it. Starport sends the cache marker only to an offering that the Starmap catalog marks as prompt-cache capable. For another offering, Starport removes the marker from that provider attempt and sends the rest of the request without a change. Each fallback route gets its own check.
+
+To mark a point, add `cache_control` with the type `ephemeral` to a text content part. Starport refuses each other type with a validation error.
+
+```json
+{
+  "type": "text",
+  "text": "A long reference text that many requests share.",
+  "cache_control": { "type": "ephemeral" }
+}
+```
+
+Starport can add cache cost headers to a response when all of these conditions are true: the request has a `cache_control` marker, the request does not stream, the response came from the provider and not from the Starport response cache, and the catalog marks the selected offering as prompt-cache capable with a cache token price. Starport calculates each value from the token counts that the provider reported and the prices of the selected offering. When Starport cannot calculate a value, the response does not have that header. The values are in USD:
+
+| Header | Value |
+| --- | --- |
+| `X-Cache-Write-Cost` | The cache write tokens that the provider reported, at the cache write price. It is present only when the catalog has a cache write price and the provider reported more than zero cache write tokens. |
+| `X-Cache-Read-Cost` | The cached prompt tokens that the provider reported, at the cache read price. It is present only when the catalog has a cache read price and the provider reported a cached token count. |
+| `X-Cache-Total-Cost` | The sum of the two values. It is present only when both of the other headers are present. |
+
+The usage record of the request also shows the counts: `tokens.cache_read` is the count of prompt tokens that the provider read from its cache, and `tokens.cache_write` is the count that it wrote. The usage cost uses these counts.
+
+**Check provider reuse.** Set `MODEL` to a model that the catalog marks as prompt-cache capable. The gateway API key needs the `chat:write` and `activity:read` scopes. Send two requests with the same marked prefix and a different question. Each question also contains the request ID. The exact response cache keys on the full request, so a request with a new question never gets a cached response, also when you run the check again. The check does not send `X-Semantic-Cache`, so the semantic cache does not answer. Read the minimum cacheable prompt length of the model in the documentation of your provider. The reference text has 600 lines, about 6,000 tokens. If the minimum is larger, increase the line count:
+
+```bash
+REFERENCE=$(for i in $(seq 1 600); do echo "Reference line $i of the shared policy text."; done)
+ask_cached() {
+  REQUEST_ID="prompt-cache-$(date +%s)-$RANDOM"
+  jq -n --arg model "$MODEL" --arg reference "$REFERENCE" --arg question "$1 Check $REQUEST_ID." '{
+    model: $model,
+    messages: [
+      {role: "system", content: [{type: "text", text: $reference, cache_control: {type: "ephemeral"}}]},
+      {role: "user", content: $question}
+    ]
+  }' > prompt-cache.json
+  curl --fail -sS -o /dev/null -D headers.txt \
+    -H "Authorization: Bearer $STARPORT_API_KEY" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: $REQUEST_ID" \
+    --data @prompt-cache.json \
+    "$STARPORT_URL/v1/chat/completions" || return 1
+  grep -iE '^HTTP|^x-cache' headers.txt
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    curl --fail-with-body -sS \
+      -H "Authorization: Bearer $STARPORT_API_KEY" \
+      "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" > activity.json
+    jq -e '.data | length > 0' activity.json > /dev/null && break
+    sleep 1
+  done
+  jq -e '.data | length > 0' activity.json > /dev/null || { echo "No usage record for $REQUEST_ID"; return 1; }
+  jq -c '.data[] | {request_id, cache_status, input: .tokens.input, cache_read: .tokens.cache_read, cache_write: .tokens.cache_write}' activity.json
+}
+ask_cached "Summarize the reference text."
+ask_cached "Give the number of the last reference line."
+```
+
+Starport writes each usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
+
+**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. The second usage record shows `cache_read` more than zero when the provider reused the prefix. When the catalog has a cache read price, the second response then has `X-Cache-Read-Cost` with a value more than zero. Some providers also show `cache_write` on the first record. When the catalog has a cache write price, that response then has `X-Cache-Write-Cost`. A response has `X-Cache-Total-Cost` only when it has both of the other headers.
+
+**If it fails:**
+
+- No cost headers: the catalog does not mark the offering as prompt-cache capable, it has no cache token price, or the provider reported no cache token counts.
+- `X-Cache: HIT`: the Starport response cache answered. Make sure that the question contains the request ID.
+- `cache_read` is `null` or `0` on the second record: the provider did not reuse the prefix. A provider can require a minimum prompt length, and a provider cache entry expires after some minutes. Send the second request again at once.
+- `curl` prints `The requested URL returned error`: the request failed. Correct the request first.
+- The function prints `No usage record`: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 ## Cache-only cleanup
 
@@ -85,17 +200,6 @@ The cache root also holds source caches, such as `<cache>/models.dev` and `<cach
 
 ## Cache settings in development mode
 
-`starport dev --ephemeral` uses isolated scratch storage. It refuses each setting that selects a shared service or a persistent path, which includes these cache settings:
+`starport dev --ephemeral` refuses each cache selector in the environment: `STARPORT_CACHE_BACKEND` with each value, which includes `local`, `STARPORT_CACHE_URL`, `STARPORT_CACHE_ALLOW_INSECURE`, and `STARPORT_CACHE_CA_FILE`. The error starts with `development requires isolated storage` and names each conflicting setting.
 
-- `STARPORT_CACHE_BACKEND` with a value other than `local`
-- `STARPORT_CACHE_URL`
-- `STARPORT_CACHE_ALLOW_INSECURE`
-- `STARPORT_CACHE_CA_FILE`
-
-The error contains `development requires isolated storage` and names each conflicting setting:
-
-```text
-development requires isolated storage: remove STARPORT_CACHE_URL or use starport serve for persistent storage. See docs/OPERATOR-GUIDE.md#initialize-persistent-state
-```
-
-**Correction.** Remove the named settings from the shell that starts `starport dev --ephemeral`. To use a shared cache, run `starport serve` with persistent settings. Refer to [Run a scratch development gateway](../start/temporary-development.md#settings-that-development-mode-refuses).
+**Correction.** Remove the named settings from the shell that starts `starport dev --ephemeral`. To use a shared cache, run `starport serve` with persistent settings. [Settings that development mode refuses](../start/temporary-development.md#settings-that-development-mode-refuses) lists each refused setting.

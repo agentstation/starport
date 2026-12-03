@@ -132,9 +132,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			r.Get("/auth/mode", s.controllers.Auth.Mode)
 		})
 
-		// Operator diagnostics do not dispatch inference or consume account budgets.
-		r.With(s.requireAPIKey, s.requireAdmin).Get("/admin/info", s.controllers.Admin.SystemInfo)
-		r.With(s.requireAPIKey, s.requireAdmin).Get("/admin/catalog/status", s.controllers.Catalog.Status)
+		// Operator diagnostics do not dispatch inference or consume account
+		// budgets. An auditor reads them. Video reconciliation stays admin
+		// alone: its reads name provider job state an auditor has no use for.
+		r.With(s.requireAPIKey, s.requireAdminRead).Get("/admin/info", s.controllers.Admin.SystemInfo)
+		r.With(s.requireAPIKey, s.requireAdminRead).Get("/admin/catalog/status", s.controllers.Catalog.Status)
 		r.With(s.requireAPIKey, s.requireAdmin).Get("/admin/accounts/{account_id}/videos/{video_id}/reconciliation", s.controllers.Videos.InspectReconciliation)
 		r.With(s.requireAPIKey, s.requireAdmin).Post("/admin/accounts/{account_id}/videos/{video_id}/reconciliation", s.controllers.Videos.ReconcileAdministrator)
 		r.With(s.requireAPIKey, s.requireAdmin).Post("/admin/accounts/{account_id}/videos/{video_id}/reconciliation/corrections", s.controllers.Videos.CorrectAdministrator)
@@ -163,7 +165,7 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			r.With(s.enforceBudgets, s.requireAnyScope("audio:write")).Post("/audio/speech", s.controllers.OpenRouterMedia.Speech)
 			r.With(s.enforceBudgets, s.requireAnyScope("audio:write")).Post("/audio/transcriptions", s.controllers.OpenRouterMedia.Transcribe)
 
-			// Videos. The same four paths under this family's prefix, because
+			// Videos. The same six routes under this family's prefix, because
 			// a job identifier a caller polls has to be reachable from the
 			// family the caller submitted it through.
 			r.Route("/videos", func(r chi.Router) {
@@ -250,6 +252,10 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 				r.With(s.requireAnyScope("presets:write")).Delete("/{name}", s.controllers.Presets.Delete)
 			})
 
+			// How much of the admin plane the caller reaches, so the console
+			// draws only the controls the caller's role can use.
+			r.Get("/auth/access", s.controllers.Auth.Access)
+
 			// Request activity for the authenticated key
 			r.With(s.requireAnyScope("activity:read")).Get("/activity", s.controllers.Activity.List)
 			r.With(s.requireAnyScope("activity:read")).Get("/activity/export", s.controllers.Activity.ActivityExport)
@@ -267,8 +273,12 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 				// and a switch nobody can reach is a switch stuck on.
 				r.With(s.requireSwitchAccess).Put("/auth/mode", s.controllers.Auth.SetMode)
 
+				// The admin plane. Admin reads and changes it. An
+				// auditor (admin:read) reads it and changes nothing:
+				// every write below is a POST, PUT, or DELETE, which
+				// the read guard refuses without admin.
 				r.Group(func(r chi.Router) {
-					r.Use(s.requireAdmin)
+					r.Use(s.requireAdminRead)
 
 					// API key management
 					r.Route("/keys", func(r chi.Router) {
@@ -311,6 +321,7 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 						r.Get("/", s.controllers.Members.ListUsers)
 						r.Get("/{user_id}/grants", s.controllers.Members.ListUserGrants)
 						r.Get("/{user_id}/accounts", s.controllers.Members.ReachableAccounts)
+						r.Put("/{user_id}/role", s.controllers.Members.SetUserRole)
 					})
 					r.Route("/teams", func(r chi.Router) {
 						r.Get("/", s.controllers.Members.ListTeams)
@@ -329,6 +340,10 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 						r.Post("/", s.controllers.Members.CreateGrant)
 						r.Delete("/", s.controllers.Members.DeleteGrant)
 					})
+					// SCIM provisioning: its state, and the one token a
+					// directory presents. A rotation shows the secret once.
+					r.Get("/scim", s.controllers.SCIM.Status)
+					r.Post("/scim/token", s.controllers.SCIM.RotateToken)
 
 					// System information
 					r.Get("/metrics", s.controllers.Admin.Metrics)
@@ -338,8 +353,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 					r.Get("/activity", s.controllers.Activity.AdminList)
 					r.Get("/activity/export", s.controllers.Activity.AdminExport)
 					// The audit trail: who changed what on this admin
-					// surface, newest first.
+					// surface, newest first. verify checks the hash chain,
+					// and export streams it with its hashes.
 					r.Get("/audit", s.controllers.Audit.List)
+					r.Get("/audit/verify", s.controllers.Audit.Verify)
+					r.Get("/audit/export", s.controllers.Audit.Export)
 					r.Get("/providers", s.controllers.ProviderOperations.Status)
 					r.Get("/providers/{provider}/incidents", s.controllers.ProviderOperations.Incidents)
 					r.Post("/providers/refresh", s.controllers.ProviderOperations.Refresh)
@@ -365,6 +383,11 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 			})
 		})
 	})
+
+	// SCIM 2.0 directory provisioning. It sits outside every other
+	// authentication group: only the SCIM token reaches it, in every
+	// authentication mode, and that token reaches nothing else.
+	mux.Route(SCIMBasePath, func(r chi.Router) { mountSCIM(r, s.auth, s.scimRateLimit, s.controllers.SCIM) })
 
 	// Console session grants. Both routes sit outside every authentication
 	// group on purpose: the request itself carries the credential — a ticket in
@@ -404,8 +427,9 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 // setupMiddleware returns the middleware chain for the server
 func (s *Server) setupMiddleware() []func(http.Handler) http.Handler {
 	return []func(http.Handler) http.Handler{
-		RequestID, // Generate request ID
-		ClientIP,  // Trust only the direct TCP peer address
+		RequestID,   // Generate request ID
+		ClientIP,    // Trust only the direct TCP peer address
+		AuditSource, // Carry that address and the User-Agent to the audit trail
 		TracingMiddleware(s.tracing),
 		LoggingMiddleware, // Log requests
 		Recoverer,         // Recover from panics
@@ -439,6 +463,13 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET /console/identity/providers            - List configured OAuth providers
 //   GET /console/identity/{provider}           - Start the provider's consent flow
 //   GET /console/identity/{provider}/callback  - Finish it and mint a session
+//
+// SCIM 2.0 Provisioning (the SCIM token alone):
+//   GET /scim/v2/ServiceProviderConfig, /ResourceTypes, /Schemas - Discovery
+//   GET, POST /scim/v2/Users            - List with a filter, or provision a user
+//   GET, PUT, PATCH, DELETE /scim/v2/Users/{id}   - Read, replace, change, or remove a user
+//   GET, POST /scim/v2/Groups           - List with a filter, or create a managed team
+//   GET, PUT, PATCH, DELETE /scim/v2/Groups/{id}  - Read, replace, change, or remove a team
 //
 // OpenAI-Compatible API (v1):
 //   POST /v1/chat/completions   - Create chat completion
@@ -488,6 +519,7 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET  /api/v1/authors/{author}           - Get catalog author details
 //   GET  /api/v1/logos/{kind}/{id}.svg      - Catalog identity mark (public, cached)
 //   GET  /api/v1/auth/mode                  - Whether a gateway API key is required (public)
+//   GET  /api/v1/auth/access                - How much of the admin plane the caller reaches
 //   GET  /api/v1/activity                   - List request activity for the authenticated key
 //   GET  /api/v1/activity/export            - Stream that activity as NDJSON or CSV
 //
@@ -518,7 +550,9 @@ func carriesOwnBodyBound(r *http.Request) bool {
 // Account Usage:
 //   GET    /api/v1/accounts/{account_id}/usage/providers - One account's spend grouped by serving provider
 //
-// Admin API:
+// Admin API (admin; an auditor's admin:read reads every GET below and
+// changes nothing; video reconciliation and the authentication switch are
+// admin alone):
 //   GET    /api/v1/admin/keys              - List all API keys
 //   POST   /api/v1/admin/keys              - Create API key
 //   GET    /api/v1/admin/keys/{key_id}     - Get API key details
@@ -537,6 +571,7 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET    /api/v1/admin/users                            - List the users an identity provider resolved
 //   GET    /api/v1/admin/users/{user_id}/grants           - List one user's direct account grants
 //   GET    /api/v1/admin/users/{user_id}/accounts         - Every account the user's grants reach
+//   PUT    /api/v1/admin/users/{user_id}/role             - Set a user's role: member, auditor, or admin
 //   GET    /api/v1/admin/teams                            - List teams
 //   POST   /api/v1/admin/teams                            - Create a team
 //   PUT    /api/v1/admin/teams/{team_id}                  - Update a team's name and budget
@@ -547,11 +582,16 @@ func carriesOwnBodyBound(r *http.Request) bool {
 //   GET    /api/v1/admin/teams/{team_id}/grants           - List a team's account grants
 //   POST   /api/v1/admin/account-grants                   - Grant an account to one user or one team
 //   DELETE /api/v1/admin/account-grants                   - Remove a grant named in the query string
+//   GET    /api/v1/admin/scim                             - SCIM provisioning state and token metadata
+//   POST   /api/v1/admin/scim/token                       - Issue the SCIM token, revoke earlier ones, show the secret once
 //   GET    /api/v1/admin/info              - System information
 //   GET    /api/v1/admin/metrics           - System metrics
 //   GET    /api/v1/admin/webhooks          - Webhook summary
 //   GET    /api/v1/admin/activity          - List request activity across keys
 //   GET    /api/v1/admin/activity/export   - Stream that activity as NDJSON or CSV
+//   GET    /api/v1/admin/audit             - List the audit trail, newest first
+//   GET    /api/v1/admin/audit/verify      - Check the audit hash chain
+//   GET    /api/v1/admin/audit/export      - Stream the chained audit trail as NDJSON
 //   GET    /api/v1/admin/providers         - Provider runtime status
 //   GET    /api/v1/admin/providers/{provider}/incidents - Provider incident log and observed transitions
 //   POST   /api/v1/admin/providers/refresh - Reconcile provider credentials

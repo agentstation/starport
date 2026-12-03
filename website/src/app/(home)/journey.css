@@ -767,6 +767,23 @@
   }
 }
 
+/* On a phone the two columns of the six tabs need the full row: beside the
+   copy control, the longest labels clip. The copy control takes the row
+   below, at its end. */
+@media (max-width: 479px) {
+  .splash .beat-final .install-head {
+    flex-wrap: wrap;
+  }
+
+  .splash .beat-final .install-tabs {
+    flex: 1 0 100%;
+  }
+
+  .splash .beat-final .install-copy {
+    margin-left: auto;
+  }
+}
+
 .splash .final-actions {
   margin-top: 20px;
 }
@@ -896,8 +913,11 @@
   font-size: 13.5px;
 }
 
+/* The amber link is 1.06:1 against the caption text, so color alone does
+   not mark it. The underline does. */
 .splash .demo figcaption a {
   color: var(--accent-text);
+  text-decoration: underline;
   text-underline-offset: 3px;
 }
 
@@ -936,6 +956,7 @@
 
 .splash .console-demo a {
   color: var(--accent-text);
+  text-decoration: underline;
   text-underline-offset: 3px;
 }
 
@@ -1382,6 +1403,12 @@
 
   .splash .afterword a:hover {
     border-bottom-color: var(--accent-ink);
+  }
+
+  /* The page ring is the gold on night, and the band is gold, so a ring
+     on the band takes the band's ink. */
+  .splash .afterword :focus-visible {
+    outline-color: var(--accent-ink);
   }
 
   .splash .still {

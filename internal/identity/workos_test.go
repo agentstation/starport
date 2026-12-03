@@ -46,7 +46,7 @@ func newTestWorkOS(t *testing.T, profile map[string]any, status int) *Authentica
 			Organization: "org_01H",
 			Endpoint:     stub.URL,
 		},
-	}, repositories.Users)
+	}, repositories)
 	require.NoError(t, err)
 	return path
 }

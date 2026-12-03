@@ -1,6 +1,7 @@
 package jobs_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -49,30 +50,25 @@ func TestATerminalJobIsNeverSpent(t *testing.T) {
 	}
 }
 
-// TestTheBackoffGrowsAndStops holds the second bound. A fixed short interval
-// would spend one provider request per second for the whole of a job that takes
-// minutes, and an interval that grew without a ceiling would leave a finished
-// job uncollected for longer than the work took.
-func TestTheBackoffGrowsAndStops(t *testing.T) {
+// TestEachReadPollsTheProviderOnce states who owns the polling cadence. The
+// gateway runs no polling scheduler and stores no last-poll time, so it sets no
+// wait between polls: each read of an unfinished job inside the lifetime asks
+// the provider once, and the caller decides how often to read.
+func TestEachReadPollsTheProviderOnce(t *testing.T) {
 	t.Parallel()
 
-	policy := jobs.DefaultPollPolicy()
-	require.Equal(t, 2*time.Second, policy.Backoff(0))
-	require.Equal(t, 4*time.Second, policy.Backoff(1))
-	require.Equal(t, 8*time.Second, policy.Backoff(2))
-	require.Equal(t, 16*time.Second, policy.Backoff(3))
-	require.Equal(t, policy.Max, policy.Backoff(4))
-	require.Equal(t, policy.Max, policy.Backoff(400))
+	ctx := context.Background()
+	service, _ := newService(t)
+	runner := acceptedRunner()
+	runner.poll = jobs.Report{State: jobs.JobStateRunning}
 
-	// The requests a full lifetime costs are what the backoff buys. A fixed
-	// first interval would cost the lifetime divided by that interval.
-	polls, elapsed := 0, time.Duration(0)
-	for elapsed < policy.Lifetime {
-		elapsed += policy.Backoff(polls)
-		polls++
+	job, err := service.Submit(ctx, open(runner), submissionFor(accountA))
+	require.NoError(t, err)
+	for read := 1; read <= 3; read++ {
+		_, err := service.Refresh(ctx, runner, accountA, job.ID)
+		require.NoError(t, err)
+		require.Equal(t, read, runner.polls)
 	}
-	require.Less(t, polls, 130)
-	require.Greater(t, polls, int(policy.Lifetime/policy.Max)-2)
 }
 
 // TestAPolicyThatWouldNotTerminateIsRefused keeps an operator from configuring
@@ -81,10 +77,10 @@ func TestAPolicyThatWouldNotTerminateIsRefused(t *testing.T) {
 	t.Parallel()
 
 	require.NoError(t, jobs.DefaultPollPolicy().Validate())
+	require.NoError(t, jobs.PollPolicy{Lifetime: time.Minute}.Validate())
 	for _, broken := range []jobs.PollPolicy{
-		{First: 0, Max: time.Second, Lifetime: time.Hour},
-		{First: time.Minute, Max: time.Second, Lifetime: time.Hour},
-		{First: time.Second, Max: time.Minute, Lifetime: 0},
+		{},
+		{Lifetime: -time.Hour},
 	} {
 		require.Error(t, broken.Validate())
 	}

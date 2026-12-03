@@ -19,6 +19,8 @@ const (
 	StoragePrefix = "ratelimit:v1:subject:"
 
 	maxCASAttempts = 64
+	// maxRecordBytes bounds one fenced record read. A valid record is about 100 bytes.
+	maxRecordBytes = 4096
 )
 
 var (
@@ -47,8 +49,48 @@ type Repository interface {
 }
 
 type repository struct {
-	store storage.KVStore
-	clock Clock
+	records records
+	clock   Clock
+}
+
+// records is the storage seam of one repository. Each implementation keeps
+// the same key and the same encoded value, so the storage layout does not change.
+type records interface {
+	read(context.Context, string) ([]byte, error)
+	swap(context.Context, storage.CompareAndSwapMutation) error
+}
+
+// kvRecords reads and writes the store with no recovery fence.
+type kvRecords struct{ store storage.KVStore }
+
+func (k kvRecords) read(ctx context.Context, key string) ([]byte, error) {
+	return k.store.Get(ctx, key)
+}
+
+func (k kvRecords) swap(ctx context.Context, mutation storage.CompareAndSwapMutation) error {
+	return k.store.CompareAndSwapBatch(ctx, []storage.CompareAndSwapMutation{mutation})
+}
+
+// CounterAuthority is the recovery fence of one counter store. Each write runs
+// the approved backend incarnation check in the same server script as the write.
+type CounterAuthority interface {
+	ReadWithLifetime(context.Context, string, int) ([]byte, time.Duration, error)
+	CompareAndSwapCounter(context.Context, storage.CompareAndSwapMutation) error
+}
+
+// fencedRecords sends each read and write through a recovery authority.
+type fencedRecords struct{ authority CounterAuthority }
+
+func (f fencedRecords) read(ctx context.Context, key string) ([]byte, error) {
+	data, _, err := f.authority.ReadWithLifetime(ctx, key, maxRecordBytes)
+	if errors.Is(err, storage.ErrValueTooLarge) {
+		return nil, fmt.Errorf("%w: %w", ErrCorruptRecord, err)
+	}
+	return data, err
+}
+
+func (f fencedRecords) swap(ctx context.Context, mutation storage.CompareAndSwapMutation) error {
+	return f.authority.CompareAndSwapCounter(ctx, mutation)
 }
 
 type windowRecord struct {
@@ -70,7 +112,24 @@ func Open(store storage.KVStore, clock Clock) (Repository, error) {
 	if clock == nil {
 		clock = systemClock{}
 	}
-	return &repository{store: store, clock: clock}, nil
+	return &repository{records: kvRecords{store: store}, clock: clock}, nil
+}
+
+// OpenFenced returns a fixed-window repository that reads and writes through
+// authority. A shared deployment passes the budget recovery authority, so each
+// counter write checks the approved backend incarnation and recovery epoch in
+// the same server script as the write. After a primary promotion, the
+// promoted node refuses the write, and the gateway refuses the request. The
+// promoted node therefore cannot admit again the requests that only the old
+// primary counted.
+func OpenFenced(authority CounterAuthority, clock Clock) (Repository, error) {
+	if authority == nil {
+		return nil, ErrRepositoryRequired
+	}
+	if clock == nil {
+		clock = systemClock{}
+	}
+	return &repository{records: fencedRecords{authority: authority}, clock: clock}, nil
 }
 
 func (r *repository) Consume(ctx context.Context, subject string, limit int64, window time.Duration) (Decision, error) {
@@ -89,7 +148,7 @@ func (r *repository) Consume(ctx context.Context, subject string, limit int64, w
 			return Decision{}, err
 		}
 		now := r.clock.Now()
-		currentData, err := r.store.Get(ctx, key)
+		currentData, err := r.records.read(ctx, key)
 		var current windowRecord
 		switch {
 		case errors.Is(err, storage.ErrNotFound):
@@ -114,9 +173,9 @@ func (r *repository) Consume(ctx context.Context, subject string, limit int64, w
 		if err != nil {
 			return Decision{}, fmt.Errorf("encode rate-limit record: %w", err)
 		}
-		if err := r.store.CompareAndSwapBatch(ctx, []storage.CompareAndSwapMutation{{
+		if err := r.records.swap(ctx, storage.CompareAndSwapMutation{
 			Key: key, ExpectedValue: currentData, NewValue: updatedData, TTL: updated.ResetAt.Sub(now),
-		}}); err != nil {
+		}); err != nil {
 			if errors.Is(err, storage.ErrConflict) {
 				continue
 			}

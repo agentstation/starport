@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/agentstation/starport/internal/localauth"
 	"github.com/agentstation/starport/internal/server/dto"
 	"github.com/agentstation/starport/internal/server/requestctx"
+	"github.com/agentstation/starport/internal/usage"
 )
 
 // AuditRecorder records one admin mutation on the durable trail. Every
@@ -27,11 +29,19 @@ type AuditReader interface {
 	List(ctx context.Context, query audit.Query) (audit.Page, error)
 }
 
+// AuditChain checks the trail's hash chain and pages it out for export.
+type AuditChain interface {
+	Verify(ctx context.Context) (audit.Verification, error)
+	Export(ctx context.Context, query audit.ExportQuery) ([]audit.Record, error)
+}
+
 // AuditTrail is the whole trail: the mutating controllers write it and the
-// admin listing reads it. The audit repository satisfies both halves.
+// admin routes read, verify, and export it. The audit repository satisfies
+// every part.
 type AuditTrail interface {
 	AuditRecorder
 	AuditReader
+	AuditChain
 }
 
 // auditActor names the request's actor for the trail. A console session
@@ -61,12 +71,22 @@ func writeAudit(ctx context.Context, recorder AuditRecorder, action, subject str
 	if recorder == nil {
 		return
 	}
+	recordAudit(ctx, recorder, auditActor(ctx), action, subject, failure)
+}
+
+// recordAudit records one mutation for an actor the caller names. A route
+// that runs before a session exists, such as the identity callback, names
+// its actor here because the request carries none yet.
+func recordAudit(ctx context.Context, recorder AuditRecorder, actor, action, subject string, failure error) {
+	if recorder == nil {
+		return
+	}
 	outcome := audit.OutcomeOK
 	if failure != nil {
 		outcome = audit.OutcomeError
 	}
 	record := audit.Record{
-		Actor:     auditActor(ctx),
+		Actor:     actor,
 		Action:    action,
 		Subject:   subject,
 		Outcome:   outcome,
@@ -77,14 +97,88 @@ func writeAudit(ctx context.Context, recorder AuditRecorder, action, subject str
 	}
 }
 
-// AuditController serves the admin audit listing.
+// AuditController serves the admin audit listing, the chain check, and the
+// export.
 type AuditController struct {
 	trail AuditReader
+	chain AuditChain
 }
 
-// NewAuditController creates the audit listing controller.
+// NewAuditController creates the audit controller. A reader that also
+// checks the chain serves the verify and export routes; any other reader
+// degrades them to 503.
 func NewAuditController(trail AuditReader) *AuditController {
-	return &AuditController{trail: trail}
+	chain, _ := trail.(AuditChain)
+	return &AuditController{trail: trail, chain: chain}
+}
+
+// auditExportMaxPages bounds one export walk: one million records, past
+// what the default retention keeps for a busy admin surface.
+const auditExportMaxPages = 1000
+
+// Verify handles GET /api/v1/admin/audit/verify. It answers 200 with the
+// verdict, whether the chain holds or breaks, and names the first broken seq.
+func (h *AuditController) Verify(w http.ResponseWriter, r *http.Request) {
+	if h.chain == nil {
+		dto.WriteError(w, http.StatusServiceUnavailable, dto.ErrorTypeServerError,
+			"The audit trail is not configured")
+		return
+	}
+	result, err := h.chain.Verify(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to verify the audit chain")
+		dto.WriteError(w, http.StatusInternalServerError, dto.ErrorTypeServerError,
+			"Failed to verify the audit chain")
+		return
+	}
+	if err := dto.WriteJSON(w, http.StatusOK, result); err != nil {
+		log.Error().Err(err).Msg("Failed to write response")
+	}
+}
+
+// Export handles GET /api/v1/admin/audit/export. It streams chained records
+// as NDJSON in seq order, oldest first, with their chain fields. from is
+// inclusive and to exclusive, both RFC 3339.
+func (h *AuditController) Export(w http.ResponseWriter, r *http.Request) {
+	if h.chain == nil {
+		dto.WriteError(w, http.StatusServiceUnavailable, dto.ErrorTypeServerError,
+			"The audit trail is not configured")
+		return
+	}
+	values := r.URL.Query()
+	from, err := activityTimeParameter(values.Get("from"), "from")
+	if err != nil {
+		dto.WriteError(w, http.StatusBadRequest, dto.ErrorTypeInvalidRequest, err.Error())
+		return
+	}
+	to, err := activityTimeParameter(values.Get("to"), "to")
+	if err != nil {
+		dto.WriteError(w, http.StatusBadRequest, dto.ErrorTypeInvalidRequest, err.Error())
+		return
+	}
+	query := audit.ExportQuery{From: from, To: to, Limit: audit.MaxListLimit}
+	w.Header().Set("Content-Type", usage.NDJSONContentType)
+	w.Header().Set("Content-Disposition", `attachment; filename="starport-audit.ndjson"`)
+	encoder := json.NewEncoder(w)
+	for page := 0; page < auditExportMaxPages; page++ {
+		records, err := h.chain.Export(r.Context(), query)
+		if err != nil {
+			// Headers are already written; ending the stream is the only
+			// honest failure signal left.
+			log.Error().Err(err).Msg("Failed to export the audit trail")
+			return
+		}
+		for _, record := range records {
+			if err := encoder.Encode(record); err != nil {
+				log.Error().Err(err).Msg("Failed to write audit export records")
+				return
+			}
+		}
+		if len(records) < query.Limit {
+			return
+		}
+		query.AfterSeq = records[len(records)-1].Seq
+	}
 }
 
 // List handles GET /api/v1/admin/audit. It serves one page of the trail,

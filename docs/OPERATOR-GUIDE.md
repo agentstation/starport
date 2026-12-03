@@ -1,9 +1,11 @@
 # Starport v1 Operator Guide
 
-Last updated: 2026-08-11
+Last updated: 2026-12-02
 
 This guide covers a single Starport process and a Valkey-backed multi-node
-deployment. Starport starts when storage, Starmap, and the initial gateway
+deployment. It holds reference details that the
+[documentation site](site/index.md) does not hold, and it links to the site for
+each procedure. Starport starts when storage, Starmap, and the initial gateway
 identity are usable. Provider credential state does not control gateway
 readiness.
 
@@ -17,56 +19,38 @@ The security review answers live in the
 
 Local initialization generates the credential-encryption master key. A
 production deployment must supply a master key with at least 32 bytes through
-its environment or secret manager. Do not reuse that value as a gateway API
-key. Starport stores only the SHA-256 hash of each gateway key.
+its environment or secret manager. Do not use that value as a gateway API
+key. Starport stores only the SHA-256 hash of each gateway API key.
 
 ## Local Development
 
-Set any conventional provider credentials that you want Starport to discover.
-Then start a persistent development gateway:
+`starport dev` starts a persistent development gateway. Follow
+[Run a persistent local gateway](site/start/local-persistent.md#initialize-and-start-the-gateway)
+for the procedure, the output, and the health checks.
 
-```bash
-export OPENAI_API_KEY="replace-with-provider-inference-key"
-starport dev
-```
+The command binds to `127.0.0.1`. It reads `config.env` and the process
+environment through the same loader as `starport serve`. It forces loopback
+and plain HTTP, and it writes its logs to standard error. On an empty local
+root, the first run initializes the root and prints the new gateway API key
+one time. Refer to [Initialize Persistent State](#initialize-persistent-state).
+A later run reads the same root, and the key from the first run continues to
+work. `starport dev` and `starport serve` share one root and one key set.
 
-The command binds to `127.0.0.1` on port 7827. It reads `config.env` and the
-process environment through the same loader as `starport serve`. It forces
-loopback, standard output logs, and plain HTTP. On an empty local root, the
-first run initializes the root. See
-[Initialize Persistent State](#initialize-persistent-state). The first run
-prints the new gateway API key once, then the banner, and opens the console in
-a browser:
-
-```text
-Initialized Starport.
-Configuration: /Users/<user>/Library/Application Support/starport/config/config.env
-Data: /Users/<user>/Library/Application Support/starport/data
-Gateway API key (shown once): replace-with-generated-gateway-key
-Starport development gateway
-URL: http://127.0.0.1:7827
-Authentication: required
-Console (one-time launch link): http://127.0.0.1:7827/launch?lt=replace-with-ticket
-```
-
-A later run reads the same root and prints only the banner. The key from the
-first run still works. `starport dev` and `starport serve` share one root and
-one key set.
-
-When another process holds port 7827, `dev` tries other ports in this order:
+The gateway uses port 7827. When another process holds port 7827, `dev` tries
+these ports in this order:
 
 1. Port 7373.
 2. Port 7678.
 3. Twenty random ports from 7000 through 7999.
 4. Any free port.
 
-It prints `Port 7827 is busy. Bound port 7373.` before
-the `URL:` line. A port from `STARPORT_SERVER_PORT` or the configuration file
-turns off the fallback. `starport ui` and `starport auth url` read the bound
-port from `gateway-endpoint.json` in the state directory.
+It prints `Port 7827 is busy. Bound port 7373.` before the `URL:` line. A port
+from `STARPORT_SERVER_PORT` or the configuration file turns off the fallback.
+`starport ui` and `starport auth url` read the bound port from
+`gateway-endpoint.json` in the state directory.
 
-Add `--no-open` to print the link without opening a browser. Add `--no-auth`
-to serve without a gateway API key. The banner then reports
+`--no-open` prints the console link and does not open a browser. `--no-auth`
+serves without a gateway API key. The banner then reports
 `Authentication: disabled` and prints no key.
 
 Persistent development refuses a configuration that it cannot own. It refuses
@@ -74,297 +58,316 @@ shared or external management. It also refuses KV, SQL, file, and cache
 settings that move storage away from the platform roots. The error names each
 setting and offers `starport serve` or `starport dev --ephemeral`.
 
-Keep the development process open. In a second terminal, set the printed key
-and check the gateway:
+The commands in this guide use these variables. Set them in a second terminal
+from the values that the gateway printed:
 
 ```bash
-export STARPORT_API_KEY="replace-with-generated-gateway-key"
-curl --fail http://127.0.0.1:7827/health/ready
-curl --fail-with-body \
-  -H "Authorization: Bearer $STARPORT_API_KEY" \
-  http://127.0.0.1:7827/api/v1/models
+export STARPORT_URL="<printed-url>"
+export STARPORT_API_KEY="<gateway-api-key>"
+export STARPORT_ADMIN_KEY="<admin-gateway-api-key>"
 ```
 
-The model response contains the active Starmap catalog view. It does not prove
-that a provider accepts its resolved credential. The first inference attempt
-provides that evidence.
+`STARPORT_ADMIN_KEY` holds a gateway API key with the `admin` scope or the `*`
+scope. The key from the first run has the `*` scope. Refer to
+[Use an admin gateway API key](site/start/keys-and-roles.md#use-an-admin-gateway-api-key).
 
-`starport dev --ephemeral` starts a scratch gateway. It uses in-memory
-storage, creates no configuration file, and keeps its catalog state in a
-scratch directory that it removes on exit. It prints a new gateway API key on
-each run. See [Development scratch recovery](#development-scratch-recovery).
+The model list shows the active Starmap catalog view. It does not prove that a
+provider accepts its resolved credential. The first inference attempt gives
+that evidence.
+
+`starport dev --ephemeral` starts a scratch gateway that keeps no data. Refer
+to [Run a scratch development gateway](site/start/temporary-development.md).
 
 ## Deployment recovery
 
-Use [Coordinated deployment recovery](RECOVERY.md) for stopped deployment backups, activation, and exact retries.
-Keep all writers fenced through fresh gateway readiness. No production test qualifies deployment recovery yet.
+Use [Coordinated deployment recovery](RECOVERY.md) for stopped deployment
+backups, activation, and exact retries. Keep all writers fenced until the
+gateway reports ready again.
 
 ## Development scratch recovery
 
-`starport dev --ephemeral` keeps Badger and SQLite in memory. Its catalog state and uploaded files use a private `starport-dev-` directory under the operating system temporary directory.
-The directory contains `files/`, `catalog/`, and `cache/`.
-After application construction succeeds, the private `.starport-development/session.json` record binds these directories to their native filesystem identities.
-The session holds `.starport-development/session.lock` until its resources close.
-
-Normal shutdown removes verified scratch state. A later development run can remove abandoned state after the prior process exits.
-Recovery requires a valid ownership record and an exclusive lock. It preserves live sessions, changed identities, unknown files, and unrecognized records.
-Cleanup never selects a directory from its name or process identifier alone.
-
-A recovery warning names preserved directories. Inspect those paths before manual recovery and confirm that no development process uses them.
-Failed or interrupted initialization without a complete ownership record requires manual recovery.
-Each startup scans at most 16,384 temporary entries and examines at most 256 candidate sessions. A limited scan reports `scan_limited`.
+A scratch gateway keeps its catalog state and uploaded files in a private
+`starport-dev-` directory under the temporary directory of the operating
+system. A later development run removes an abandoned directory only when it
+has a valid ownership record and gets the exclusive lock. It never selects a
+directory from its name or process identifier alone. Refer to
+[Scratch directory recovery](site/start/temporary-development.md#scratch-directory-recovery)
+for the directory layout, the scan limits, and the manual procedure.
 
 ## Authentication Mode
 
-Starport requires a gateway API key on every inference and management route by
-default. An operator can turn that requirement off for a deployment where it
-buys nothing: a workstation, a private container, a test rig.
-
-Four places can state the mode. The first that states it wins:
-
-| Source | How | Survives a restart |
-| --- | --- | --- |
-| `flag` | `--no-auth` on `starport serve` or `starport dev` | no |
-| `config` | `STARPORT_SECURITY_AUTH_MODE=disabled` | yes |
-| `console` | the switch under Settings | yes |
-| `default` | nothing stated | `required` |
-
-A flag or a configuration value fixes the mode for the process. The console
-switch is refused while either is set, and the refusal names the value to
-change, so an operator is never told only that they may not.
+Starport requires a gateway API key on each inference and management route by
+default. Four sources can state the mode, and the first source that states it
+wins: the `--no-auth` flag, `STARPORT_SECURITY_AUTH_MODE=disabled`, the console
+switch under Settings, and the default `required`. A flag or a configuration
+value fixes the mode for the process, and the console switch then refuses and
+names the value to change.
 
 ```bash
-curl --fail-with-body http://127.0.0.1:7827/api/v1/auth/mode
+curl --fail-with-body "$STARPORT_URL/api/v1/auth/mode"
 ```
 
-That route needs no credential in either mode. It reports the mode, which of
-the four sources stated it, whether this caller may change it, and why not
-when they may not.
+That route needs no credential in either mode. It reports the mode, the source
+that stated it, and whether this caller can change it.
 
-### The exposure tripwire
+[Authentication](site/operate-starport/authentication.md) gives the procedures
+and the reference for these topics:
 
-Starport refuses to start with authentication disabled on an address the
-network can reach. Loopback is exempt: a caller who is already on the machine
-gains nothing from a key. To run open on a reachable address, state it:
+- [Authentication modes](site/operate-starport/authentication.md#authentication-modes).
+- [The exposure tripwire](site/operate-starport/authentication.md#the-exposure-tripwire):
+  `--allow-remote-no-auth`, and a stored `disabled` mode on a reachable address.
+- [Gateway API keys and the local admin token](site/operate-starport/authentication.md#gateway-api-keys-and-the-local-admin-token).
+- [Opening the console](site/operate-starport/authentication.md#opening-the-console):
+  the `ticket`, `local-token`, and `identity` grants.
+- [Rotate the local admin token](site/operate-starport/authentication.md#rotate-the-local-admin-token).
 
-```bash
-starport serve --no-auth --allow-remote-no-auth
-```
+The `identity` grant ships inert. With no identity provider configured, it
+refuses each request with `ErrIdentityProviderNotConfigured`, and the identity
+routes answer that this deployment has no identity provider. Only that grant
+uses the vocabulary of identity. `scripts/verify-console-session-grants.sh`
+enforces that rule.
 
-A stored `disabled` mode is re-checked against the address this process binds.
-A data directory carried from a laptop to a public address does not carry an
-open gateway with it — the gateway falls back to `required` and warns, naming
-the bind host.
-
-The console switch enforces the same rule from the other side: it can be used
-only from the machine running the gateway. An open gateway can always be closed
-from that machine, and cannot be opened further from anywhere else.
-
-### The local admin token
-
-Issuing a gateway API key is itself an admin act, so a freshly installed
-gateway would have no first move. Starport breaks that circle with a token the
-machine gives itself. It is not a gateway API key:
-
-| | Gateway API key | Local admin token |
-| --- | --- | --- |
-| Belongs to | an account | nobody |
-| Proves | who you are | that you are on this machine |
-| Lives in | encrypted storage | one file, mode 0600 |
-| Prefix | `STARPORT_` | `starport_local_` |
-| Issued by | an admin act | the machine, on first start |
-| Revoked by | deleting the key | rotating the file |
-
-```bash
-starport auth status   # generation, age, and the exposure answer
-starport auth token    # print this machine's token
-starport auth url      # a one-time console launch link
-starport ui            # mint that link and open it
-```
-
-`starport ui` reads the token file rather than calling the gateway, so it
-produces a launch link whether the gateway is up, down, wedged, or refusing
-the operator. That is the case an operator reaches for it in.
-
-### Opening the console
-
-A console session is one thing: a signed, HttpOnly cookie the gateway issues
-and the browser cannot read. What differs is the grant that mints it. Three are
-registered, and the console session route accepts them by name:
-
-| Grant | Presents | Answers | Ships |
-| --- | --- | --- | --- |
-| `ticket` | a one-time launch ticket in the URL | where you are | yes |
-| `local-token` | the local admin token, pasted | where you are | yes |
-| `identity` | an identity provider assertion | who you are | inert until configured |
-
-The first two are machine-local by construction. A launch ticket is minted from
-the token file by `starport ui` or printed at start, and the paste path compares
-the same token in constant time. Neither names a person, which is why neither
-borrows the vocabulary of identity. A browser that reaches the console with no
-session lands on a first-contact page that states whether the address it was
-served on is loopback, takes the token, and prints the two commands that avoid
-the paste:
-
-```bash
-starport auth token --copy   # the token, on this machine's clipboard
-starport auth url --open     # a launch link, opened here
-```
-
-The third grant ships inert: with nothing configured it refuses every request
-with `ErrIdentityProviderNotConfigured`, and the routes answer that this
-deployment configured no identity provider. An operator fills the slot with
-the `STARPORT_IDENTITY_OAUTH_*` settings below. It is also the only grant
-allowed to describe itself in the vocabulary of identity; no machine-local
-surface uses those words, and `scripts/verify-console-session-grants.sh`
-enforces that.
-
-For a deployment where the operator is not at the machine, the console takes a
-gateway API key instead. That is a different credential with different
-consequences: it authenticates a caller and is metered against an account, where
-the token above is the operator of the machine.
+An unreadable token file is refused on each read path. Starport does not
+replace it, because a new token would discard a secret that the operator can
+still hold. `starport auth rotate` is the only command that repairs the file.
+A running gateway reads the token only at startup, so restart the gateway after
+a rotation.
 
 ### Identity providers
 
-An enterprise deployment lets people authenticate through an identity
-provider the operator registers with that provider. There are two
-acquisition paths — per-provider OAuth applications, and enterprise SSO
-through WorkOS — and either or both may be configured:
+An enterprise deployment can authenticate people through an identity provider.
+Three paths exist: an OAuth application for each provider, enterprise SSO
+through WorkOS, and a generic [OpenID Connect](#openid-connect) issuer.
+[Identity](site/operate-starport/identity.md) gives the
+[paths](site/operate-starport/identity.md#identity-paths), the
+[redirect address](site/operate-starport/identity.md#redirect-address), and the
+[configuration procedure](site/operate-starport/identity.md#configure-an-identity-provider).
 
-```bash
-# Where a provider sends the browser back, shared by every path. Defaults
-# to the gateway's own bind address, which is right for local use; a
-# deployment behind a proxy or a domain sets the address the browser
-# actually reaches.
-STARPORT_IDENTITY_CALLBACK_BASE_URL=https://gateway.example.com
+The identity records live in the relational store. Startup refuses a path with
+part of its configuration, for example an ID without its secret, a WorkOS key
+without its client, or WorkOS with no organization or connection. The identity
+routes stay mounted on each deployment. `GET /console/identity/providers`
+returns the configured list, which can be empty, and the other identity routes
+answer `503` and name the settings.
 
-# OAuth applications, one per provider.
-STARPORT_IDENTITY_OAUTH_GOOGLE_CLIENT_ID=…
-STARPORT_IDENTITY_OAUTH_GOOGLE_CLIENT_SECRET=…
+### OpenID Connect
 
-STARPORT_IDENTITY_OAUTH_GITHUB_CLIENT_ID=…
-STARPORT_IDENTITY_OAUTH_GITHUB_CLIENT_SECRET=…
+Starport uses the authorization code flow with PKCE, a state value, and a
+nonce. It verifies the signature of each ID token against the issuer keys
+(JWKS), and it verifies the issuer, the audience, the expiry, and the nonce.
+The redirect URI is `<base>/console/identity/oidc/callback`.
 
-# Enterprise SSO through WorkOS. The key and client come from the WorkOS
-# dashboard; the organization (or a connection) names which enterprise
-# directory people arrive from, and at least one of the two is required.
-STARPORT_IDENTITY_WORKOS_API_KEY=…
-STARPORT_IDENTITY_WORKOS_CLIENT_ID=…
-STARPORT_IDENTITY_WORKOS_ORGANIZATION=org_…
-#STARPORT_IDENTITY_WORKOS_CONNECTION=conn_…
-```
+These facts are not on the site:
 
-Register the callback address with the provider as
-`<base>/console/identity/<provider>/callback` — for WorkOS, add
-`<base>/console/identity/workos/callback` as a redirect URI in its
-dashboard. A configured provider appears
-on the first-contact page as a choice; choosing it runs the provider's
-consent flow and comes back with the same session cookie every other grant
-mints, recording the provider-issued subject it was minted for. The person's
-record — subject, email, display name — is upserted in the identity store on
-each pass, so a returning person is the same user.
+- Starport records the subject as `oidc:<sub>`.
+- Starport records the `email` claim only when the `email_verified` claim is
+  the boolean `true`. Otherwise the user has no email.
+- The groups claim can be an array of strings or one string.
+- An Entra ID style issuer puts group object IDs, not names, in the groups
+  claim. Use the IDs in the role settings.
+- Starport discovers the issuer at startup in the background, with a limit of
+  10 seconds. If discovery fails, the gateway starts without the provider, and
+  a request to the provider fails until discovery succeeds. Starport tries
+  discovery again on a request, at most one time in 30 seconds.
+- Starport reads `STARPORT_IDENTITY_OIDC_CLIENT_SECRET_REFERENCE` one time,
+  when the provider first becomes ready, and keeps the value in memory. After
+  you rotate the secret, restart the gateway.
 
-The identity records live in the relational store — the embedded SQLite by
-default, or the configured Postgres or MySQL. A half-configured path (an ID
-without its secret, a WorkOS key without its client, or WorkOS with no
-organization or connection) is refused at start rather than silently
-skipped. A WorkOS arrival resolves to the same user shape an OAuth arrival
-does; the paths differ only in who vouches.
+### Identity roles
 
-The identity routes stay mounted on every deployment.
-`GET /console/identity/providers` answers with the configured list — empty
-when there is none — and the other identity routes answer 503 naming these
-settings, so a reader learns the deployment has no identity provider rather
-than guessing at an absent feature.
+Each identity user has one role: `member` (the default), `auditor`, or
+`admin`. The `auditor` role adds `admin:read`, and it cannot read the shared
+provider credentials. [Identity roles](site/operate-starport/identity.md#identity-roles)
+gives the scopes of each role and the mapping settings
+`STARPORT_IDENTITY_ROLES_ADMIN_GROUPS`, `STARPORT_IDENTITY_ROLES_ADMIN_EMAILS`,
+`STARPORT_IDENTITY_ROLES_AUDITOR_GROUPS`, and
+`STARPORT_IDENTITY_ROLES_AUDITOR_EMAILS`.
+
+Starport applies the mapping each time the user authenticates. A role that the
+mapping set belongs to the mapping, and the console cannot change it. An admin
+can set the role of an unmapped user on the Members page, or with
+`PUT /api/v1/admin/users/{user_id}/role` and the body `{"role": "auditor"}`.
+An open session gets the new role on its next request. The audit log records
+`user_role.update` for an admin change and `user_role.map` for a mapping
+change. `GET /api/v1/auth/access` returns the admin access of the caller as
+`none`, `read`, or `write`. A user record from before roles existed reads as
+`member`, so an upgrade needs no migration.
 
 ### Identity account selection
 
-An identity session can use only accounts granted to its user or teams.
-Starport selects the account automatically when the grants name exactly one distinct account.
-When the grants name several accounts, send `X-Starport-Account-ID` with each API request.
-Starport returns `409 account_selection_required` when the request supplies no selection.
-An ungranted account returns 403. No grant permits access to the deployment's default account implicitly.
+An identity session can use only the accounts that the grants of its user or
+teams name. [Identity account selection](site/operate-starport/identity.md#identity-account-selection)
+gives the rule. The console account picker is not complete, so an API client
+must send `X-Starport-Account-ID` when the grants name more than one account.
+Starport returns `409 account_selection_required` when that header is absent,
+and `403` for an account that no grant names. No grant gives access to the
+default account of the deployment without a grant that names it.
 
-For cross-origin clients, set `STARPORT_SECURITY_ENABLE_CORS=true` and name the console origin in `STARPORT_SECURITY_ALLOWED_ORIGINS`.
-When CORS is active, the server permits the account selection header.
-Session credentials require an explicit origin. The wildcard origin does not permit session credentials.
+For a cross-origin client, set `STARPORT_SECURITY_ENABLE_CORS=true` and name
+the console origin in `STARPORT_SECURITY_ALLOWED_ORIGINS`. With CORS active,
+the server permits the account selection header. A session credential needs an
+explicit origin. The wildcard origin does not permit session credentials.
 
-Identity sessions receive account scopes, without deployment-admin access.
-Removing a user, grant, or team membership invalidates affected authorization.
-Each queued batch line checks current policy before execution. Its account and caller identity remain fixed.
+The removal of a user, a grant, or a team membership makes the affected
+authorization invalid.
 
-Before each batch line runs, Starport atomically records its input digest and request identity against the current batch state.
-Cancellation through another replica prevents later line claims. Lines claimed before cancellation can finish.
-A failed or ambiguous claim acknowledgment permits no dispatch. Reading a retained claim does not permit another execution.
-Each claimed line receives a stable output file before dispatch. Starport records the result digest and writes its bytes before starting another line in that worker slot.
-A process restart preserves completed line files. If result storage fails, Starport stops further dispatch and retains the outstanding batch claim.
-The record reports `batch_result_storage_unavailable`. It does not repeat the provider call.
+### Directory provisioning (SCIM)
 
-Prepared line files retain their original expiry. Internal checkpoints do not appear in ordinary file listings.
-The storage bound counts checkpoints and aggregate files while both exist. File scans continue beyond the first page.
-The worker and background sweep reconstruct complete aggregates from retained line results without another provider request.
-Each aggregate keeps one stable identity, content digest, and original expiry across retries.
-Starport confirms the aggregate bytes and batch references before it retires line checkpoints.
-A batch status request reads the record without reconstructing its files.
+[Directory provisioning with SCIM](site/operate-starport/identity.md#directory-provisioning-with-scim)
+gives the procedure. SCIM needs a configured identity provider. Without one,
+each SCIM route returns `503` after the token check. The SCIM base URL is the
+identity callback base URL with `/scim/v2` added.
 
-Peak storage includes line checkpoints and aggregates until cleanup completes. A quota refusal preserves retained results.
-Free legitimate capacity before retrying recovery. Do not widen the original batch bound through replacement configuration.
-Incomplete failed runs retain their claims.
+Issue the SCIM token under Settings, Directory provisioning, or with
+`POST /api/v1/admin/scim/token`. The response shows the secret one time. A new
+issue removes the old tokens at once. `GET /api/v1/admin/scim` shows the base
+URL and the issue time, and never a secret. The SCIM token reaches only
+`/scim/v2`. No other key or console session reaches `/scim/v2`, and
+`STARPORT_SECURITY_AUTH_MODE=disabled` does not open it. The key routes refuse
+the `scim` scope.
 
-After restart, the background sweep resumes only lines that durable records prove never started.
-It validates current caller permission before claiming another line. Each resumed line also requires normal authorization and budget admission.
-Completed results remain available. Uncertain claims never permit automatic replay.
+Okta values, in the SCIM app integration:
 
-Batch records retain a gateway API key hash or an account-scoped, batch-scoped console receipt.
-They do not retain bearer secrets or reusable console cookies.
-Expired receipts, signing-key changes, and withdrawn permission prevent new claims.
-Affected untouched lines remain pending until recovery can validate permission.
+| Okta setting | Value |
+| --- | --- |
+| SCIM connector base URL | The SCIM base URL |
+| Unique identifier field for users | `userName` |
+| Supported provisioning actions | Push New Users, Push Profile Updates, Push Groups, Import New Users and Profile Updates |
+| Authentication Mode | HTTP Header |
+| Authorization | The SCIM token |
 
-Shutdown refuses new batches and stops later line dispatch. Admitted calls retain time to finish and store their results.
-Starport waits for batch cleanup before closing its dependencies.
+Starport accepts the token with or without the `Bearer ` prefix. If the
+integration wizard offers Header and Bearer, select Bearer.
 
-If the shutdown deadline expires, Close returns an error and leaves those dependencies open.
-A later Close call can finish after workers drain. Forced process termination still requires recovery from durable evidence.
-Untouched lines and uncertain claims never gain permission to run from shutdown alone.
+Microsoft Entra ID values, in the enterprise application. On the Provisioning
+tab, select New configuration. An older page asks for Provisioning Mode, and
+the value is Automatic. Then, under Admin Credentials:
 
-File cleanup now confirms permanent retirement before it releases metadata or quota.
-A delayed writer cannot replace a retired identity. Full batch recovery qualification remains open.
+| Entra setting | Value |
+| --- | --- |
+| Tenant URL | The SCIM base URL |
+| Secret Token | The SCIM token |
 
-The console account picker remains incomplete in this candidate.
-API clients must supply the selection header when the grants name multiple accounts.
+Select Test Connection before you save. Keep the default Entra attribute
+mappings. `userName` takes the user principal name. Starport reads
+`emails[type eq "work"].value` and the `active` switch that Entra sends.
 
-### Rotation
+The SCIM surface supports:
 
-```bash
-starport auth rotate
-```
+- `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` on `/Users` and `/Groups`.
+- The filters `userName eq "…"` and `externalId eq "…"` on users, and
+  `displayName eq "…"` and `externalId eq "…"` on groups. Another filter
+  returns `400` with `scimType` `invalidFilter`.
+- `startIndex` and `count` paging, at most 200 resources on a page.
+- `excludedAttributes=members` on groups.
+- A weak `ETag` on each resource. A stale `If-Match` returns `412`.
+- `/ServiceProviderConfig`, `/ResourceTypes`, and `/Schemas`.
 
-Rotation replaces the secret and increases the generation. Every key derived
-from the token changes with it, so every outstanding launch link and every
-live console session stops verifying at once. There is no session list to walk
-and nothing to clear.
+Each response is `application/scim+json`, and each error uses the SCIM error
+schema.
 
-Rotate before you expose a gateway on a reachable address. The token printed
-at first start has been in a terminal, and a terminal is scrollback, a tmux
-buffer, a screen share, and a CI log. `starport auth status` reports whether
-this machine's token has ever been rotated.
+A user `userName` is unique without case. The store enforces this rule, so two
+concurrent creates of one `userName` give one `201` and one `409` with
+`scimType` `uniqueness`. A rename to a `userName` that another user holds also
+returns `409`. An `externalId` compares exactly and is not unique.
 
-An unreadable token file is refused on every read path rather than replaced,
-because minting over it would discard a secret the operator may still hold.
-`starport auth rotate` is the deliberate exception: it repairs the file.
+`STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` sets the requests that one SCIM
+token can send in a minute. The default is 600. A value of 0 also selects 600,
+and startup refuses a negative value. The limit applies when
+`STARPORT_SECURITY_ENABLE_RATE_LIMITING` is off. A request limit on the token
+itself replaces this value. A request above the limit returns `429` with a
+`Retry-After` header and the `X-RateLimit-*` headers.
+
+A provisioned user has no session until the person authenticates through the
+identity provider. The first arrival with a verified email equal to the SCIM
+`userName` or primary email links that person to the user, and the link is
+permanent. A later arrival with the same email and a different provider subject
+is refused. When SCIM creates a user whose email an existing identity user
+verified, Starport adopts that user. Starport does not adopt a user whose email
+is not verified.
+
+A SCIM group is a team. The directory owns its name and its members, so the
+console cannot change them. The console can set the team budget and its account
+grants. The role mapping matches the group `displayName` exactly, with case. A
+group change maps the role of each member at once.
+
+Deprovisioning has an effect on the next request:
+
+- `active: false` stops each session of the user at once. The user keeps its
+  grants and teams, but no session can use them. `active: true` gives them
+  back.
+- `DELETE` removes the user with each team membership and account grant. Usage
+  records and the audit log stay. If the person authenticates again, Starport
+  makes a new user with no grants.
+
+The audit log records each SCIM change with the actor `key:<id>` of the SCIM
+token. The actions are `scim_user.create`, `scim_user.update`,
+`scim_user.delete`, `scim_group.create`, `scim_group.update`,
+`scim_group.delete`, and `user_role.map`. Token issue and removal are
+`scim_token.issue` and `scim_token.revoke`, with the admin as the actor.
+
+## Batch execution and recovery
+
+[Batches](site/api-compatibility/batches.md) gives the routes and the input
+file. This section gives the execution and recovery rules.
+
+Each queued batch line checks the current policy before it runs. Its account
+and caller identity stay fixed. Before a line runs, Starport records its input
+digest and request identity against the current batch state in one atomic
+write. A cancellation through another replica prevents later line claims. A
+line that was claimed before the cancellation can finish. A failed or
+ambiguous claim acknowledgment permits no dispatch, and a read of a retained
+claim does not permit another execution.
+
+Each claimed line gets a stable output file before dispatch. Starport records
+the result digest and writes the result bytes before it starts another line in
+that worker slot. A process restart keeps the completed line files. If result
+storage fails, Starport stops further dispatch, keeps the outstanding batch
+claim, and reports `batch_result_storage_unavailable`. It does not repeat the
+provider call.
+
+A prepared line file keeps its original expiry. Internal checkpoints do not
+appear in ordinary file listings. The storage bound counts checkpoints and
+aggregate files while both exist. The worker and the background sweep build
+complete aggregates from retained line results, with no provider request. Each
+aggregate keeps one stable identity, content digest, and original expiry across
+retries. Starport confirms the aggregate bytes and the batch references before
+it removes the line checkpoints. A batch status request reads the record and
+does not build files.
+
+Peak storage includes line checkpoints and aggregates until cleanup completes.
+A quota refusal keeps the retained results. Free legitimate capacity before you
+retry recovery. Do not make the original batch bound larger through a
+replacement configuration. An incomplete failed run keeps its claims.
+
+After a restart, the background sweep resumes only the lines that durable
+records prove never started. It checks the current caller permission before it
+claims another line, and each resumed line also needs normal authorization and
+budget admission. An uncertain claim never permits an automatic replay.
+
+A batch record keeps a gateway API key hash or a console receipt that is
+limited to one account and one batch. It keeps no bearer secret and no
+reusable console cookie. An expired receipt, a change of signing key, or a
+withdrawn permission prevents new claims. The affected lines stay pending until
+recovery can validate permission.
+
+Shutdown refuses new batches and stops later line dispatch. An admitted call
+keeps time to finish and store its result. Starport waits for batch cleanup
+before it closes its dependencies. If the shutdown deadline expires, `Close`
+returns an error and leaves those dependencies open, and a later `Close` call
+can finish after the workers drain. A forced process stop needs recovery from
+durable evidence. Shutdown alone never gives an untouched line or an uncertain
+claim permission to run.
+
+File cleanup confirms permanent retirement before it releases metadata or
+quota, so a delayed writer cannot replace a retired identity.
 
 ## Initialize Persistent State
 
 For a persistent single-process installation, set the provider credentials and
-start the gateway:
-
-```bash
-starport serve
-```
-
-`starport dev` without `--ephemeral` initializes the same root in the same way.
-`starport serve` initializes the local root on the first run when all of these
-conditions are true:
+start the gateway with `starport serve`. `starport dev` without `--ephemeral`
+initializes the same root in the same way. `starport serve` initializes the
+local root on the first run only when all of these conditions are true:
 
 - The configuration has no master key.
 - The setup state is absent: no configuration file and an empty data
@@ -373,43 +376,28 @@ conditions are true:
 - The listener host is a loopback address.
 - The KV, SQL, file, and cache stores use the platform defaults.
 
-Initialization writes the platform `config.env` file with mode `0600`. It
-also creates one named identity, `local-admin`, in the platform Badger
-directory. The command prints the new gateway API key once, before the
-welcome. Save it in a password manager or secret manager. If it cannot write
-the gateway key, it removes the new state so that you can retry.
-
-After initialization, serve reads the new configuration file, writes the local
-admin token, and starts the gateway. The process environment does not change.
-
-When a condition is false, serve does not initialize. Configured storage,
-shared or external management, and a network listener need their master key and
-first identity before startup.
-
-Initialization never replaces existing configuration or identity storage.
-Create more gateway API keys in the console under Keys.
-
-Provider inference credentials stay in the process environment or their
-configured secret sources. Initialization does not select, copy, or persist
-them.
+[What initialization writes](site/start/local-persistent.md#what-initialization-writes)
+gives the files, the `local-admin` identity, and the key output. When a
+condition is false, serve does not initialize. Configured storage, shared or
+external management, and a network listener need their master key and first
+identity before startup. Refer to
+[Initialize configured storage](#initialize-configured-storage).
+Initialization never replaces existing configuration or identity storage, and
+it does not select, copy, or persist provider inference credentials.
 
 If a setup transaction stopped before it completed, serve does not initialize
-again. The error names the configuration file to inspect and the recovery
-command. Inspect the file, then retry the transaction:
+again. The error names the configuration file to examine and the recovery
+command. Examine the file, then run:
 
 ```bash
 starport auth bootstrap --recover
 ```
 
 The command completes the interrupted setup and prints the new gateway API key
-once. If the interrupted run stored its key before it stopped, the command
+one time. If the interrupted run stored its key before it stopped, the command
 completes the setup and prints no key. Then start the gateway and create a key
 in the console under Keys. The command refuses a root that has no interrupted
 setup transaction.
-
-The default listener is `http://127.0.0.1:7827`. The configuration package
-selects the platform configuration directory. The Badger path is
-`data/badger` under that directory.
 
 The default port changed from 8080 to 7827. Set `STARPORT_SERVER_PORT=8080` to
 keep the old port. Docker Compose maps the host port to port 7827 in the
@@ -428,36 +416,42 @@ HTTP server: port 7827 is busy; stop the process that holds it or set STARPORT_S
 Check process health:
 
 ```bash
-curl --fail http://localhost:7827/health/live
-curl --fail http://localhost:7827/health/ready
+curl --fail "$STARPORT_URL/health/live"
+curl --fail "$STARPORT_URL/health/ready"
 ```
 
-Liveness reports whether the HTTP process responds.
-Readiness returns `503 not_ready` when common authorization or catalog admission prerequisites are unavailable.
-The probe uses memory. It does not contact providers, read caller records, or renew permissions.
-Successful readiness does not guarantee that a particular account has credentials, permission, or budget.
+Liveness reports whether the HTTP process responds. Readiness returns
+`503 not_ready` when the common authorization or catalog admission
+prerequisites are not available. The probe reads memory only. It does not
+contact providers, read caller records, or renew permissions. A ready gateway
+does not prove that a given account has credentials, permission, or budget.
 
-Local and replicated deployments use host time and monotonic cache expiry for gateway authorization.
-Using Valkey, PostgreSQL, or MySQL does not require native clock qualification.
-Cached permission lasts at most 60 seconds from verification, including time spent loading policy.
-The normal revocation-propagation target is two seconds with a reachable authority. Fleet qualification remains pending.
+Local and replicated deployments use host time and monotonic cache expiry for
+gateway authorization. Valkey, PostgreSQL, and MySQL do not need native clock
+qualification. A cached permission lasts at most 60 seconds from verification,
+and that time includes the policy load. The normal revocation target is two
+seconds with a reachable authority. That target is not yet measured for a
+fleet.
 
-A known withdrawal immediately restricts affected new requests on the replica that observes it.
-Refresh failure cannot extend a receipt. Expired or invalidated receipts require fresh evidence.
-Already admitted streams may finish.
+A known withdrawal restricts the affected new requests at once on the replica
+that observes it. A refresh failure cannot extend a receipt. An expired or
+invalid receipt needs new evidence. An admitted stream can finish.
 
-Host time governs absolute key and session expiry. Operators must keep that clock correct.
-An internal authoritative catalog still requires its qualified clock and permission receipt.
-An authorization cache deadline cannot replace that catalog contract.
+Host time controls the absolute expiry of keys and sessions, so keep the host
+clock correct. An internal authoritative catalog still needs its qualified
+clock and permission receipt. An authorization cache deadline cannot replace
+that catalog contract.
 
-Budget windows use the admission authority's time. Strict budgets still refuse unknown capacity.
+Budget windows use the time of the admission authority. A strict budget refuses
+unknown capacity.
 
-`STARPORT_BUDGET_ADMISSION_MODE=atomic` is the default and the only supported budget mode.
-Each provider attempt reserves capacity before dispatch. Uncertain provider charges retain their reservation.
-
-Local quota leases, cached-balance admission, and disabled admission fail configuration validation.
-These restrictions apply to standalone and shared deployments. They do not disable catalog or authorization caches.
-A clock-dependent lease protocol must separately establish its required clock bounds.
+`STARPORT_BUDGET_ADMISSION_MODE=atomic` is the default and the only supported
+budget mode. Each provider attempt reserves capacity before dispatch. An
+uncertain provider charge keeps its reservation. Configuration validation
+refuses local quota leases, cached-balance admission, and disabled admission,
+for standalone and shared deployments. These rules do not turn off catalog or
+authorization caches. A clock-dependent lease protocol must establish its own
+clock bounds.
 
 ### Authorization record limits
 
@@ -500,246 +494,203 @@ Verify the intended store before restart. A diagnostic read cannot authorize an 
 
 Production keeps configuration in environment variables or a secret manager.
 Set the storage, master-key, and provider values before the first start. Then
-create the first named identity directly:
+create the first named identity:
 
 ```bash
-starport auth bootstrap --name primary-admin
+starport auth bootstrap --name "<key-name>"
 ```
 
-The command does not write a local configuration file. It opens the configured
-Badger or Valkey service and refuses any identity repository that already
-contains an identity. It also refuses a clean local root, because the first
-run of `starport dev` or `starport serve` initializes that root. It prints the
-new gateway API key once. Save the key in a secret manager before you start the
-gateway.
+[Production form of initialization](site/start/local-persistent.md#production-form-of-initialization)
+gives the procedure. The command writes no local configuration file. It refuses
+an identity repository that already holds an identity, and it refuses a clean
+local root, because the first run of `starport dev` or `starport serve`
+initializes that root. It prints the new gateway API key one time. Save the key
+in a secret manager before you start the gateway.
 
-If credential output fails, the command atomically releases the initial
-identity and its setup claim. You can then run the command again.
-
-Always check the command exit status. If a remote write has an uncertain
-result, the command prints the candidate key before it reports the storage
-error. Keep that key while you inspect the repository state.
+If the key output fails, the command releases the initial identity and its
+setup claim in one atomic step, and you can run the command again. Always check
+the exit status. If a remote write has an uncertain result, the command prints
+the generated key before it reports the storage error. Keep that key while you
+examine the repository state.
 
 ## Inspect Configuration and Startup State
 
-Show each managed path:
+`starport config paths` shows each managed path. It reads the same
+configuration as `starport serve`, and it creates no directory and opens no
+database. [Inspect the paths](site/configure/paths.md#inspect-the-paths) gives
+the `--json`, `--files`, `--inspect`, and `--legacy` reports.
+[Locations of earlier releases](site/configure/paths.md#locations-of-earlier-releases)
+gives the conditions under which Starport moves an earlier configuration and
+catalog runtime. Startup and local initialization refuse a conflict with an
+earlier location before they create replacement stores, and they keep the old
+files.
 
-```bash
-starport config paths
-```
-
-The report reads the same configuration as `starport serve`. It includes configuration, data, state, cache, runtime, baseline, database, and upload locations.
-The command reads configuration without creating directories or opening databases. The selected storage backends determine which locations the runtime uses.
-Use `starport config paths --json` to include selection origins and relative-path anchors.
-Origins distinguish configuration files, environment values, Starmap fallbacks, root-derived paths, and changed Go overrides.
-
-One authority supplies the deployment-scope catalog settings of a gateway. `STARPORT_CONFIG_MANAGEMENT` selects it:
+One authority supplies the deployment-scope catalog settings of a gateway.
+`STARPORT_CONFIG_MANAGEMENT` selects it:
 
 | Value | Authority |
 | --- | --- |
 | `local` | The configuration file and the environment of each process. This is the default for Badger storage. |
-| `shared` | One revision in the relational store, shared by every replica. This is the default for Valkey storage. |
+| `shared` | One revision in the relational store, shared by each replica. This is the default for Valkey storage. |
 | `external` | Like `local`. The effective report names an external controller that owns the file. |
 
-Bootstrap values always stay local: the management mode, storage coordinates, deployment and instance identity, node paths, listeners, trust roots, and the master key.
-Node-scope catalog values, such as the workspace and state directories, also stay local.
-The shared configuration namespace is the deployment key prefix that `STARPORT_DEPLOYMENT_ID` derives. No setting overrides it.
+Bootstrap values always stay local: the management mode, storage coordinates,
+deployment and instance identity, node paths, listeners, trust roots, and the
+master key. Node-scope catalog values, such as the workspace and state
+directories, also stay local. The shared configuration namespace is the
+deployment key prefix that `STARPORT_DEPLOYMENT_ID` derives. No setting
+overrides it. [Shared management](site/configure/precedence.md#shared-management)
+gives the full rule.
 
-Show each catalog setting with its authority:
+`starport config effective` shows each catalog setting with its semantic ID,
+redacted value, scope, winning authority, and origin. It lists each local value
+that lost to the shared revision with the `shared-authority` reason. Under
+shared management it also reports the desired and applied revisions. Use
+`--json` for the full report.
 
-```bash
-starport config effective
-```
+Under shared management, startup reads the stored head after the relational
+store opens. Startup refuses in these conditions:
 
-The report gives each setting its semantic ID, redacted value, scope, winning authority, and origin.
-It lists each local value that lost to the shared revision, with its origin and the `shared-authority` reason.
-Under shared management it also reports the desired and applied revisions. Use `--json` for the full report.
+- No head exists for the deployment ID. The error names
+  `starport config init --shared`. When the store holds heads for other
+  deployment IDs, the error lists them. Make sure that the database does not
+  serve another deployment before you initialize.
+- The store is not available.
+- The stored namespace is different from the namespace that the deployment ID
+  derives. The error names the stored namespace and the deployment ID.
+- The master key cannot open a sealed value. The error names the setting, never
+  the value.
 
-Under shared management, startup reads the stored head after the relational store opens.
-Startup refuses when no head exists for the deployment ID, and the error names `starport config init --shared`.
-When the store holds heads for other deployment IDs, the error lists them. Check for a database that serves another deployment before you initialize.
-Startup also refuses when the store is unavailable, or when the stored namespace differs from the namespace that the deployment ID derives. The error names the stored namespace and deployment ID.
-A revision seals `STARMAP_CATALOG_SOURCE_API_KEY` and `STARMAP_CATALOG_SOURCE_TOKEN` with the master key. The checksum excludes them, and reports show only their presence.
-Startup refuses when the master key cannot open a sealed value. The error names the setting, never the value.
-No refusal falls back to local deployment values.
-The gateway logs the namespace, desired revision, applied revision, and checksum before it reports ready.
+A revision seals `STARPORT_CATALOG_SOURCE_API_KEY` and
+`STARPORT_CATALOG_SOURCE_TOKEN` with the master key. The checksum excludes
+them, and reports show only their presence. No refusal falls back to local
+deployment values. The gateway logs the namespace, the desired revision, the
+applied revision, and the checksum before it reports ready.
 
-After startup, each gateway reads the head every 30 seconds. A newer head changes only the desired revision.
-The gateway keeps its applied revision until it restarts. If the store becomes unavailable, the gateway keeps the applied revision and reports it as retained.
-A changed file or environment value never applies while the gateway runs.
+After startup, each gateway reads the head every 30 seconds. A newer head
+changes only the desired revision. The gateway keeps its applied revision until
+it restarts. If the store becomes unavailable, the gateway keeps the applied
+revision and reports it as retained. A changed file or environment value never
+applies while the gateway runs.
 
-Seed the first shared revision from the validated local deployment values:
+Seed the first shared revision from the validated local deployment values, and
+record an authority switch as a revision with an audit record:
 
 ```bash
 starport config init --shared        # preview the namespace and checksum
 starport config init --shared --yes  # write revision 1 and its audit record
-```
-
-Record an authority switch as a revision with an audit record:
-
-```bash
 starport config migrate --to shared
 starport config migrate --to local --yes
 ```
 
-A switch to `shared` seeds the revision from the local deployment values.
-A switch to `local` records the final applied values and releases the shared authority. A shared-management gateway then refuses to start.
+A switch to `shared` seeds the revision from the local deployment values. A
+switch to `local` records the final applied values and releases the shared
+authority. A gateway under shared management then refuses to start.
 
-Change shared values with an apply. Edit the deployment values in the configuration file of the operator host, and then run:
-
-```bash
-starport config apply --operation config-change-42
-```
-
-The apply commits the next revision in SQL. On Valkey storage it then writes the applied policy record. It does not take the catalog refresh lease, so a running gateway cannot block it.
-The next lease acquisition or renewal compares the record. A gateway whose applied checksum differs from the record cannot take or renew the lease.
-A leader with another checksum loses the lease at its next renewal. The lease grant fences its in-flight publication.
-Its catalog status reports `policy_mismatch`, and it keeps serving.
-Restart each gateway to apply the new revision.
-
-If the SQL commit succeeds and the record write fails, the error names the operation. Repeat only the fleet phase:
+`starport config apply` commits the complete explicit local deployment
+configuration, credentials included, as the next revision. A value that the
+local configuration omits returns to its default, so supply each intended
+value. Refer to
+[Change shared catalog settings](site/configure/precedence.md#change-shared-catalog-settings)
+for the procedure.
 
 ```bash
-starport config apply --resume config-change-42
+starport config apply --operation "<operation-id>"
 ```
 
-The same operation ID with different values refuses. To roll back, apply the previous values. The rollback is a new revision.
-Each command prints the operation ID. When `--operation` is absent, the command generates one.
-These commands change catalog deployment settings only. The configuration routes can change only source credentials of a shared deployment.
+The apply commits the next revision in SQL. On Valkey storage it then writes
+the applied policy record. It does not take the catalog refresh lease, so a
+running gateway cannot block it. The next lease acquisition or renewal compares
+the record. A gateway whose applied checksum is different cannot take or renew
+the lease. A leader with another checksum loses the lease at its next renewal,
+and the lease grant fences its in-flight publication. Its catalog status
+reports `policy_mismatch`, and it continues to serve. Restart each gateway to
+apply the new revision.
 
-Use `starport config paths --files` to report file roles, selected backends, access requirements, and recovery rules.
-The report marks inactive database paths as disabled and identifies shared KV, SQL, and object storage without connection credentials.
-Accepted catalog generations use the selected KV backend. Each process keeps its private catalog runtime evidence under the runtime directory.
-The embedded baseline export remains separate from that mutable state.
-
-Workspace entries include adjacent projection receipts, replacement journals, writer locks, candidates, and backups.
-Starmap supplies these file names and access policies to both products. Each entry retains the selected workspace origin.
-Disabled workspaces have no sibling entries. Inventory and inspection do not authorize removal of recovery files.
-
-Use `starport config paths --inspect --json` to add bounded filesystem metadata.
-Set `--max-entries` to change the scan bound from 10,000 entries, up to 100,000 entries.
-Inspection reads no data-file contents, opens no databases, takes no runtime locks, and changes no files.
-It reports access conflicts and unverified access. It does not establish effective access, runtime ownership, readiness, or a consistent backup.
-
-The report records the configuration access policy selected before the loader read the file.
-This prevents a value inside the file from changing its reported access requirement.
-
-Before an upgrade, run `starport config paths --legacy --json` to inspect previous default locations.
-The report lists existing paths that the selected locations would leave behind. It reads metadata without opening databases or reading their contents.
-Startup and local initialization refuse these conflicts before creating replacement stores. They preserve the old files, including conflicting or incomplete state.
-
-Older versions keep local data under `<previous-config>/data/` and catalog runtime state under the XDG state root.
-On macOS, the default primary configuration moves from `starport/config.env` to `starport/config/config.env` under Application Support.
-Starport can move the earlier configuration and catalog runtime for an existing local installation.
-Refer to [Locations of earlier releases](site/configure/paths.md#locations-of-earlier-releases) for the conditions.
-The report names the exact old path, selected path, and configuration selector.
-
-Set explicit paths to retain the previous locations while preparing a verified migration. Changing a selector does not copy files or prove migration completion.
-Runtime ownership checks still apply. A retained runtime from another owner requires ownership migration before use.
-
-Explicit roots and leaf paths keep their selected locations. Development storage and unselected database backends do not inspect legacy data.
-Use `--legacy` separately from `--files` and `--inspect`. This command does not migrate or remove old state.
-
-To move catalog runtime evidence, stop the gateway and use `starport migrate runtime`.
-Keep the same catalog KV backend, deployment, instance, and scheduler identity throughout the move.
-This procedure does not move Badger, SQLite, SQL services, uploaded files, or the authoring workspace.
-
-Run these phases with the same `--operation`, `--source`, `--target`, `--journal`, and `--identity` values:
-
-1. `prepare` records the source inventory and binds the journal to the original catalog KV store.
-2. `stage` copies and verifies private staging files.
-3. `publish` installs the target and retires the source runtime.
-4. Save the absolute target in `STARPORT_CATALOG_STATE_DIR` and the retained identity in `STARPORT_SCHEDULER_IDENTITY` in the primary configuration file.
-5. Save the unchanged KV selection in that file: `STARPORT_STORAGE_MODE` and either the absolute `STARPORT_STORAGE_BADGER_PATH` or `STARPORT_STORAGE_VALKEY_URL`.
-6. For Valkey cluster mode, also save `STARPORT_STORAGE_VALKEY_CLUSTER_MODE`. Keep credentials in their configured secret source.
-7. `complete` verifies the saved configuration, opens the replacement offline, and records completion.
-
-All three path flags require absolute paths. Read the retained scheduler identity from the original runtime status.
-Keep the original runtime selected in configuration through `publish`. Select the target only before `complete`.
-
-Completion verifies the configuration again after opening the replacement. Environment-only target settings cannot complete the move.
-Use `--json` for the phase result. The result reports `journal_directory` and `host_journal_directory` for the selected operation.
-The command keeps the gateway stopped. With Badger, it leaves SQL closed.
-With Valkey, it requires access to the existing PostgreSQL recovery witness.
-
-The explicit journal directory contains Starmap recovery records and Starport's `starport-runtime/<operation-hash>/catalog-binding.json`.
-The catalog KV store retains matching migration checkpoints under `catalog_migration:v1:`.
-Preserve these records and the source files until the migration and recovery procedure permits removal.
-If a phase fails, correct the reported cause and repeat that phase with the same operation values.
-A different catalog store cannot resume the operation, even when it contains the same catalog generation.
-
-The journal also binds the backend selection. A copied database at another path cannot satisfy the original operation.
-
-Source acquisition uses Starport's cache root, including the session cache during development.
-The models.dev HTTP cache uses `models.dev/`. Its managed Git checkout uses `sources/models.dev-git/`.
-`STARPORT_CATALOG_ACQUISITION_SOURCES` selects permitted provider and metadata sources. An explicit empty value disables them all.
-`STARPORT_CATALOG_ACQUISITION_ENABLED=false` stops automatic observations. Explicit refresh can still collect permitted sources.
-Offline mode and internal authority continue to restrict explicit acquisition.
-
-For a file catalog source, use an absolute `STARPORT_CATALOG_SOURCE_URL`.
-Set `STARPORT_RELATIVE_PATH_BASE=config` to anchor relative paths under the configuration root.
-
-Show the effective configuration without secret values:
+If the SQL commit succeeds and the record write fails, the error names the
+operation. Repeat only the fleet phase:
 
 ```bash
-starport config show
+starport config apply --resume "<operation-id>"
 ```
 
-Validate the same effective configuration that `starport serve` loads:
+Each command prints the operation ID, and generates one when `--operation` is
+absent. A reused operation ID with changed values refuses and commits nothing.
+This includes a change to a source credential only: the checksum excludes
+credentials, so the command compares the stored values. A retry with the same
+values returns the earlier revision while that revision is the head, and it
+refuses after a later revision. Use a new operation ID for each change.
 
-```bash
-starport config validate
-```
+To roll back, apply the previous values. The rollback is a new revision.
 
-Run passive startup checks:
+These commands change catalog deployment settings only. The configuration
+routes can change only the source credentials of a shared deployment. Refer to
+[Configuration operations](#configuration-operations).
 
-```bash
-starport doctor
-```
+`starport migrate runtime` moves the catalog runtime directory of a stopped
+gateway in the phases `prepare`, `stage`, `publish`, and `complete`. Follow
+[Move the catalog runtime directory](site/storage/migration.md#move-the-catalog-runtime-directory).
+The explicit journal directory holds the Starmap recovery records and
+`starport-runtime/<operation-hash>/catalog-binding.json`. The catalog KV store
+keeps matching checkpoints under `catalog_migration:v1:`. Keep these records
+and the source files until the migration and recovery procedure permits their
+removal. A different catalog store cannot resume the operation, even when it
+holds the same catalog generation.
 
-Passive checks load configuration and Starmap facts. They also compile the
-configured adapter and catalog intersection. They do not open configured
-storage or send a provider inference request. A selected cloud identity or
-direct secret reference can use its authentication network during credential
-resolution.
+Source acquisition uses the cache root of Starport, and the session cache
+during development. The models.dev HTTP cache uses `models.dev/`, and its
+managed Git checkout uses `sources/models.dev-git/`.
+`STARPORT_CATALOG_ACQUISITION_SOURCES` selects the permitted provider and
+metadata sources. An explicit empty value turns them all off.
 
-Add `--probe` to open Badger or Valkey in read-only mode. This probe verifies
-the current catalog generation and gateway identity state. Diagnosis never
-writes storage and never returns a configured secret.
+[Inspect the configuration](site/configure/index.md#inspect-the-configuration)
+gives what `config show`, `config validate`, and `config effective` read.
+`starport doctor` loads configuration and Starmap facts and compiles the
+configured adapter and catalog intersection. It opens no configured storage
+and sends no provider inference request. A cloud identity or a secret reference
+can reach its authentication network. Each command accepts `--json`, and a
+failed check returns a nonzero exit status. Refer to
+[CLI inspection commands](site/troubleshoot/recovery.md#cli-inspection-commands).
 
-After an unclean Badger shutdown, the probe can require writable recovery. It
-marks the storage and identity checks as skipped. Start and stop
-`starport serve` cleanly, and then rerun the probe.
-
-Badger does not support read-only mode on Windows. On Windows, the probe marks
-the storage and identity checks as skipped. Use `starport serve` to verify the
-normal writable startup.
+`starport doctor --probe` opens Badger or Valkey in read-only mode. It verifies
+the current catalog generation and the gateway identity state. It never writes
+storage and never returns a configured secret. After an unclean Badger stop,
+the probe can need writable recovery, and it marks the storage and identity
+checks as skipped. Start and stop `starport serve` cleanly, and then run the
+probe again. Badger has no read-only mode on Windows, so on Windows the probe
+also marks those checks as skipped. Use `starport serve` to verify the normal
+writable startup.
 
 ### Configuration operations
 
-The admin routes under `/api/v1/admin/config` read and save catalog settings. Each route requires the `admin` scope.
-The catalog routes table lists them. Each response uses `Cache-Control: no-store`.
+The admin routes under `/api/v1/admin/config` read and save catalog settings.
+[Console management](site/configure/console-management.md) gives the console
+procedure, [Save a setting](site/configure/console-management.md#save-a-setting),
+[Save refusals](site/configure/console-management.md#save-refusals), and
+[Shared save checks](site/configure/console-management.md#shared-save-checks).
+Each route needs the `admin` scope, except the three reads, which also accept
+`admin:read`. [The catalog routes](#the-catalog-routes) lists them. Each
+response uses `Cache-Control: no-store`.
 
-The schema and effective routes read process memory only. They never open the store or a file.
-The schema marks `config_management` as `migration-only`. The effective route returns the report of `starport config effective`.
+The validate, test-connection, and save routes are writes. Each body names
+`operation_id`, `deployment_id`, `expected_revision`, and `edits`. An edit maps
+a field-save key, such as `catalog_source_api_key`, or a Starport variable name
+to a value. A `null` value removes the setting. A write checks the origin, the
+deployment, and the management mode before it reads a store or a file:
 
-The validate, test-connection, and save routes are writes. Each body names `operation_id`, `deployment_id`, `expected_revision`, and `edits`.
-An edit maps a field-save key, such as `catalog_source_api_key`, or a Starport variable name to a value. A `null` value removes the setting.
-A write checks the origin, the deployment, and the management mode before it reads a store or a file:
-
-- A request with an `Origin` header must name the gateway's own origin. A cross-site request gets `403`.
+- A request with an `Origin` header must name the origin of the gateway. A
+  cross-site request gets `403`.
 - A console session write must send the `Origin` header.
-- A `deployment_id` that does not name this gateway gets `403` with the `foreign_deployment` reason.
-- External management refuses each write with `423`. Reads continue and name the external controller.
+- A `deployment_id` that does not name this gateway gets `403` with the
+  `foreign_deployment` reason.
+- External management refuses each write with `423`. Reads continue and name
+  the external controller.
 
-Validation writes nothing. It reports the changed setting keys and the revision that the save would write, or the refusal.
-The connection test probes the catalog source with the edits applied. The result never holds a credential or the source address.
-
-A save returns a receipt. The receipt names the operation, the deployment, the management mode, the actor, and the status.
-`saved` is the revision that the save wrote. `applied` is the revision that this process serves.
-The status is `saved` until a process starts with the new revision. A gateway applies a saved revision only at restart.
-A receipt read by a process that cannot apply the revision states the cause in `activation_error`.
-Read a receipt again at `GET /api/v1/admin/config/operations/{operation_id}`. An unknown operation gets `404`.
+A save returns a receipt. `saved` is the revision that the save wrote, and
+`applied` is the revision that this process serves. A gateway applies a saved
+revision only at restart. A receipt that a process cannot apply states the
+cause in `activation_error`. Read a receipt again at
+`GET /api/v1/admin/config/operations/{operation_id}`.
 
 | Answer | Cause |
 | --- | --- |
@@ -751,21 +702,24 @@ Read a receipt again at `GET /api/v1/admin/config/operations/{operation_id}`. An
 | `423` | `external_management`. |
 | `503` | `schema_behind` or `unavailable`. |
 
-Under local management, a save rewrites the single configuration file in its private directory. The expected revision is the SHA-256 checksum of the file.
-An operation journal, `.starport-config-operations.json`, is kept next to the file. It makes a retry complete an interrupted save.
-The file manifest lists the journal as `config-operation-journal`, and a backup captures it with the configuration file.
-A local save refuses a setting that the process environment overrides. It also refuses when the gateway reads more than one configuration file.
-A value with a quote, a line break, or a trailing backslash refuses.
+Under local management, the expected revision is the SHA-256 checksum of the
+configuration file. The operation journal `.starport-config-operations.json`
+next to the file lets a retry complete an interrupted save. The file manifest
+lists the journal as `config-operation-journal`, and a backup captures it with
+the configuration file.
 
-Under shared management, the expected revision is the decimal head sequence. A save commits the next revision and its audit record in one transaction.
-A field save can change only `catalog_source_api_key` and `catalog_source_token`. A change to the acquisition policy refuses with `policy_change`. Use `starport config apply` for it.
-A save never migrates the relational schema. When the store is behind this binary, the save refuses with `schema_behind`.
+Under shared management, the expected revision is the decimal head sequence. A
+field save can change only `catalog_source_api_key` and `catalog_source_token`.
+A change to the acquisition policy refuses with `policy_change`, so use
+`starport config apply` for it. A save never migrates the relational schema.
+When the store is behind this binary, the save refuses with `schema_behind`.
 Start a gateway of this version to migrate the store, and then save again.
 
-No response holds a credential. A sealed value shows only as a presence marker, and the revision checksum identifies the revision.
+No response holds a credential. A sealed value shows only as a presence marker.
 Audit records name the setting keys and the revision, never a value.
 
-The effective report also names where a save writes and where the process keeps its data:
+The effective report also names where a save writes and where the process
+keeps its data:
 
 | Field | Meaning |
 | --- | --- |
@@ -775,45 +729,39 @@ The effective report also names where a save writes and where the process keeps 
 | `paths` | The effective directories and files, the deployment ID that a save names, and the origin of each path in `paths.origins`. |
 | `storage` | One entry for each selected store (`kv`, `sql`, `blobs`): the `selection`, the `lifetime` (`process`, `local`, or `service`), and the local `location`. A service endpoint or credential never appears. |
 
-The console Settings page shows this report in its Configuration section. The section groups the settings by task: Catalog source and Inference access. Every other setting, with the paths, the storage, and the caches, is under Advanced details.
-Each setting shows its value, origin, and authority exactly as the report gives them. A sealed value shows only its presence marker.
-Each edit control states its target before the save: `local file <path>`, `shared revision <n>`, or `external controller (read only, shows the diff)`.
-The console then runs the check, the connection test, and the save through the routes above, and it shows the receipt or the refusal.
-
 ### Read the Running Gateway
 
 A running gateway states what it is and how it runs at one admin route:
 
 ```bash
-curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/info
+curl --fail-with-body \
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/info"
 ```
 
-The route needs the `admin` scope. Every value comes from the linker, the
-clock, or the loaded configuration. The gateway never guesses a fact it
-cannot know. Such a field reads `unavailable`.
+The route needs the `admin` or `admin:read` scope. Each value comes from the
+linker, the clock, or the loaded configuration. A field that the gateway cannot
+know reads `unavailable`.
 
 | Field | Meaning |
 | --- | --- |
 | `version`, `commit`, `build_time` | The release build stamp. A binary from a plain `go build` reads `dev` in all three. |
 | `started_at`, `uptime` | When this process started, and how long it has answered, to the second. |
 | `go_version`, `os`, `arch` | The toolchain and platform of the binary. |
-| `storage.type`, `storage.relational` | The key-value store and the relational store the process opened. |
-| `files.backend` | Where stored file bytes land, or `none` when the deployment stores no files. |
+| `storage.type`, `storage.relational` | The key-value store and the relational store that the process opened. |
+| `files.backend` | Where stored file bytes go, or `not configured` when the deployment stores no files. |
 | `telemetry.metrics` | Who can scrape `/metrics`: `on`, `admin`, or `off`. |
 | `telemetry.traces` | The collector host, or `null` when traces stay off. The path and any credential never appear. |
-| `telemetry.usage_export` | The export `kind` (`off`, `file`, or `http`) and the records the sink `dropped`. |
-| `guardrails.checks` | The guardrail names configuration turned on. |
+| `telemetry.usage_export` | The export `kind` (`off`, `file`, or `http`) and the records that the sink `dropped`. |
+| `guardrails.checks` | The guardrail names that configuration turned on. |
 | `guardrails.pii_mode` | What a PII finding does: `redact` or `refuse`. |
-| `guardrails.moderation_model` | The catalog model the moderation route calls, or empty. |
+| `guardrails.moderation_model` | The catalog model that the moderation check calls, or empty. |
 | `retention.*_seconds` | The audit, file, and job asset retention windows. Zero means no expiry. |
-| `webhooks` | The webhook summary this guide describes under Webhooks. |
+| `webhooks` | The webhook summary. Refer to [Webhooks](#webhooks). |
+| `authorization` | The authorization report of this replica. Refer to [Authorization recovery diagnostics](#authorization-recovery-diagnostics). |
 
 The route never returns a configured secret, a provider credential, or a
 receiver URL with its query string.
-
-Each command accepts `--json` for stable machine-readable output. A failed
-validation or diagnostic check returns a nonzero exit status.
 
 ## Client Base URLs
 
@@ -821,143 +769,119 @@ Use these substitutions in existing clients:
 
 | Client contract | Base URL | API key |
 | --- | --- | --- |
-| OpenAI | `http://localhost:7827/v1` | A Starport gateway key |
-| OpenRouter | `http://localhost:7827/api/v1` | A Starport gateway key |
+| OpenAI | `$STARPORT_URL/v1` | A Starport gateway API key |
+| OpenRouter | `$STARPORT_URL/api/v1` | A Starport gateway API key |
 
-Example OpenRouter-style request:
+[Set the gateway address and key](site/api-compatibility/sdks.md#set-the-gateway-address-and-key)
+gives the SDK examples. Each route reads its own scope:
 
-```bash
-curl --fail-with-body \
-  -H "Authorization: Bearer $STARPORT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"openrouter/auto","messages":[{"role":"user","content":"Hello"}]}' \
-  http://localhost:7827/api/v1/chat/completions
-```
-
-Each route reads its own scope:
-
-- Chat needs `chat:write` or wildcard scope.
+- Chat needs `chat:write` or the `*` scope.
 - Model discovery needs `models:read`.
-- Embeddings need `embeddings:write`, `chat:write`, or wildcard scope.
-- Reranking needs `rerank:write`. The scope stands alone, because a rerank
-  request reads the caller's own documents.
+- Embeddings need `embeddings:write`, `chat:write`, or the `*` scope.
+- Reranking at `/v1/rerank` needs `rerank:write`. The scope stands alone,
+  because a rerank request reads the documents of the caller.
 - Image generation and image edits need `images:write`.
 - Speech, transcription, and translation need `audio:write`.
-- Video jobs need `videos:write` on each of their five routes.
+- Video jobs need `videos:write` on each of their six routes.
 
-A deployment with authentication disabled holds all of these, so the media
-routes answer an unauthenticated caller exactly as the chat route does.
+A deployment with authentication disabled holds all of these scopes, so the
+media routes answer an unauthenticated caller as the chat route does.
+[Scopes](site/start/keys-and-roles.md#scopes) gives the full list.
 
 ## Agent Surface
 
-The CLI answers catalog questions offline from the embedded catalog:
-
-```bash
-starport models search gpt-4o --json
-starport models show openai/gpt-4o-mini --json
-```
-
-`models search` matches every query word against model IDs, names, and
-authors. It answers a compact summary: ID, name, context length, and token
-prices. `models show` answers the full catalog projection for one exact model
-ID. The projection carries prices, capabilities, modalities, and every
-routable provider offering. Both commands read no configuration and no
-network.
-
-The binary also carries an agent skill that teaches a coding agent to
-install, start, query, and diagnose this gateway:
-
-```bash
-starport agent setup
-```
-
-The command installs the embedded `SKILL.md` into a shared skills root. An
-explicit `--dir` wins, then `$AGENTS_HOME/skills`, then `~/.agents/skills`.
-Add `--print` to write the skill to standard output instead. Run the command
-again after a CLI upgrade, so the installed skill tracks the installed
-commands.
+`starport models search` and `starport models show` answer catalog questions
+from the embedded catalog. They read no configuration and no network.
+`starport agent setup` installs the embedded `SKILL.md` into a shared skills
+root: an explicit `--dir` wins, then `$AGENTS_HOME/skills`, then
+`~/.agents/skills`. Run the command again after a CLI upgrade. Refer to
+[Search the embedded catalog](site/start/first-catalog-inspection.md#search-the-embedded-catalog)
+and [Install the agent skill](site/start/first-catalog-inspection.md#install-the-agent-skill).
 
 ## Provider Configuration
 
-Starmap owns each provider's exact ID, credential fields, ordered conventional
-environment names, authentication profiles, endpoint templates, and service
-metadata. Starport evaluates every catalog provider against that contract. It
-checks `STARPORT_<PROVIDER>_<FIELD>` first, then the catalog's conventional
-names. For example, `STARPORT_OPENAI_API_KEY` precedes `OPENAI_API_KEY`.
-An explicitly empty or invalid selected value stops resolution.
+Starmap owns the exact ID of each provider, its credential fields, its ordered
+conventional environment names, its authentication profiles, its endpoint
+templates, and its service metadata. Starport evaluates each catalog provider
+against that contract. [Provider credentials](site/configure/provider-credentials.md)
+gives the [credential sources](site/configure/provider-credentials.md#credential-sources),
+the [order of the sources](site/configure/provider-credentials.md#order-of-the-sources),
+and the procedures to
+[share a credential with accounts](site/configure/provider-credentials.md#share-a-credential-with-accounts)
+and to
+[send environment credential requests to an approved origin](site/configure/provider-credentials.md#send-environment-credential-requests-to-an-approved-origin).
+
+Starport checks `STARPORT_<PROVIDER>_<FIELD>` first, then the conventional
+names of the catalog. For example, `STARPORT_OPENAI_API_KEY` comes before
+`OPENAI_API_KEY`. An explicitly empty or invalid selected value stops
+resolution.
 
 `STARPORT_CREDENTIAL_SOURCES_ALLOW_STARMAP_FALLBACK=true` permits
 `STARMAP_<PROVIDER>_<FIELD>` as the last inference fallback. The default is
-`false`. Enable it only when the acquisition account may also pay for inference.
-Explicit inference references precede environment discovery.
+`false`. Turn it on only when the acquisition account can also pay for
+inference. An explicit inference reference comes before environment discovery.
 
-Retained installations compare the previous conventional-first selection with
+A retained installation compares the earlier conventional-first selection with
 the new selection before migration. Different complete credential profiles
 block that provider until an operator selects explicit references or removes
-the conflicting variables. Other providers can remain available.
+the conflicting variables. Other providers stay available.
 
 Accepted policy versions persist under
-`<state-root>/credentials/inference/<instance-id>/`. These private records
-contain owner and policy identifiers, not credential values. Restart preserves
-accepted decisions. Invalid records refuse initialization. Development scratch
-mode uses ephemeral policy.
+`<state-root>/credentials/inference/<instance-id>/`. These private records hold
+owner and policy identifiers, not credential values. A restart keeps the
+accepted decisions. An invalid record refuses initialization. Scratch
+development mode uses a policy that it does not keep.
 
-Request routing reads cached credential material.
-Credential resolution reads policy files and secret sources.
-
-Initialization creates gateway security and identity state. It never selects
-or writes provider inference credential material. Runtime credential
-resolution uses the catalog contract.
-
-Starmap catalog acquisition uses an independent credential plane. Starport
-never copies an acquisition credential into an inference request.
+Request routing reads cached credential material. Credential resolution reads
+policy files and secret sources. Initialization never selects or writes
+provider inference credential material. Starmap catalog acquisition uses an
+independent credential plane, and Starport never copies an acquisition
+credential into an inference request.
 
 ### Automatic discovery and refresh
 
-During startup, Starport resolves each provider from its ordered
-catalog-declared inference profiles. Deployment-owned material can come from a
-static environment value, an explicit secret reference, or a catalog-declared
-default cloud credential chain. An authentication-free profile needs no
-material. A missing or failed provider credential does not block other
-providers, account BYOK, or gateway readiness.
+During startup, Starport resolves each provider from its ordered inference
+profiles in the catalog. Material can come from a static environment value, an
+explicit secret reference, or a default cloud credential chain that the catalog
+declares. A profile with no authentication needs no material. A missing or
+failed provider credential does not block other providers, account BYOK, or
+gateway readiness.
 
 The provider reconciler repeats this work every minute by default. Set
 `STARPORT_CREDENTIAL_SOURCES_RECONCILE_INTERVAL` to another nonnegative
-duration. Set it to `0s` to disable interval reconciliation. The
-`STARPORT_CREDENTIAL_SOURCES_RECONCILE_TIMEOUT` value bounds one source
-operation.
+duration, or to `0s` to turn off interval reconciliation.
+`STARPORT_CREDENTIAL_SOURCES_RECONCILE_TIMEOUT` bounds one source operation.
 
-An administrator can inspect the secret-free state or trigger the same shared
-reconciliation work:
+An administrator can read the state, which holds no secret, or start the same
+reconciliation:
 
 ```bash
 curl --fail-with-body \
-  -H "Authorization: Bearer $STARPORT_API_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/providers
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/providers"
 
-curl --fail-with-body \
-  -X POST \
-  -H "Authorization: Bearer $STARPORT_API_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/providers/refresh
+curl --fail-with-body -X POST \
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/providers/refresh"
 ```
 
-The status response separates compiled adapter support, operator credential
-state, and offering availability. It contains stable reason codes and no
-credential material. A manual refresh returns revision numbers, whether the
-runtime changed, configured provider IDs, and a failure count. Concurrent
-manual and scheduled refreshes share one operation. Request cancellation
-cancels that caller's wait and any source work that it owns.
+The status response keeps compiled adapter support, operator credential state,
+and offering availability separate. It holds stable reason codes and no
+credential material. The read needs the `admin` or `admin:read` scope. A manual
+refresh returns revision numbers, whether the runtime changed, the configured
+provider IDs, and a failure count. A manual refresh and a scheduled refresh
+that run at the same time share one operation. A request cancellation cancels
+the wait of that caller and the source work that it owns.
 
-Starport does not send a billable provider request during discovery. A
-resolved credential becomes `ready` before a provider accepts it. The
-first inference result can change credential state to authentication,
-permission, quota, or billing failure. Offering failures remain separate.
+Starport sends no billable provider request during discovery. A resolved
+credential becomes `ready` before a provider accepts it. The first inference
+result can change the credential state to an authentication, permission,
+quota, or billing failure. Offering failures stay separate.
 
 A running Starport process does not receive environment changes from another
 process. Restart Starport after you change an environment value. File and
-remote secret sources can return new material during scheduled or manual
-refreshes. The resolver keeps cache hits off the network and uses the source
-lifecycle for renewal and expiry.
+remote secret sources can return new material during a scheduled or manual
+refresh.
 
 ### Direct secret sources
 
@@ -968,116 +892,34 @@ For each catalog field, Starport derives a product name such as
 export STARPORT_OPENAI_API_KEY_REFERENCE='aws-secrets-manager:starport/openai#api-key'
 ```
 
-This table defines the supported reference resources and source
-authentication:
-
-| Backend | Resource | Source authentication |
-| --- | --- | --- |
-| `gcp-secret-manager` | `projects/PROJECT/secrets/SECRET` or `projects/PROJECT/locations/LOCATION/secrets/SECRET` | Google Application Default Credentials |
-| `azure-key-vault` | `https://VAULT_HOST/secrets/SECRET` | `DefaultAzureCredential` |
-| `aws-secrets-manager` | A secret name or ARN | AWS default credential chain |
-| `vault` | `MOUNT/PATH` for a KV v2 secret | Vault client environment |
-| `openbao` | `MOUNT/PATH` for a KV v2 secret | OpenBao client environment |
-
-The full grammar is
-`backend:resource?version=VERSION#field`. The version is optional. A
-`#field` suffix selects one exact top-level JSON string from Google, Azure, or
-AWS. Without a field, these sources preserve the complete scalar payload.
-Vault and OpenBao select one exact string field. Without `#field`, their KV v2
-record must contain exactly one string value.
-
-For Google, `VERSION` is a version number or alias. For Azure, it is the secret
-version. For AWS, it is `VersionId`. Vault and OpenBao require a positive KV v2
-version number.
-
-Quote a reference that contains `#field` in a shell or environment file.
-
-An explicit reference precedes conventional and product environment values.
-It fails closed by default. To use ambient discovery only when the direct
-source reports `not_configured`, set the derived fallback name to `true`:
-
-```bash
-export STARPORT_OPENAI_API_KEY_REFERENCE_FALLBACK_AMBIENT=true
-```
-
-Denied access, invalid material, source unavailability, timeout, and
-cancellation never fall back. A reference contains resource identity only. It
-must not contain credentials for the secret store. Starport uses the store's
-default identity chain or client environment for that authentication.
-
-Use `env:NAME` when an operator-chosen environment variable must override the
-catalog's conventional ambient discovery. For example, this value makes
-`TEAM_OPENAI_API_KEY` authoritative even when `OPENAI_API_KEY` is also set:
-
-```bash
-export TEAM_OPENAI_API_KEY="replace-with-provider-inference-key"
-export STARPORT_OPENAI_API_KEY_REFERENCE='env:TEAM_OPENAI_API_KEY'
-```
-
-The selected explicit value must satisfy the catalog field contract. Starport
-does not continue to an ambient value after an invalid explicit value. Set
-`STARPORT_OPENAI_API_KEY_REFERENCE_FALLBACK_AMBIENT=true` only if an absent
-`TEAM_OPENAI_API_KEY` can fall back to conventional discovery.
-
-Use `file:/absolute/path` for a mounted or projected secret. The file must be a
-nonempty regular file no larger than 1 MiB. Starport preserves every byte and
-does not trim a trailing newline. The resolver detects these replacement
-patterns without depending only on modification time:
-
-- An in-place rewrite.
-- An atomic file replacement or rename.
-- A symbolic-link target swap.
-- A Kubernetes projected-volume `..data` symbolic-link swap.
-- Mounted-content replacement by a CSI driver.
-- A secret-agent rerender that replaces the file.
-
-Use a new material version for a deliberate rotation. Concurrent resolutions
-share one refresh operation. A cache hit makes no file or network request.
-Environment values that a wrapper injects belong to that child process. Restart
-the process to receive a changed value unless the wrapper owns a supervised
-restart policy.
-
-### Secret-manager command wrappers
-
-These wrappers can inject the catalog-declared conventional names, such as
-`OPENAI_API_KEY`, without a Starport-specific integration. Authenticate and
-select the wrapper project or environment first. Then use one of these verified
-forms:
-
-```bash
-# Doppler
-doppler run -- starport serve
-
-# 1Password: .env.starport contains NAME=op://vault/item/field references
-op run --env-file="./.env.starport" -- starport serve
-
-# Infisical
-infisical run -- starport serve
-```
-
-See the official command references for
-[Doppler](https://docs.doppler.com/docs/cli),
-[1Password](https://www.1password.dev/cli/reference/commands/run), and
-[Infisical](https://infisical.com/docs/cli/commands/run). Apply each product's
-least-privilege workload authentication and production lifecycle guidance.
+[Secret references](site/configure/secret-references.md) gives the
+[reference grammar](site/configure/secret-references.md#reference-grammar), the
+[file references](site/configure/secret-references.md#file-references), the
+[failure behavior](site/configure/secret-references.md#failure-behavior), and the
+[command wrappers](site/configure/secret-references.md#command-wrappers) for
+Doppler, 1Password, and Infisical. An explicit reference comes before the
+conventional and product environment values, and it fails closed by default.
+`<NAME>_REFERENCE_FALLBACK_AMBIENT=true` permits ambient discovery only when
+the direct source reports `not_configured`. A reference holds the resource
+identity only, never the credentials of the secret store.
 
 Vault uses its standard client environment, such as `VAULT_ADDR`,
 `VAULT_TOKEN`, and `VAULT_NAMESPACE`. OpenBao uses `BAO_ADDR`, `BAO_TOKEN`, and
 `BAO_NAMESPACE`.
 
-Starport resolves a direct reference before inference uses the material. It
-caches the result in memory and refreshes it through the credential lifecycle.
-A cache hit does not contact the secret store. By default, the next resolution
-after five minutes refreshes direct-source material. Set
-`STARPORT_CREDENTIAL_SOURCES_REMOTE_REFRESH_INTERVAL` to a different positive
-duration. Starport never logs or serializes the returned material.
+Starport caches the result of a direct reference in memory and refreshes it
+through the credential lifecycle. A cache hit does not contact the secret
+store. By default, the next resolution after five minutes refreshes the
+material. Set `STARPORT_CREDENTIAL_SOURCES_REMOTE_REFRESH_INTERVAL` to a
+different positive duration. Starport never logs or serializes the material.
 
-Stored account and shared credentials use a separate managed memory cache.
-Warm reads do not fetch encrypted records or derive encryption keys.
-Background refresh checks record revisions and shared grants. Unchanged records reuse decrypted material.
-
-Local changes revoke existing handles. Each handle keeps its original validity deadline after refresh.
-The gateway checks validity before applying credentials and before the HTTP attempt.
+Stored account and shared credentials use a separate managed memory cache. A
+warm read does not fetch encrypted records or derive encryption keys. A
+background refresh checks record revisions and shared grants, and an unchanged
+record reuses its decrypted material. A local change revokes the existing
+handles. Each handle keeps its original validity deadline after a refresh. The
+gateway checks validity before it applies credentials and before the HTTP
+attempt.
 
 Configure these limits with the `STARPORT_CREDENTIAL_SOURCES_MANAGED_` prefix:
 
@@ -1086,243 +928,214 @@ Configure these limits with the `STARPORT_CREDENTIAL_SOURCES_MANAGED_` prefix:
 | `ENTRIES` | `1024` | Maximum resident selections |
 | `SECRET_BYTES` | `16777216` | Maximum retained credential field bytes |
 | `CONCURRENT_LOADS` | `4` | Maximum simultaneous source loads |
-| `TENANT_CONCURRENT_LOADS` | `2` | Maximum simultaneous loads per account scope |
+| `TENANT_CONCURRENT_LOADS` | `2` | Maximum simultaneous loads for each account scope |
 | `VALIDITY` | `5s` | Maximum age of a validated record snapshot |
 | `LOAD_TIMEOUT` | `4s` | Deadline for one source load, including key derivation |
 | `IDLE` | `1m` | Retention limit for unused selections |
 | `REFRESH_INTERVAL` | `1s` | Background refresh scan period |
 
-Validity cannot exceed five minutes. Load timeout and refresh interval must be shorter than validity.
-Idle retention must cover validity. Tenant concurrency cannot exceed global concurrency.
-
-All limits must be positive. Capacity refusals are retryable and do not select another credential role.
-A disconnected replica refuses expired selections. It must read current storage before using them again.
+All limits must be positive. Validity cannot be more than five minutes. The
+load timeout and the refresh interval must be shorter than the validity. The
+idle retention must cover the validity. The tenant concurrency cannot be more
+than the global concurrency. A capacity refusal is retryable and does not
+select another credential role. A disconnected replica refuses expired
+selections until it reads current storage.
 
 Vertex AI needs a project ID, one location, and Google Application Default
 Credentials:
 
 ```bash
-export GOOGLE_CLOUD_PROJECT="replace-with-project-id"
+export GOOGLE_CLOUD_PROJECT="<project-id>"
 export GOOGLE_CLOUD_LOCATION="us-central1"
 ```
 
-Azure OpenAI needs a resource base URL. Select Azure
-`DefaultAzureCredential` with this value:
+Azure OpenAI needs a resource base URL. This value selects Azure
+`DefaultAzureCredential`:
 
 ```bash
-export AZURE_OPENAI_ENDPOINT="https://replace-with-resource.openai.azure.com"
+export AZURE_OPENAI_ENDPOINT="https://<resource-name>.openai.azure.com"
 ```
 
-Set `AZURE_OPENAI_API_KEY` to select the catalog's static API-key profile.
-Without that key, Starport uses the catalog's `azure-default` profile. Starport
-refreshes default bearer tokens before expiry. Request cancellation also
+Set `AZURE_OPENAI_API_KEY` to select the static API key profile of the catalog.
+Without that key, Starport uses the `azure-default` profile of the catalog, and
+it refreshes the bearer tokens before expiry. A request cancellation also
 cancels credential acquisition.
 
-Ollama uses the catalog default `OLLAMA_BASE_URL` value when the environment
-does not set it. You do not need a provider-specific CLI flag.
+Ollama uses the catalog default `OLLAMA_BASE_URL` when the environment does not
+set it.
 
-Starmap owns the model catalog. Only offerings from the active Starmap
-generation and configured adapters are routable. A Starmap acquisition failure
-does not add a static model list.
+Only offerings from the active Starmap generation and the configured adapters
+are routable. A Starmap acquisition failure does not add a static model list.
 
-### The three provider credential sources
+### Credential sources and readiness
 
-A request can be paid for out of three places. Two of them are the operator's
-money and one is the account's. Only the last is BYOK.
+Three sources can pay for a request: an `environment` credential and a
+`shared` credential belong to the operator, and a `byok` credential belongs to
+an account. Only the last is BYOK. An environment credential cannot change over
+HTTP, because it lives in the process that the operator started.
 
-| Source | Owner | Where it lives | Applied by |
-| --- | --- | --- | --- |
-| `environment` | the operator | this process's environment | starting the process |
-| `gateway` | the operator | encrypted storage, scope `*` | `PUT /api/v1/providers/{provider}/credentials`, or the provider screen |
-| `byok` | an account | encrypted storage, scope `account:<id>` | `PUT /api/v1/accounts/{account_id}/byok/{provider}`, or the account screen |
+The chat composer, the compare view, and each model page state the chat
+readiness of the model:
 
-A **gateway credential** is deployment-wide: every account a strategy permits
-can spend it. It is read-only from no route — an operator applies and rotates
-it over HTTP without restarting — and it is not BYOK. An **environment
-credential** cannot be changed over HTTP at all, because it lives in the
-process the operator started.
+- `ready`: a provider that serves the model for chat completions holds a usable
+  operator credential. The statement names that provider.
+- `no credential`: no such provider holds one.
+- `not known`: the key cannot read `GET /api/v1/admin/providers`.
 
-`GET /api/v1/providers/status` reports the environment plane only. The console
-shows all three on the provider screen: what the environment holds, what the
-operator applied, and which plane actually paid over the last hour.
+Readiness counts operator credentials only, so an account BYOK credential does
+not make a model ready. The models list keeps each catalog model, also a model
+with no usable credential.
 
-The chat composer, the compare view, and each model page state chat
-readiness for the model. Readiness is `ready` when a provider that serves the
-model for chat completions holds a usable operator credential, and the
-statement names that provider. It is `no credential` when no such provider
-holds one. It is `not known` for a key that cannot read
-`GET /api/v1/admin/providers`. Readiness counts operator credentials only, so
-an account BYOK credential does not make a model ready. The models list keeps
-every catalog model, also a model with no usable credential.
-
-### Choosing between them
-
-An account's `provider_credential_strategy` decides the order. Set it on the
-account, or on one gateway API key's metadata to narrow the account's:
-
-- `operator_first`: environment, then gateway, then the account's own BYOK.
-- `byok_first`: the account's own BYOK, then environment, then gateway.
-- `byok_only`: the account's own BYOK alone.
-
-The default is `operator_first`. `byok_only` is how an operator withholds the
-deployment's money from an account: it reads no operator plane and its external
+An account `credential_strategy` sets the order: `operator_first` (the
+default), `byok_first`, or `byok_only`. A gateway API key can narrow the
+strategy of its account with `provider_credential_strategy` in its metadata,
+and Starport refuses a key that would widen it. With `byok_only`, the external
 missing-credential error is the same whether an operator credential exists or
-not. A key may narrow its account's strategy and is refused if it would widen
-it, so stamping a key cannot buy back a plane the account was denied.
+not.
 
-Starport advances to the next source only when material is not configured or
+Starport advances to the next source only when material is not configured, or
 when the provider reports an authentication, permission, quota, billing, or
-rate-limit failure. Timeout, cancellation, and internal failures are terminal.
-Each advance uses the existing total attempt budget. It does not create a
-provider-health failure or a hidden retry budget, and an account's own BYOK
-failure never moves shared provider state.
+rate-limit failure. A timeout, a cancellation, and an internal failure are
+terminal. Each advance uses the existing total attempt budget. It creates no
+provider-health failure and no hidden retry budget, and a failure of the own
+BYOK credential of an account never moves shared provider state.
 
-Every usage record names the source that paid, as `credential_source`. That is
-how an operator sees an account drawing on the deployment's credential rather
-than its own.
+Each usage record names the source that paid, as `credential_source`.
 
 `STARPORT_CATALOG_ACQUISITION_ENABLED` and
 `STARPORT_CATALOG_ACQUISITION_INTERVAL` control Starmap provider observation.
-They update catalog facts. They do not control inference credential
-reconciliation.
-Use `STARPORT_CATALOG_WORKSPACE_PATH` for reviewed account facts, such as
-Azure deployment names and local Ollama model mappings. Those facts enter a
-durable Starmap generation before Starport makes the adapter routable.
+They update catalog facts and do not control inference credential
+reconciliation. Put reviewed account facts, such as Azure deployment names and
+local Ollama model mappings, in `STARPORT_CATALOG_WORKSPACE_PATH`. Those facts
+enter a durable Starmap generation before Starport makes the adapter routable.
 
-### Approve a different inference origin
-
-Set `STARPORT_<PROVIDER>_INFERENCE_BASE_URL` to send inference requests for one
-provider to an origin that you approve, such as a relay. The provider part of
-the name is the catalog provider ID in upper case. Change each hyphen to an
-underscore.
-
-```bash
-STARPORT_OPENAI_INFERENCE_BASE_URL=https://relay.example.com
-```
-
-The value replaces the catalog base URL. Starport adds each catalog endpoint
-path to it, so do not repeat a path segment that the catalog paths contain. For
-OpenAI, the example above sends chat completions to
-`https://relay.example.com/v1/chat/completions`.
-
-Startup stops with an error when the value has one of these problems:
-
-- It is not an absolute URL, or it contains a template variable.
-- It contains user information, a query, or a fragment.
-- It uses `http` for a host that is not local or private.
-- It uses a scheme other than `https` or `http`.
-- It names a provider whose endpoints use catalog bindings.
-
-Starport permits plain `http` only for `localhost` and for loopback, private,
-and link-local addresses. The error names the setting but does not show its value.
-Startup reads the setting once. A catalog refresh does not change the approved
-origin.
-
-The setting has two limits. It applies only to environment credentials.
-Gateway credentials and account BYOK credentials always go to the catalog
-origin, so the approved origin never receives them. The setting also does not
-apply to a provider whose endpoints use catalog bindings, such as Azure OpenAI
-or Ollama. Set the binding fields of that provider, such as `OLLAMA_BASE_URL`.
+`STARPORT_<PROVIDER>_INFERENCE_BASE_URL` sends the inference requests of one
+provider to an approved origin. It applies only to environment credentials.
+Shared and account BYOK credentials always go to the catalog origin. The
+setting does not apply to a provider whose endpoints use catalog bindings, such
+as Azure OpenAI or Ollama. Startup reads the setting one time, and a catalog
+refresh does not change the approved origin.
 
 ## Catalog Configuration
 
 Starport reads one connected Starmap runtime. A deployment names one source
-kind. The runtime holds a candidate, Starport validates that candidate against
-its own routes, and the accepted head advances under a lease epoch. The
-[deployment topologies guide](DEPLOYMENT-TOPOLOGIES.md) maps the five
-topologies onto the settings below.
+kind. Starport validates each new generation that the runtime holds against its
+own routes, and the accepted head advances under a lease epoch.
+[Catalog source topologies](site/architecture/topologies.md) maps the
+topologies onto the settings below, and
+[Starport deployment topologies](DEPLOYMENT-TOPOLOGIES.md) gives the sizing
+notes.
 
 The five source kinds are `public`, `github`, `starmap`, `file`, and
 `embedded`. A private source never falls back to the public channel. The
 selected kind reaches Starmap exactly as the operator named it, and startup
-fails rather than reads another source.
+fails before it reads another source.
 
 Catalog-acquisition credentials stay separate from inference credentials.
 `STARPORT_CATALOG_SOURCE_API_KEY` speaks the Starmap protocol, and
 `STARPORT_CATALOG_SOURCE_TOKEN` reads a GitHub release. Neither one pays a
 provider. Configuration inspection redacts both values and the source URL.
 
+Under shared management, the deployment-scope catalog settings come from the
+shared revision. `starport config apply` commits the complete explicit local
+deployment configuration as the next revision, so supply each intended value.
+Refer to
+[Change shared catalog settings](site/configure/precedence.md#change-shared-catalog-settings).
+
 ### Catalog acquisition credentials
 
-Provider acquisition reads the checked configuration sources that the loader selects.
-It checks `STARPORT_CATALOG_<PROVIDER>_<FIELD>`, `STARMAP_<PROVIDER>_<FIELD>`, `STARPORT_<PROVIDER>_<FIELD>`, then conventional names from the catalog.
-An explicit empty or invalid selected value stops fallback.
-Inference credentials and account BYOK records remain outside this resolver.
+Provider acquisition reads the checked configuration sources that the loader
+selects. It checks `STARPORT_CATALOG_<PROVIDER>_<FIELD>`,
+`STARMAP_<PROVIDER>_<FIELD>`, `STARPORT_<PROVIDER>_<FIELD>`, and then the
+conventional names of the catalog. An explicit empty or invalid selected value
+stops the fallback. Inference credentials and account BYOK records stay
+outside this resolver.
 
 Select a secret source with `STARPORT_CATALOG_<PROVIDER>_<FIELD>_REFERENCE`.
-For example, `STARPORT_CATALOG_OPENAI_API_KEY_REFERENCE=env:CATALOG_OPENAI_KEY` selects a deployment environment value.
-A `file:` reference selects a private secret file.
+For example, `STARPORT_CATALOG_OPENAI_API_KEY_REFERENCE=env:CATALOG_OPENAI_KEY`
+selects a deployment environment value, and a `file:` reference selects a
+private secret file. Direct secret managers use the Starmap acquisition
+reference formats. An unavailable selected reference stops acquisition for that
+provider. The matching `_REFERENCE_FALLBACK_AMBIENT=true` setting permits a
+fallback only when the source reports no configured value. It does not permit
+a fallback after an authentication, validation, or revocation error.
 
-Direct secret managers use the Starmap acquisition reference formats.
-An unavailable selected reference stops acquisition for that provider.
-The corresponding `_REFERENCE_FALLBACK_AMBIENT=true` setting permits fallback only when the source reports no configured value.
-It does not permit fallback after authentication, validation, or revocation errors.
-
-Persistent installations retain policy records under `<state root>/credentials/catalog/<instance ID>`.
-The file inventory reports this directory as `credential-policy` with owner-only access.
-On upgrade, different old and new credential profiles cause a provider-specific conflict.
-An explicit catalog reference or removal of the conflicting variable resolves that choice.
-The resolver retains acceptance across restart without storing credential values in policy records.
-Development sessions use the current policy without persistent policy history.
+A persistent installation keeps policy records under
+`<state root>/credentials/catalog/<instance ID>`. The file inventory reports
+this directory as `credential-policy` with owner-only access. On upgrade,
+different old and new credential profiles cause a conflict for that provider.
+An explicit catalog reference or the removal of the conflicting variable
+resolves the conflict. The policy records keep the acceptance across a restart
+and hold no credential values. A development session uses the current policy
+and keeps no policy history.
 
 ### The catalog settings
 
 | Name | Default | Valid values | Interactions |
 | --- | --- | --- | --- |
 | `STARPORT_CATALOG_SOURCE` | `public` | `public`, `github`, `starmap`, `file`, `embedded` | `starmap` and `file` each need a source URL. Another value fails startup. |
-| `STARPORT_CATALOG_SOURCE_URL` | empty | Safe source endpoint, or the file identity for the `file` kind | Required for `starmap` and for `file`. A `github` source treats it as an optional API base override, and the `public` and `embedded` kinds ignore it. A non-loopback endpoint uses HTTPS with a valid certificate chain, and it holds the versioned path, normally `/api/v1`. |
-| `STARPORT_CATALOG_SOURCE_API_KEY` | empty | Starmap protocol credential | Starport sends it as `X-API-Key` to a `starmap` source. It is not a provider inference credential. |
+| `STARPORT_CATALOG_SOURCE_URL` | empty | Safe source endpoint, or the file identity for the `file` kind | Required for `starmap` and for `file`. A `github` source treats it as an optional API base override, and the `public` and `embedded` kinds ignore it. A non-loopback endpoint uses HTTPS with a valid certificate chain, and it holds the versioned path, normally `/api/v1`. For a `file` source, use an absolute path, or set `STARPORT_RELATIVE_PATH_BASE=config` to anchor a relative path under the configuration root. |
+| `STARPORT_CATALOG_SOURCE_API_KEY` | empty | Starmap protocol credential | Starport sends it as `Authorization: Bearer <key>` to a `starmap` source. It is not a provider inference credential. When the source answers `401` or `403`, the subscription stops. Correct the key and restart the gateway. |
 | `STARPORT_CATALOG_SOURCE_REPOSITORY` | `agentstation/starmap` | GitHub repository | Read by the `public` and `github` kinds. |
-| `STARPORT_CATALOG_SOURCE_CHANNEL` | `catalog/v1` | Attested channel name | Read by the `public` and `github` kinds. |
+| `STARPORT_CATALOG_SOURCE_CHANNEL` | `catalog/v2` | Attested channel name | Read by the `public` and `github` kinds. |
 | `STARPORT_CATALOG_SOURCE_SIGNER_WORKFLOW` | empty | Expected GitHub workflow identity | An empty value selects the publisher preset. |
-| `STARPORT_CATALOG_SOURCE_TOKEN` | empty | GitHub API token | Raises the hourly ceiling from 60 for each egress address to 5,000 for each token. It also reads a private repository. |
-| `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` | `1h` | Nonnegative duration | Each polling hop adds one interval to the freshness age. A push hop adds none. |
-| `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | `prefer_source` | `prefer_source`, `require_source`, `require_authority` | `prefer_source` starts on the embedded baseline and adopts the source at the first successful read. `require_source` reads the source once at open and fails startup when that read fails. `require_authority` keeps diagnostics available and requires current authority permission before new inference. |
-| `STARPORT_CATALOG_SOURCE_AUTHORITY_ID` | empty | Stable authority identity | Required with `require_authority`; rejected with another startup policy. The source must be `starmap` and acquisition must be disabled. |
-| `STARPORT_CATALOG_SOURCE_POLICY_ID` | empty | Stable policy identity within the authority | Required with `require_authority`; rejected with another startup policy. Both identities must exactly match the configured upstream authority. |
+| `STARPORT_CATALOG_SOURCE_TOKEN` | empty | GitHub API token | A personal access token moves requests from 60 an hour for each IP address to the 5,000 an hour of the token's user, which app requests for that user share. It also reads a private repository. |
+| `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` | `1h` | Nonnegative duration | Each polling hop adds one interval to the freshness age. A push hop adds none. A value of `0` with a source that reports no changes runs no source worker, so no automatic read occurs. |
+| `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | `prefer_source` | `prefer_source`, `require_source`, `require_authority`, `prefer_local` | `prefer_source` starts on the embedded baseline and adopts the source at the first successful read. `require_source` fails startup when the instance has no source state. With automatic source reads off, each instance, a follower too, needs retained source state. With automatic reads on, an instance that holds or takes the refresh lease reads the source one time at open, and a failed read fails startup even with retained state. A follower that does not get the lease skips that read. A generation pin skips the check. `require_authority` keeps diagnostics available and requires current authority permission before new inference. `prefer_local` starts from the retained catalog, or from the embedded baseline when no catalog is retained. It does not stop the source worker. With the default `STARPORT_CATALOG_SOURCE_REFRESH_MODE=automatic`, the worker reads the source after the startup spread when the retained source layer is missing or old. It then reads at each poll interval, or when the source reports a change. Set `STARPORT_CATALOG_SOURCE_REFRESH_MODE=manual` to apply a source generation only on an explicit refresh. |
+| `STARPORT_CATALOG_SOURCE_AUTHORITY_ID` | empty | Stable authority identity | Required with `require_authority`. Rejected with another startup policy. The source must be `starmap` and acquisition must be off. |
+| `STARPORT_CATALOG_SOURCE_POLICY_ID` | empty | Stable policy identity within the authority | Required with `require_authority`. Rejected with another startup policy. Both identities must exactly match the configured upstream authority. |
 | `STARPORT_CATALOG_SOURCE_MAX_AGE` | `6h` | Nonnegative duration | The served-catalog age at which this instance counts its catalog as stale. A negative value fails startup. The runtime grades the channel `warn` above this age and `critical` above five thirds of it. The default gives `6h` warn and `10h` critical. |
 | `STARPORT_CATALOG_SOURCE_MAX_HOPS` | `8` | Positive integer | Bounds the publication chain of a `starmap` source. Zero fails startup. |
-| `STARPORT_CATALOG_ACQUISITION_ENABLED` | `true` | `true`, `false` | A false value stops every automatic observation, and only an admin refresh then moves the catalog. |
+| `STARPORT_CATALOG_ACQUISITION_ENABLED` | `true` | `true`, `false` | A false value stops scheduled acquisition only. The source refresh worker continues to read the source. Set `STARPORT_CATALOG_SOURCE_REFRESH_MODE=manual` to stop automatic source reads too. An explicit refresh can still run the permitted acquisition sources. To observe no provider at all, also set `STARPORT_CATALOG_ACQUISITION_SOURCES=` to an explicit empty value. Offline mode and internal authority continue to restrict explicit acquisition. |
 | `STARPORT_CATALOG_ACQUISITION_INTERVAL` | `4h` | Nonnegative duration | `0s` means one observation at startup and no repeat. It has no effect while acquisition is off. |
-| `STARPORT_CATALOG_WORKSPACE_PATH` | empty | Directory path | Holds the catalog files an operator supplies. It is never the state directory. |
-| `STARPORT_CATALOG_STATE_DIR` | empty | Directory path | Names the process-local runtime state root. An empty value resolves to the user state directory. Startup refuses a value equal to the workspace path. |
-| `STARPORT_CATALOG_STARTUP_SPREAD` | `15m` | Nonnegative duration | Spreads the first source read of a fleet, so many instances that start together do not ask at one moment. |
+| `STARPORT_CATALOG_WORKSPACE_PATH` | empty | Directory path | Holds the catalog files that an operator supplies. It is never the state directory. |
+| `STARPORT_CATALOG_STATE_DIR` | empty | Directory path | Names the process-local runtime state root. An empty value resolves to `<state>/catalog/runtime/<instance>`, where `<state>` is the platform state directory and `<instance>` is `STARPORT_INSTANCE_ID` (default `default`). The [path reference](site/configure/paths.md) gives the roots of each platform. Startup refuses a value equal to the workspace path. |
+| `STARPORT_CATALOG_STARTUP_SPREAD` | `15m` | Nonnegative duration | Spreads the first source read of a fleet, so that many instances that start together do not ask at one moment. |
 | `STARPORT_CATALOG_TRANSFER_IDLE_TIMEOUT` | `2m` | Positive duration | Ends a transfer that stops making progress. It does not bound a stream subscription. |
 | `STARPORT_CATALOG_TRANSFER_MAX_DURATION` | `60m` | Positive duration | Bounds one complete body transfer. Zero fails startup, because a transfer with no bound never ends. |
-| `STARPORT_CATALOG_REFRESH_TIMEOUT` | `0s` | Nonnegative duration | An added cap on one refresh run. `0s` adds no cap, and the two transfer bounds alone end a run that does not progress. |
+| `STARPORT_CATALOG_REFRESH_TIMEOUT` | `0s` | Nonnegative duration | An added limit on one refresh run. `0s` adds no limit, and the two transfer bounds alone end a run that does not progress. |
 
 ### Internal authority qualification
 
-The `require_authority` policy binds catalog permission to one authority and policy identity.
-An embedded catalog can supply diagnostics at cold startup, but it cannot grant inference permission.
-Cached responses and each new provider attempt require permission for the accepted catalog.
-An already admitted stream can finish after permission expires or a known withdrawal.
-New requests, retries, queued batch lines, and cache delivery require current permission.
+The `require_authority` policy binds catalog permission to one authority and
+policy identity. An embedded catalog can supply diagnostics at cold startup,
+but it cannot give inference permission. Cached responses and each new
+provider attempt need permission for the accepted catalog. An admitted stream
+can finish after permission expires or after a known withdrawal. New requests,
+retries, queued batch lines, and cache delivery need current permission.
 
-Completed catalog operations report `permission_at_completion`.
-Its `new_attempts_allowed` field records catalog permission when the operation ended.
-Credentials, budgets, and routing rules can still refuse an attempt.
+A completed catalog operation reports `permission_at_completion`. Its
+`new_attempts_allowed` field records the catalog permission when the operation
+ended. Credentials, budgets, and routing rules can still refuse an attempt. Its
+`admitted_streams_may_finish` field reports that a catalog withdrawal does not
+cancel admitted streams. These fields also appear after a failed replacement
+that keeps catalog metadata. They describe the completed operation. Read the
+current catalog status for the current permission.
 
-Its `admitted_streams_may_finish` field reports that catalog withdrawal does not cancel admitted streams.
-These fields also appear after a failed replacement that retains catalog metadata.
-They describe the completed operation. Read current catalog status for current permission.
+Starport permits at most four current, retained, or prepared runtime
+generations. An update that reaches this limit reports
+`runtime_generation_capacity` before durable catalog acceptance. Retained
+requests can finish. Retry the update after a retained request releases its
+generation. A permission withdrawal still blocks new inference while the
+replacement waits for capacity.
 
-Starport permits at most four current, retained, or prepared runtime generations.
-An update that reaches this limit reports `runtime_generation_capacity` before durable catalog acceptance.
-Retained requests can finish. Retry the update after a retained request releases its generation.
-A permission withdrawal still blocks new inference while replacement waits for capacity.
+Authority mode needs current permission and qualified clock evidence before it
+permits inference. The permission clock is disabled by default. Select
+`native` only after you qualify the host time service and its error bounds.
+Starmap validates those bounds and owns the background monitor. Startup and
+shutdown manage that monitor with the catalog runtime.
 
-Authority mode needs current permission and qualified clock evidence before it permits inference.
-The permission clock defaults to disabled. Select `native` only after qualifying the host time service and its error bounds.
-Starmap validates those bounds and owns the background monitor. Startup and shutdown manage that monitor with the catalog runtime.
+A failed observation clears the cached clock evidence. Diagnostics stay
+available while new inference waits for valid permission and clock evidence.
+Permission checks read the cached sample and the elapsed counter. They do not
+query the time service.
 
-Failed observations clear cached clock evidence. Diagnostics remain available while new inference waits for valid permission and clock evidence.
-Permission checks read the cached sample and elapsed counter. They do not query the time service.
-
-All clock settings belong to one node and require restart after a change.
-The loader reads the same names with a `STARMAP_` prefix as fallback aliases.
-Process environment values precede file values. Within each source, the `STARPORT_` name precedes its `STARMAP_` alias.
-An explicit empty value does not select an alias. Changing the catalog source does not change clock settings.
+All clock settings belong to one node and need a restart after a change. The
+loader reads the same names with a `STARMAP_` prefix as fallback aliases.
+Process environment values come before file values. Within each source, the
+`STARPORT_` name comes before its `STARMAP_` alias. An explicit empty value
+does not select an alias. A change of the catalog source does not change the
+clock settings.
 
 | Name | Default | Required bound in native mode |
 | --- | --- | --- |
@@ -1335,21 +1148,19 @@ An explicit empty value does not select an alias. Changing the catalog source do
 | `STARPORT_CATALOG_PERMISSION_CLOCK_WINDOWS_MAX_SOURCE_DRIFT_PPM` | unset | Windows source rate error, positive and below one million parts per million |
 | `STARPORT_CATALOG_PERMISSION_CLOCK_WINDOWS_SOURCE_UNCERTAINTY` | unset | Additional Windows source error, positive and at most thirty seconds |
 
-Windows requires all three Windows bounds. Other supported hosts can accept a complete Windows profile in shared configuration.
-Configuration validation does not prove the declared bounds. The deployment must qualify its time service separately.
-The production catalog plan retains platform qualification, delivery checks, and merge evidence.
+Windows needs all three Windows bounds. Other supported hosts can accept a
+complete Windows profile in shared configuration. Configuration validation does
+not prove the declared bounds. The deployment must qualify its time service.
 
 ### The removed catalog settings
 
-The local-or-remote catalog choice is gone. One connected runtime reads one
-source, so the names that selected a remote publication and a separate local
-refresh schedule carry no meaning. A removed name has no runtime alias.
-Startup fails and names the replacement, because a silent skip would leave an
-operator believing a setting still applies.
+One connected runtime reads one source, so the names that selected a remote
+publication and a separate local refresh schedule have no meaning. A removed
+name has no runtime alias. Startup fails and names the replacement.
 
 | Removed name | Replacement | Reason |
 | --- | --- | --- |
-| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_ACQUISITION_ENABLED` | The connected runtime always reads its source at startup. |
+| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | The source startup policy and `STARPORT_CATALOG_SOURCE_REFRESH_MODE` decide the startup source read. An offline network mode or a generation pin prevents it. |
 | `STARPORT_CATALOG_REFRESH_INTERVAL` | `STARPORT_CATALOG_ACQUISITION_INTERVAL` | Provider observation owns its own schedule. |
 | `STARPORT_CATALOG_REMOTE_URL` | `STARPORT_CATALOG_SOURCE_URL` | One source setting replaces the local and remote choice. |
 | `STARPORT_CATALOG_REMOTE_API_KEY` | `STARPORT_CATALOG_SOURCE_API_KEY` | One source setting replaces the local and remote choice. |
@@ -1357,169 +1168,84 @@ operator believing a setting still applies.
 
 ### The workspace and the state directory
 
-The workspace holds catalog files an operator writes and reviews. Starmap
-reads that directory as a local source. The layout is:
+The workspace holds the catalog files that an operator writes and reviews.
+[The catalog workspace](site/configure/paths.md#the-catalog-workspace) gives
+its layout. The state directory holds the state that the connected runtime
+keeps: the layer store, the instance identity seed, and the source discovery
+record. Two processes that share a seed derive one instance identity, and the
+runtime lease then fences nothing. Keep the state directory on local disk, one
+directory for each process. It is never the workspace path and never a shared
+volume.
 
-```text
-<workspace>/
-  providers.yaml
-  providers/<provider-id>/models/<model>.yaml
-  providers/<provider-id>/logo.svg
-  authors/<author>/models/<slug>.yaml
-```
-
-`providers.yaml` names each provider. Each provider model file carries the
-exact provider model ID. Each author model file carries the canonical model
-identity, and a provider model file links to it with `model: author/slug`.
-
-The state directory is a different idea. It holds the state the connected
-runtime retains: the layer store, the instance identity seed, and the source
-discovery record. Two processes that share a seed derive one instance identity,
-and the runtime lease then fences nothing. A workspace can sit on a volume a
-fleet shares, so the state directory is never the workspace path and never a
-shared volume. Keep it on local disk, one directory for each process.
-
-```bash
-export STARPORT_CATALOG_WORKSPACE_PATH=/srv/starport/catalog
-export STARPORT_CATALOG_STATE_DIR=/var/lib/starport/catalog-state
-```
-
-An empty `STARPORT_CATALOG_STATE_DIR` resolves to `starport/catalog` under the
-user state root. That root is `XDG_STATE_HOME`, or `~/.local/state` when the
-variable is empty. A process with no home directory and no state root refuses
-to start, and the error names both settings. An ephemeral development gateway
-keeps its default catalog state in the session scratch directory and removes it
-on exit.
-It leaves nothing under the user state root.
+A process with no home directory cannot resolve its paths and refuses to start.
+Set `STARPORT_HOME` to give it one root. A scratch development gateway keeps
+its catalog state in the session scratch directory and removes it on exit.
 
 ### Generation procedures
 
-Starport keeps two pointers over shared immutable generation records. The
-candidate is the newest generation the runtime holds. The accepted head is the
-newest generation that passed the complete Starport route, connector, and
-credential transaction. A refused candidate leaves the accepted head in place,
-so the routes, the connectors, and the response-cache identity do not change.
+Starport keeps two pointers over shared immutable generation records. One
+names the newest generation that the runtime holds. The other names the
+accepted head: the newest generation that passed the complete Starport route,
+connector, and credential transaction. A refused generation leaves the accepted
+head in place, so the routes, the connectors, and the response-cache identity
+do not change.
 
-Read the accepted head and the validation state:
+Read the accepted head and the validation state at
+`GET /api/v1/admin/catalog/status`.
+`route_validation.accepted.generation_id` names the accepted head that this
+gateway routes on. `route_validation.state` reads `unknown`, `pending`,
+`accepted`, or `rejected`. `route_validation.candidate` names the newest
+generation that the runtime holds, and `route_validation.rejected` names the
+refusal.
 
-```bash
-curl --fail-with-body \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/catalog/status
-```
+[Refresh the catalog and read the run](site/operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run)
+gives the refresh procedure, and
+[The refresh run](site/operate-starport/catalog-updates.md#the-refresh-run)
+gives the run states. `POST /api/v1/admin/catalog/refresh` answers `202` with
+the run, and a second caller joins the run in progress. The file reload
+below has three limits:
 
-`provenance.effective` names the accepted head this gateway routes on.
-`route_validation.state` reads `none`, `pending`, `accepted`, or `refused`.
-`route_validation.candidate` names the newest candidate, and
-`route_validation.rejected` names the refusal.
+- A generation pin remains set. The runtime refuses each catalog change until
+  you replace or clear the pin.
+- The `require_authority` policy needs a `starmap` source, so startup refuses
+  a `file` source under that policy.
+- Another replica holds the refresh lease. A follower cannot run the refresh.
 
-Start a refresh. The route answers `202` with the run that carries the work,
-and a second caller joins the run in flight:
+[The generation pin](site/operate-starport/catalog-updates.md#the-generation-pin)
+gives the rollback procedure. `STARPORT_CATALOG_GENERATION_PIN` names a
+retained generation, and the runtime serves that generation.
+`STARPORT_CATALOG_SOURCE=embedded` only selects the catalog in the binary as
+the source input. It does not pin a generation, and acquisition keeps its own
+schedule. To load a saved payload, set `STARPORT_CATALOG_SOURCE=file`, point
+`STARPORT_CATALOG_SOURCE_URL` at the payload, restart, and start a refresh.
+The gateway serves the earlier accepted head until a refresh accepts the
+payload. With `require_source` and automatic reads, the lease holder reads the
+payload at startup, and a failed read stops startup. After each change, make
+sure that `route_validation.accepted.generation_id` names the expected
+generation.
 
-```bash
-curl --fail-with-body -X POST \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/catalog/refresh
-```
-
-Read the run through the `Location` header, and cancel a run that no longer
-serves the deployment:
-
-```bash
-curl --fail-with-body \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/catalog/refreshes/<run_id>
-
-curl --fail-with-body -X DELETE \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/catalog/refreshes/<run_id>
-```
-
-To pin a generation, set `STARPORT_CATALOG_SOURCE=embedded` and restart. The
-gateway then adopts no new publication. To roll back to a known generation,
-set `STARPORT_CATALOG_SOURCE=file`. Point `STARPORT_CATALOG_SOURCE_URL` at the
-saved payload, and restart. The accepted head is the restart bootstrap in
-every case, so a gateway that cannot reach its source still routes. Both
-`starport doctor` and `starport doctor --probe` read the durable accepted
-generation with no source request.
+To check the durable accepted generation, run `starport doctor --probe`. It
+opens the configured storage in read-only mode and reads that generation with
+no source request. When Badger needs recovery, or when the platform has no
+read-only Badger inspection, it skips the storage checks. A plain
+`starport doctor` opens no storage. In these two cases, the command checks the
+catalog in the binary, or in the workspace path when one is set.
 
 ### Baseline promotion
 
-A fleet keeps its retained catalog baseline when you deploy a new binary. To
-make the packaged baseline of the new binary the retained fleet baseline, use
-an explicit promotion. Promotion is fleet-only. It needs Valkey and
-PostgreSQL storage. A local deployment refuses the two commands because it
-serves the baseline of its binary.
+[Promote the fleet baseline](site/operate-starport/catalog-updates.md#promote-the-fleet-baseline)
+gives the procedure, the operation ID rules, the wait, and the recovery from a
+timeout. Promotion needs Valkey and PostgreSQL storage. Before the first
+gateway starts, the fleet has no head. Then `baseline-status` exits with status
+`0` and reports `"promotable": false`, `"head_revision": 0`, empty `packaged`
+and `retained` values, and a `refusal` that says that the fleet has no head.
+The text below gives the reference details of `promote-baseline`.
 
-The gateway that holds the publication lease executes the promotion. The
-command records a request in shared storage and waits for the outcome. It
-never takes the lease and never opens the state directory of a gateway. It
-starts no gateway and adds no HTTP route. Thus you can run the command on any
-host that has the fleet configuration and the new binary, and the gateways
-continue to run.
-
-Promote in this sequence:
-
-1. Upgrade the gateways to the new binary with a rolling restart. The fleet
-   keeps its retained baseline during the upgrade.
-2. Make sure that a gateway of the new binary holds the publication lease.
-   The leader promotes only the packaged generation of its own binary.
-3. From any host that has the fleet configuration and the new binary, read
-   the baseline status and promote.
-
-Compare the packaged baseline with the retained baseline:
-
-```bash
-starport catalog baseline-status --json
-```
-
-The report names the deployment, the `packaged` and `retained` generation IDs
-and checksums, the `head_revision`, and the `promotable` verdict. When the
-verdict is `false`, `refusal` gives the reason. The command reads shared
-storage without a write and does not take the lease. It replays the fleet
-head in a temporary directory and removes that directory when it stops. Run
-it with the catalog configuration of the fleet. With a different catalog
-configuration, the command cannot replay the fleet head, and it refuses to
-report the retained baseline.
-
-Before the first gateway starts, the fleet has no head. Then the command
-exits with status `0`. The report has only the deployment, a `head_revision`
-of `0`, and a `refusal` that says that the fleet has no head. Start a gateway
-to publish the first fleet head.
-
-Promote the packaged baseline:
-
-```bash
-starport catalog promote-baseline \
-  --operation-id promote-2026-10-02 \
-  --expected-revision <head_revision> \
-  --json
-```
-
-The operation ID is your stable name for the promotion. It has 1 to 128
-letters, digits, `.`, `_`, `:`, or `-`. The ID binds the deployment, the
-expected head revision, and the packaged generation ID. Use the
-`head_revision` value from `baseline-status`. The leader also accepts the
-head before its own takeover republication. Without `--expected-revision`,
-the leader accepts the head that it observes.
-
-The command writes the request with the packaged generation ID of its binary
-and prints the gateway that holds the lease. The leader reads the request at
-its next lease renewal and executes it. The command reads the request about
-every 2 seconds until the leader writes the outcome. The `--wait` flag sets
-the maximum wait. The default is 3 minutes. Progress lines go to the error
-stream, so the `--json` output contains only the receipt.
-
-A request stays recorded for 10 minutes. The fleet keeps one request for each
-deployment. While a request is pending, a request with a different operation
-ID is refused, and the refusal names the pending operation ID. A command with
-the same operation ID continues the wait on the recorded request.
-
-When the wait ends before the outcome, the command exits with status `1`. The
-request stays recorded until its lifetime ends. Run the command again with
-the same operation ID to continue the wait. When no gateway leads the fleet,
-the command says so. Then start a gateway with the new binary. The new leader
-executes the request while the request is recorded.
+The operation ID binds the deployment, the expected head revision, and the
+packaged generation ID. The leader also accepts the head before its own
+takeover republication. Without `--expected-revision`, the leader accepts the
+head that it observes. Progress lines go to the error stream, so the `--json`
+output contains only the receipt.
 
 The command writes a receipt:
 
@@ -1563,8 +1289,8 @@ storage under the deployment. Backups do not include receipts.
 If the leader stops before it writes the outcome, the request stays pending,
 and the next leader executes it. If the publication lease moves to another
 gateway during the execution, the old leader writes no outcome. The request
-stays pending, and the new leader executes it. If the command or its host stops before the
-command reads the outcome, you have no receipt. Then run `baseline-status`.
+stays pending, and the new leader executes it. If the command or its host
+stops before the command reads the outcome, you have no receipt. Then run `baseline-status`.
 When the `retained` generation equals the `packaged` generation, the
 promotion applied. A retry with the same operation ID also returns the stored
 receipt.
@@ -1576,1086 +1302,692 @@ receipt.
 | `GET /api/v1/catalog` | `models:read` | The allowlisted reader summary. |
 | `GET /api/v1/catalog/discovery` | `models:read` | Permitted model and offering membership, including entries without ready adapters. |
 | `GET /api/v1/catalog/changes` | `models:read` | Permitted changes between accepted generations. |
-| `GET /api/v1/admin/catalog/status` | `admin` | The complete operator view. |
+| `GET /api/v1/admin/catalog/status` | `admin` or `admin:read` | The complete operator view. |
 | `POST /api/v1/admin/catalog/refresh` | `admin` | Start one refresh run. |
-| `GET /api/v1/admin/catalog/refreshes/{run_id}` | `admin` | Read one run. |
+| `GET /api/v1/admin/catalog/refreshes/{run_id}` | `admin` or `admin:read` | Read one run. |
 | `DELETE /api/v1/admin/catalog/refreshes/{run_id}` | `admin` | Cancel one run. |
-| `GET /api/v1/admin/config/schema` | `admin` | The catalog setting descriptors, without values. |
-| `GET /api/v1/admin/config/effective` | `admin` | The redacted effective configuration of this process. |
+| `GET /api/v1/admin/config/schema` | `admin` or `admin:read` | The catalog setting descriptors, without values. |
+| `GET /api/v1/admin/config/effective` | `admin` or `admin:read` | The redacted effective configuration of this process. |
 | `POST /api/v1/admin/config/validate` | `admin` | Check a field save. It writes nothing. |
 | `POST /api/v1/admin/config/test-connection` | `admin` | Probe the catalog source with the edits applied. |
 | `POST /api/v1/admin/config/save` | `admin` | Save a field change and return its receipt. |
-| `GET /api/v1/admin/config/operations/{operation_id}` | `admin` | Read the receipt of one save. |
+| `GET /api/v1/admin/config/operations/{operation_id}` | `admin` or `admin:read` | Read the receipt of one save. |
 
-The safe summary is an allowlist and not a redaction. It carries the generation
-identity, the age, the usable verdict, and the freshness grade. It also carries
-the source kind, the fallback verdict, the provider and model counts, and the
-next update time.
-It carries no source address, no source identity, no publication chain, no
-lease, no run identifier, and no failure reason. Those values reach the admin
-status route alone. A gateway with no catalog answers the safe route with a
-sanitized `503`.
+The safe summary is an allowlist, not a redaction. It holds the generation
+identity, the age, the usable verdict, the freshness grade, the source kind,
+the fallback verdict, the provider and model counts, and the next update time.
+It holds no source address, no source identity, no publication chain, no lease,
+no run identifier, and no failure reason. Those values go only to the admin
+status route. A gateway with no catalog answers the safe route with a sanitized
+`503`.
 
-The console catalog panel states the effect of Refresh sources before the
-click. After the click it reads the run at
-`GET /api/v1/admin/catalog/refreshes/{run_id}` until the run closes, and it
-shows the run state: Queued, Running, Done, Failed, or Canceled. The panel does
-not pin a generation. It points to the generation pin in Settings,
-Configuration. The console shows no removal targets. Starmap owns removal and
-rename behavior.
+The discovery route uses one accepted generation and the current key and
+account policy. A missing provider credential does not remove a permitted
+entry. The route returns model names and descriptions, offering identities,
+declared operations, lifecycle, availability, and the current routable
+operations. A routable operation does not prove permission or a usable
+credential for the caller, and the credential readiness stays `unknown`.
 
-The discovery route uses one accepted generation and the current key and account policy.
-Missing provider credentials do not remove permitted entries.
-It returns model names and descriptions, offering identities, declared operations, lifecycle, availability, and current routable operations.
-Routable operations do not establish permission or usable credentials for the caller. Credential readiness remains `unknown`.
+Discovery does not contact providers or secret managers. It loads the identity
+records again before projection and before delivery. A policy change, an
+unreadable identity record, or an authority withdrawal causes a sanitized `503`
+response with no catalog facts. Responses use `Cache-Control: no-store`. The
+compatibility model lists keep their membership contract.
 
-Discovery does not contact providers or secret managers. It reloads identity records before projection and before delivery.
-A policy change, unreadable identity record, or authority withdrawal causes a sanitized `503` response without catalog facts.
-Responses use `Cache-Control: no-store`. Existing compatibility model lists retain their membership contract.
+Reader summaries count the permitted providers with accepted offerings and the
+permitted routable model definitions. The change feed filters model IDs,
+offerings, and prices through the current caller permissions. The feed omits
+historical records outside the current permitted membership, including removed
+private records. Use the discovery snapshot to reconcile the current
+membership. The `semantically_equal` field of the feed reports whether its
+listed changes are empty. A generation mismatch produces a sanitized `503` with
+`Retry-After: 30`.
 
-Reader summaries count permitted providers with accepted offerings and permitted routable model definitions.
-The change feed filters model IDs, offerings, and prices through current caller permissions.
-The feed omits historical records outside current permitted membership, including removed private records.
-Use the discovery snapshot to reconcile current membership.
-The reader feed's `semantically_equal` field reports whether its listed changes are empty.
-A generation mismatch produces a sanitized `503` with `Retry-After: 30`.
+Canonical aliases use the retained request generation. An active alias resolves
+to its current canonical target, and model details return that target ID. The
+caller still needs permission for the target. Permission for an alias spelling
+alone does not give access to the target. An explicitly removed alias returns
+`404` with `not_found_error` for model details in both API families. OpenAI
+puts the reason in `error.type`. OpenRouter uses `error.metadata.error_type`
+and a numeric `error.code`.
 
-Canonical aliases use the retained request generation.
-An active alias resolves to its current canonical target, and model details return that target ID.
-The caller still needs permission for the target. Permission for an alias spelling alone does not grant target access.
-An explicitly removed alias returns `404` with `not_found_error` for model details in both API families.
-
-OpenAI places the reason in `error.type`.
-OpenRouter uses `error.metadata.error_type` and numeric `error.code`.
-
-Alias removal affects new requests. A retained request snapshot keeps its earlier mapping, subject to current authority checks.
-Aliases do not expire with time.
-Starport refuses activation when a canonical alias conflicts with an exact provider route.
+The removal of an alias affects new requests. A retained request snapshot keeps
+its earlier mapping, subject to current authority checks. Aliases do not expire
+with time. Starport refuses activation when a canonical alias conflicts with an
+exact provider route.
 
 ### Freshness alert rules
 
-The server evaluates freshness and serves the verdict. An alert reads that
-verdict. It does not compute an age from a timestamp, because the server owns
-the grade. The closed grade set is `current`, `warn`, `critical`, and
-`unknown`. Freshness measures the propagated channel time through every hop,
-and local acquisition never resets it.
-
-| Alert | Condition | Severity | Meaning |
-| --- | --- | --- | --- |
-| Catalog stale | `freshness.catalog` is `warn` for 30 minutes | warning | The source is late or a hop is slow. |
-| Catalog critical | `freshness.catalog` is `critical` | page | The served facts are old enough to misprice a request. |
-| Channel stale | `freshness.channel` is `warn` or worse for 30 minutes | warning | The upstream publication chain is late. |
-| Source check stale | `freshness.source_check` is `critical` | warning | This instance did not reach its source. |
-| Fallback active | `runtime.fallback` is true 15 minutes after startup | warning | The gateway serves the embedded baseline. |
-| Candidate refused | `route_validation.state` is `refused` | warning | A candidate failed Starport route validation. |
-| Freshness unknown | `freshness.catalog` is `unknown` for 30 minutes | warning | The runtime reported no grade. |
-
-Poll `GET /api/v1/admin/catalog/status` with an admin gateway key and read
-`freshness.catalog`, `freshness.channel`, `freshness.source_check`,
-`runtime.fallback`, and `route_validation.state`. The gateway serves no
-catalog metric on the Prometheus scrape, so a JSON probe owns these rules.
-
-Pair each rule with the operator action. A `critical` grade with
-`runtime.fallback` false means the accepted head still routes and the source
-is late. A `critical` grade with `runtime.fallback` true means the gateway
-serves the embedded baseline, and the deployment needs its source back.
+An alert reads the freshness grade of the server. The `freshness.catalog`
+field grades the generation time of the effective catalog. The
+`freshness.channel` field grades the propagated channel time. With no channel
+time, it grades the generation time. [Freshness alerts](site/operate-starport/catalog-updates.md#freshness-alerts)
+gives the alert rules and the action for each one.
 
 ## Storage Modes
 
-Badger is the default for one process:
+[Storage backends](site/storage/backends.md) gives the
+[Badger settings](site/storage/backends.md#badger-settings), the
+[Valkey settings](site/storage/backends.md#valkey-settings), and the
+[shared recipe](site/storage/backends.md#the-shared-recipe). Badger is the
+default for one process. Stop Starport before you copy a Badger directory for
+backup or restore, and keep the directory on persistent storage.
 
-```text
-STARPORT_STORAGE_MODE=badger
-STARPORT_STORAGE_BADGER_PATH=/absolute/path/to/starport/data/badger
-STARPORT_STORAGE_BADGER_SYNC_WRITES=true
-```
+A persistent configuration sets `STARPORT_STORAGE_BADGER_SYNC_WRITES` to `true`
+by default. An explicit `false` stays in effect and causes a startup warning
+about the loss of acknowledged writes after a host failure. Check this setting
+when you upgrade an installation that used the earlier asynchronous default.
+Scratch development mode uses memory and reports that synchronous disk writes
+are off. Memory and read-only modes start no background value-log collection.
+The engine capacities do not promise recovery after a host power loss.
 
-Stop Starport before copying a Badger directory for backup or restore. Keep
-the directory on persistent storage.
+A shared deployment needs Valkey, PostgreSQL, and shared object storage for
+file bytes. Valkey with local SQLite or local file bytes fails configuration
+validation. Valkey cluster mode is not supported.
 
-Persistent configuration now defaults `SYNC_WRITES` to `true`.
-An explicit `false` remains effective and produces a startup warning about acknowledged-write loss after a host failure.
-Check this setting when upgrading an installation that relied on the previous asynchronous default.
-Ephemeral development mode uses memory and reports synchronous disk writes disabled.
+Set `STARPORT_DEPLOYMENT_ID` to the same identity on each replica of one
+deployment. Durable keys and notification channels include that encoded
+identity and a schema version. A change of the identity selects different
+storage. It does not rename or migrate the existing records.
 
-`STARPORT_STORAGE_BADGER_COMPRESSION` selects `none`, `snappy`, or `zstd`. The default is `snappy`.
-`STARPORT_STORAGE_BADGER_GC_INTERVAL` defaults to `5m` and controls value-log collection attempts.
-`STARPORT_STORAGE_BADGER_GC_DISCARD_RATIO` defaults to `0.5` and must be greater than zero and less than one.
-Memory and read-only modes do not start background collection.
+Adopt a populated shared deployment only through
+[Populated adoption in place](RECOVERY.md#populated-adoption-in-place). Fence
+each writer before the adoption. A caller string or a captured control is not a
+fence. A database number or a key prefix does not isolate service memory,
+eviction, persistence, or failure.
 
-The adapter uses a 256 MiB block cache and five 64 MiB memtables.
-These values describe engine capacities, separate from application caches and measured process memory.
-They do not promise host power-loss recovery. That qualification remains separate.
+Supply `STARPORT_STORAGE_VALKEY_PASSWORD` from the deployment secret source.
+The username and password fields can supply values that the URI does not hold.
+A URI value and a field value that conflict fail configuration validation, and
+the message shows neither value. TLS always verifies the server identity. URI
+query options and fragments are not valid. A plaintext endpoint needs a
+loopback host or `STARPORT_STORAGE_VALKEY_ALLOW_INSECURE=true`.
 
-Shared deployments require Valkey, PostgreSQL, and shared object storage for file bytes.
-Selecting Valkey with local SQLite or local file bytes fails configuration validation.
-Cluster mode remains unsupported.
+The adapter does not retry a failed command, so a failed write can have an
+unknown result. Use the recovery procedure of the operation that owns the
+write before you send the change again. Apply the backup, access-control, and
+failover procedures of the Valkey service. The optional response cache needs a
+service that is separate from durable KV.
 
-Set `STARPORT_DEPLOYMENT_ID` to the same identity on every replica of one deployment.
-Durable keys and notification channels include that encoded identity and a schema version.
-Changing the identity selects different storage. It does not rename or migrate existing records.
-
-Adopt a populated shared deployment only through [Populated adoption in place](RECOVERY.md#populated-adoption-in-place).
-Fence every writer before the adoption. A caller string or a captured control is not a fence.
-A database number or key prefix does not isolate service memory, eviction, persistence, or failure.
-
-Use a TLS endpoint for durable KV:
-
-```text
-STARPORT_STORAGE_MODE=valkey
-STARPORT_STORAGE_VALKEY_URL=valkeys://valkey.example:6379/0
-STARPORT_STORAGE_VALKEY_USERNAME=starport
-STARPORT_STORAGE_VALKEY_CA_FILE=/etc/starport/certificates/valkey-ca.pem
-```
-
-Supply `STARPORT_STORAGE_VALKEY_PASSWORD` through the deployment secret source.
-Explicit username and password fields can supply values absent from the URI.
-Conflicting URI and field values fail configuration validation without exposing either value.
-
-The optional CA file selects trust roots for this connection. Without it, TLS uses system trust roots.
-TLS always verifies the server identity. URI query options and fragments are invalid.
-
-`rediss://` also selects TLS. Plaintext endpoints require a loopback host or explicit `STARPORT_STORAGE_VALKEY_ALLOW_INSECURE=true`.
-
-These settings use the `STARPORT_STORAGE_VALKEY_` prefix:
-
-| Setting | Default | Effect |
-| --- | --- | --- |
-| `MAX_CONNECTIONS` | `50` | Maximum live sockets across the client pipeline and pools. Minimum: two. |
-| `MIN_IDLE_CONNS` | `10` | Idle connections retained per pool during cleanup. Must be less than the maximum. |
-| `DIAL_TIMEOUT` | `5s` | Bounds socket admission, connection setup, and TLS negotiation. |
-| `READ_TIMEOUT`, `WRITE_TIMEOUT` | `3s` each | Equal values select one command deadline. An earlier caller deadline remains effective. |
-| `IDLE_TIMEOUT` | `5m` | Pool cleanup interval. The pool retains its configured minimum. |
-
-The adapter disables transparent command retries. A failed write can have an uncertain outcome.
-Use the owning operation's recovery procedure before retrying a mutation.
-Apply the Valkey service's backup, access-control, and failover procedures.
-The optional response cache requires a separate service from durable KV.
-
-Follow the [fresh fleet initialization procedure](FLEET_INITIALIZATION.md) before the first shared catalog startup.
-Existing or restored deployments require migration or recovery instead.
+Follow the [fresh fleet initialization procedure](FLEET_INITIALIZATION.md)
+before the first shared catalog startup. An existing or restored deployment
+needs migration or recovery instead.
 
 ## File Storage
 
-Starport stores a document once and lets a chat request name it. The record
-goes to the configured `KVStore`. The bytes go to a separate backend.
+[Files](site/api-compatibility/files.md) gives the routes, the scopes, the
+purposes, the upload limits, and the `expires_after` fields. The file record
+goes to the configured `KVStore`, and the bytes go to a separate backend.
+[Blob settings](site/storage/backends.md#blob-settings) gives the backend
+settings.
 
-### The routes and their scopes
-
-| Route | Scope | Meaning |
-| --- | --- | --- |
-| `POST /v1/files` | `files:write` | store one file |
-| `GET /v1/files` | `files:read` | list the account's files |
-| `GET /v1/files/{file_id}` | `files:read` | read one file record |
-| `DELETE /v1/files/{file_id}` | `files:write` | delete one file |
-| `GET /v1/files/{file_id}/content` | `files:read` | read the stored bytes |
-
-Every route scopes its answer to the calling credential. There is no route that
-lists across accounts, so an operator reads another account's files with that
-account's credential.
-
-An upload is `multipart/form-data` with a `file` part and a `purpose` part.
-Starport accepts two purposes, `user_data` and `vision`. It refuses any other
-value and names the set it accepts in the refusal.
-
-### Retention and size
-
-```text
-STARPORT_FILES_MAX_UPLOAD_BYTES=536870912
-STARPORT_FILES_RETENTION=720h
-STARPORT_FILES_SWEEP_INTERVAL=1h
-```
-
-The upload bound defaults to 512 MiB. The retention window defaults to 30 days,
-and a sweep deletes expired files every hour.
-
-An upload can ask for a shorter window with the `expires_after[anchor]` and
-`expires_after[seconds]` form fields. Starport refuses a request under one hour
-and a request longer than the deployment window. A caller therefore shortens
-retention and never extends it.
-
-`STARPORT_SERVER_MAX_REQUEST_SIZE` still bounds the HTTP body. Raise it with
-the upload bound, or the server refuses a large upload before the file service
-reads it.
-
-An account also carries a stored-byte bound. Set it as `stored_bytes` on the
-account limits or on a gateway API key, and the tighter of the two applies. The
-gateway answers a full account with HTTP 413 and tells the caller to delete a
-file to make room. A stored-byte bound is a level and not a rate: an upload
-raises it and a delete lowers it, and no interval resets it.
+`STARPORT_SERVER_MAX_REQUEST_SIZE` does not apply to `POST /v1/files`.
+`STARPORT_FILES_MAX_UPLOAD_BYTES` limits the complete multipart body, which
+includes the form fields and the file. An account and a gateway API key can
+each set `stored_bytes`, and the lower value applies. A stored-byte limit is a
+level, not a rate: an upload increases it, a delete decreases it, and no
+interval resets it.
 
 Each file has a durable byte claim in the same KV store as its metadata.
-Cleanup releases that claim once, after the blob backend confirms retirement. Concurrent cleanup
-and lost acknowledgments cannot release another file's capacity. A failed
-release keeps the deleting record for the next sweep.
+Cleanup releases that claim one time, after the blob backend confirms the
+retirement. Concurrent cleanup and lost acknowledgments cannot release the
+capacity of another file. A failed release keeps the deleting record for the
+next sweep. An abandoned preparation can hold capacity for ten minutes, and
+recovery then closes its unattached claim. Missing or invalid accounting state
+refuses new uploads. Do not delete quota keys to get capacity back.
 
-An abandoned preparation can hold capacity for ten minutes. Recovery then
-closes its unattached claim. Attached files follow normal file retention.
-Missing or invalid accounting state refuses new uploads. Do not delete quota
-keys to restore capacity.
+File schema 5, batch schema 5, and byte-accounting schema 2 need a coordinated
+migration. [Production status](PRODUCTION-STATUS.md) gives the limits that
+remain.
 
-File schema 5, batch schema 5, and byte-accounting schema 2 require
-coordinated migration. That migration is not yet qualified.
+File bytes use immutable publication in the `retained-v1` blob namespace. An
+exact retry verifies the existing content. Cleanup replaces the live content
+with a permanent retirement marker, also when no content exists yet. A lost
+retirement acknowledgment keeps the file record and the byte claim for
+recovery. Each cleanup pass handles at most 256 records and keeps its
+continuation.
 
-File bytes use immutable publication in the `retained-v1` blob namespace.
-An exact retry verifies existing content. Cleanup replaces live content with a
-permanent retirement marker, including when no content exists yet. A lost
-retirement acknowledgment retains the file record and byte claim for recovery.
-Each cleanup pass handles at most 256 records and preserves its continuation.
+Include the retirement markers in backups. Do not apply object expiration or
+manual deletion to current objects in `retained-v1`. When a marker goes, an
+old writer can create the content again. File payload quotas do not include
+marker overhead, filesystem staging, incomplete multipart uploads, or
+noncurrent object versions. Budget and monitor these backend costs separately.
+Starport cannot reclaim markers yet. A time limit alone does not prove that an
+old writer cannot continue.
 
-Include retirement markers in backups. Do not apply object expiration or manual
-deletion to current objects in `retained-v1`. Removing a marker can allow an old
-writer to recreate content.
+The shared backend needs conditional creation on `PutObject` and on
+`CompleteMultipartUpload`. It uses a real retirement object, because an S3
+delete marker permits conditional creation. Local tests cover a versioned
+MinIO bucket only. Other S3 services and staging recovery are not yet measured.
 
-File payload quotas exclude marker overhead,
-filesystem staging, incomplete multipart uploads, and noncurrent object versions.
-Budget and monitor these backend costs separately. Marker reclamation is not yet available.
-A time limit alone does not prove that an old writer cannot resume.
+Before a new file allocation or a video dispatch, an object-store client runs
+one bounded probe. The probe checks single-part and multipart creation, the
+retained content, and the refusal to replace a retirement marker. The
+constructor does not probe the bucket. Gateway readiness and text requests do
+not depend on the probe. A successful result stays in process memory for that
+client, and concurrent first requests share one probe. A failed probe refuses
+the file and video requests with HTTP 503 and a storage-capability message,
+and it permits a new probe after one second. The logs keep the cause. Repair
+the endpoint permissions or the conditional-write support, and then restart,
+so that the client checks the backend again.
 
-The shared backend requires conditional creation on both `PutObject` and
-`CompleteMultipartUpload`. It uses a real retirement object because an S3 delete
-marker permits conditional creation. Local tests cover a versioned MinIO bucket.
-Other S3 services, native platform behavior, staging recovery, and the complete
-shared-storage production recipe still require qualification for this candidate.
-
-Before new file allocation or video dispatch, Starport checks byte-publication
-capability. An object-store client runs one bounded probe before accepting this
-work. The probe checks single-part and multipart creation, retained content,
-and refusal to replace retirement markers. The constructor does not probe the
-bucket. General gateway readiness and unrelated text requests remain independent.
-
-Successful checks stay in process memory for that configured client. Concurrent
-first requests share the probe. Failed checks refuse affected requests and permit
-a later retry after one second. File and video responses return HTTP 503 with a
-storage-capability message. Logs retain the underlying cause.
-
-Repair endpoint
-permissions or conditional-write support before retrying. Restart after changing
-backend semantics so the client checks them again.
-
-The probe writes small objects and retains up to four identities per attempt.
-Preserve their retirement markers. Configure incomplete-multipart-upload cleanup
-for interrupted probes. The probe uses a small final part, which has no minimum
-size under the S3 multipart contract. See [Amazon S3 limits](https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html).
-A successful probe does not qualify physical erasure, backups, every server
-behind a load balancer, or future storage availability.
-
-
-
-### Choosing a backend
-
-The default writes to the platform data directory:
-
-```text
-STARPORT_FILES_BACKEND=filesystem
-# STARPORT_FILES_PATH=/absolute/path/to/starport/data/files
-```
-
-Keep that directory on persistent storage and include it in the same backup
-procedure as the Badger directory.
-
-Use an S3-compatible bucket for multiple nodes:
-
-```text
-STARPORT_FILES_BACKEND=objectstore
-STARPORT_FILES_OBJECT_STORE_BUCKET=starport-files
-STARPORT_FILES_OBJECT_STORE_REGION=us-east-1
-STARPORT_FILES_OBJECT_STORE_ACCESS_KEY_ID=...
-STARPORT_FILES_OBJECT_STORE_SECRET_ACCESS_KEY=...
-# STARPORT_FILES_OBJECT_STORE_ENDPOINT=https://account.r2.cloudflarestorage.com
-# STARPORT_FILES_OBJECT_STORE_PREFIX=production/
-```
-
-The object store reaches AWS S3, Cloudflare R2, MinIO, and Backblaze B2
-buckets. Set the endpoint for a bucket that AWS does not host. Set the prefix
-to share one bucket between two deployments.
-
-An incomplete object-store selection refuses startup. Starport does not fall
-back to the filesystem, because a second node would then answer for bytes the
-first node holds alone.
-
-`GET /api/v1/admin/info` reports the selected backend as `files.backend`, and
-the console settings page shows the same value. A deployment with no file
-storage reports `not configured`.
+The probe writes small objects and keeps up to four identities for each
+attempt. Keep their retirement markers. Configure the cleanup of incomplete
+multipart uploads for interrupted probes. The probe uses a small final part,
+which has no minimum size under the S3 multipart contract. Refer to
+[Amazon S3 limits](https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html).
+A successful probe does not prove physical erasure, backups, each server
+behind a load balancer, or future availability.
 
 ## Reranking
 
-A rerank request scores a list of documents against one query and returns them
-in relevance order. It generates no message, so a rerank model answers no chat
-turn and appears in no chat model picker.
+[Reranking](site/api-compatibility/embeddings-and-ranking.md#reranking) gives
+the request fields, the responses, and a procedure. `POST /v1/rerank` and
+`POST /api/v1/rerank` both need the `rerank:write` scope, and no other scope
+gives that access. The usage record holds `search_units` with the token counts.
 
-### The routes and the scope
+Starmap owns the `rerank` operation, the offerings, and the price. An offering
+states its billing basis: `search-unit` (for example Cohere) or `token` (for
+example Voyage). An offering with no price in the unit that it bills loses its
+rerank operation before planning, because a zero cost would let an account
+rerank without a limit.
 
-```text
-POST /v1/rerank
-POST /api/v1/rerank
-```
+Two budget checks apply before the provider call:
 
-Both need `rerank:write`. The scope stands alone. A rerank request reads the
-documents the caller sent rather than a stored one, so neither `chat:write` nor
-`files:read` covers it.
+- A precheck uses the lowest search unit price in the generation, because the
+  planner selects the offering after it. The precheck refuses a request that
+  the budget cannot pay at that price.
+- After the planner selects an offering, the router calculates a token bound
+  from the query, the documents, and the offering limits. With a spend budget,
+  the router also values that bound at the offering price and reserves it. When
+  the budget cannot hold the bound, the router refuses the attempt before
+  dispatch. This check also applies to a token-billed offering.
 
-The two paths plan one route and reach one provider. They differ at the wire.
-The OpenAI path takes `return_documents` and echoes the ranked text only when
-the caller asks. The OpenRouter schema echoes the text on every result and has
-no flag.
-
-### The request and the answer
-
-A request names a model, a query, and the documents. `top_n` bounds how many
-results come back. A result carries the index of the document in the caller's
-list, its relevance score, and the text when the protocol states it.
-
-The gateway refuses a request whose document count is over the bound the chosen
-offering publishes. The refusal names the model and the count, which are the two
-things the caller can change.
-
-### Where the price comes from
-
-Starmap owns the `rerank` operation, the offerings, and the price. Two billing
-bases exist, and an offering states which one it uses.
-
-- A `search-unit` basis bills one query against a bounded document count.
-  Cohere meters this and publishes no token price at all.
-- A `token` basis bills the tokens the provider read. Voyage meters this.
-
-The basis decides which price the gateway reads. An offering that publishes no
-price in the unit it bills loses its rerank operation before planning, so no
-turn reaches it. A zero cost would let an account rerank without limit.
-
-The usage record carries `search_units` beside the token counts. The spend
-budget refuses a turn on a search-unit offering before the provider call. The
-estimate uses the lowest search unit price in the generation, because the
-planner chooses the offering afterward. A token-billed offering states no floor
-before it reads, so it refuses nothing early.
+When a budget needs spend admission and the selected offering has no known
+valuation, the router refuses the attempt.
 
 ## Document Parsing
 
-A chat request attaches a document and names the `file-parser` plugin. Starport
-turns the document into text before the chat model sees it, so a model that
-reads no files still answers about one.
+[Document parsing](site/api-compatibility/document-parsing.md) gives the
+`file-parser` plugin, the two engines, the limits, and the usage fields. The
+`native` engine reads the text layer in the gateway process and reaches no
+network address. The `recognition` engine sends the document to a model that
+serves the `documents-recognition` operation.
 
-```json
-{
-  "model": "openai/gpt-4.1",
-  "plugins": [{ "id": "file-parser", "pdf": { "engine": "native" } }],
-  "messages": [
-    {
-      "role": "user",
-      "content": [
-        { "type": "text", "text": "What is the amount due?" },
-        {
-          "type": "file",
-          "file": { "filename": "invoice.pdf", "file_id": "file_abc123" }
-        }
-      ]
-    }
-  ]
-}
-```
+Starmap owns the `documents-recognition` operation, the billing basis, and the
+prices. Each offering declares `billing.recognition.basis` as `pages` or
+`tokens`, and `/api/v1/models` shows this value with the prices. Page billing
+uses the published `page_input` rate. Token billing uses the measured provider
+usage and the token rates of the selected offering. Google PDF recognition uses
+token billing. An optional `input_page_estimate` states the estimated input
+tokens, the source, and the assumptions. It does not include output tokens and
+does not set the actual charge.
 
-A part carries its bytes as `file_data` or names a stored file as `file_id`.
-The file store that `## File Storage` above configures owns the stored one.
+An offering needs a known billing basis and the related USD rates to serve
+recognition. Starport records missing, estimated, or inconsistent usage as an
+unknown cost, not as free work. A precheck uses a minimum page charge when one
+is available. That precheck does not reserve the cost of a token-billed
+request. When a budget applies, the router reserves a bound for the selected
+recognition offering, by pages or by tokens, before the recognition call. It
+also reserves a bound for the selected chat offering before the chat call. A
+refused reservation stops the attempt before dispatch.
 
-### The two engines
+Each `extractions` entry of the usage record keeps the offering, the
+generation, the call time, the billing basis, the measured tokens, and the
+known cost or the failure reason. A recognition charge stays recorded when the
+chat call or the stream fails later. A missing whole-request cost does not
+remove a known recognition charge. Spend totals include the known charges, but
+they cannot prove that all provider work settled.
 
-| Engine | What it does | What it costs |
-| --- | --- | --- |
-| `native` | reads the text layer inside this process | nothing |
-| `recognition` | sends the page to a model that serves `documents-recognition` | published page or token rates |
-
-A request that names no engine gets `native`. A request that names no plugin
-leaves the document to the chat model. That asks a different question, and it
-is not the same as asking for the native engine.
-
-The gateway refuses an engine outside those two names with HTTP 400, and the
-refusal carries both names. It refuses a plugin identifier outside
-`file-parser` the same way. OpenRouter publishes two more engine names that
-reach vendors this catalog does not serve. Accepting one of them and reading
-the page some other way would report work this deployment never did.
-
-The native engine reaches no network address. It refuses a document over 200
-pages, and it refuses an extraction that runs past 15 seconds. A document with
-no usable text layer reads as scanned, and a caller that wanted its contents
-asks again with `recognition`.
-
-### Recognition billing
-
-Starmap owns the `documents-recognition` operation, billing basis, and prices.
-Each offering declares `billing.recognition.basis` as `pages` or `tokens`.
-The `/api/v1/models` response reports this declaration beside the offering's prices.
-
-Page billing uses the published `page_input` rate.
-Token billing uses measured provider usage and the selected offering's token rates.
-Google PDF recognition uses token billing.
-An optional `input_page_estimate` states estimated input tokens, source, and assumptions.
-It excludes output tokens and never sets the actual charge.
-
-An offering needs a known billing basis and the corresponding USD rates to serve recognition.
-Starport records missing, estimated, or inconsistent usage as an unknown cost.
-It does not treat unknown usage as free work.
-
-The current admission check uses a minimum page charge where available.
-That check does not reserve the full cost of a token-billed request.
-Atomic reservations for recognition and chat against the selected route are not yet available.
-Production budget qualification remains incomplete until they are.
-
-### What a reader sees
-
-The usage record names the engine, page counts, elapsed time, and recognition cost.
-Each `extractions` entry retains the offering, generation, call time, billing basis, measured tokens, and known cost or failure reason.
-Recognition charges remain recorded when later chat or streaming fails.
-Missing whole-request cost does not erase a known recognition charge.
-Spend totals include known charges but cannot prove that all provider work settled.
-
-The console at `/documents` shows each document read and the available recognition offerings.
-Page-based offerings show a price per thousand pages.
-Token-based offerings show input and output rates per thousand tokens.
-Optional input estimates state their assumptions and exclude output.
-
-### The extraction cache
-
-One document reads once for each account, engine, and catalog generation inside
-a one-hour window. A turn that reused every attachment reports
-`extraction_cached`, which separates a page an earlier turn paid for from a page
-no provider ever charged for.
-
-The entries hold text rather than bytes. They live in the key-value store under
-the `extraction:` prefix, so a deployment on Valkey shares them across its
-processes. A cache this gateway cannot reach costs a second read and fails no
-turn.
+Each gateway process keeps its own extraction cache, so a document that two
+replicas read costs two reads. An expired entry, an evicted entry, or a
+dropped fill causes a second read and fails no request.
 
 ## Video Jobs
 
-A video takes minutes, so a submission answers with a job identifier rather
-than with a video. The caller comes back to that identifier until the job
-reaches a terminal state, and then reads the bytes this gateway stored for it.
+[Video jobs](site/api-compatibility/video-jobs.md) gives the routes, the job
+object, polling, the download, and the procedure to
+[reconcile an unconfirmed job](site/api-compatibility/video-jobs.md#reconcile-an-unconfirmed-job).
+This section gives the storage and billing rules of that surface.
 
-Starport polls providers that return asynchronous job handles.
-For native video inference, Starport retains one provider connection in a bounded worker.
-The submission returns after Starport stores dispatch ownership.
-The caller reads the gateway job while the worker waits for the result.
-Native request identifiers do not permit provider polling or cancellation.
-Starport returns HTTP 409 for native cancellation requests.
+For a model that returns the video in one response, Starport keeps one
+provider connection in a bounded worker. Native request identifiers do not
+permit provider polling or cancellation, so a cancellation of a native job
+returns HTTP 409. A native response receipt keeps the result, the measured
+duration, and the asset bytes. Recovery reads this receipt and sends no new
+inference request. The first stored receipt is immutable. An exact callback
+retry keeps the original timestamp, and a conflicting callback cannot replace
+the measured usage or content. Recovery verifies the stored asset bytes before
+it tries another download.
 
-A native response receipt retains the result, measured duration, and asset bytes.
-Recovery reads this receipt without another inference request.
-The first stored receipt is immutable. An exact callback retry preserves its original timestamp.
-A conflicting callback cannot replace its measured usage or content.
-Recovery verifies already-stored asset bytes before attempting another download.
+A lost response keeps `submission_status` at `unconfirmed` and keeps the
+required budget capacity. Starport never repeats uncertain inference
+automatically. A timeout, an estimated cost, or a missing asset cannot
+establish a charge.
 
-A lost response leaves `submission_status` as `unconfirmed` and retains required budget capacity.
-Starport never automatically repeats uncertain inference.
-Inline assets support durable recovery. External downloads require explicit origin grants, as described below.
+An administrator decision is immutable. Starport stores it in the original job
+before it releases budget capacity or the outstanding slot. Job records use
+Badger locally and the selected shared KV store in a replicated deployment.
+This audit does not depend on the optional SQL audit log. The repository
+refuses a change to an accepted decision and refuses to delete its job record.
+An exact retry from the same actor returns the accepted decision. Changed
+evidence returns HTTP 409. HTTP 503 can follow a committed decision when
+settlement fails, so read the decision before you retry. The original
+reservation and the catalog valuation stay binding after a restart or a
+configuration change.
 
-### The routes and their scopes
+After a decision, the job ends as `failed` with `native_response_unavailable`.
+This value describes the unavailable result. It is not a provider cancellation
+and not a free request. Usage records identify `administrator_usage` and
+`administrator_no_charge` through `billing_disposition`. Private evidence,
+reasons, and provider request identifiers stay on the administrator route.
 
-| Route | Scope | Meaning |
-| --- | --- | --- |
-| `POST /v1/videos` | `videos:write` | submit one job |
-| `GET /v1/videos` | `videos:write` | list the account's jobs |
-| `GET /v1/videos/{video_id}` | `videos:write` | read one job |
-| `GET /v1/videos/{video_id}/content` | `videos:write` | read the stored bytes |
-| `POST /v1/videos/{video_id}/cancel` | `videos:write` | request cancellation |
-| `POST /v1/videos/{video_id}/reconcile` | `videos:write` | explicitly check an accepted provider job |
+A later provider response cannot replace the decision or change its charge.
+When that response does not confirm the decision, Starport blocks new
+admission in the original budget windows, in the same transaction that
+publishes the conflict. Other accounts stay available. Starport keeps the
+billing evidence and the original private response until the retention
+deadline of the response. The billing evidence stays after the asset expires.
 
-The OpenRouter family serves the same six paths under `/api/v1/videos`.
-The `reconcile` route is a Starport extension.
+### Asset downloads and retention
 
-One scope covers the whole surface. The account that submits a job is the only
-account that can read it. A separate read scope would therefore name a
-capability no other caller can hold.
+External video downloads need an explicit origin grant, and the default
+denies each one. Set `STARPORT_JOBS_ASSET_DOWNLOAD_ORIGINS` to comma-separated
+HTTPS origins with no path, query, or trailing slash, for example
+`https://assets.example.com,https://media.example.com:8443`. A provider
+response cannot add a grant, and a change needs a restart. A literal loopback
+HTTP origin is permitted for local development when you set it explicitly.
 
-### The job states
-
-A job holds one of five states:
-
-| State | Meaning |
-| --- | --- |
-| `queued` | dispatch ownership exists, or the provider accepted work that has not started |
-| `running` | the provider is working |
-| `completed` | the video is ready, and this gateway may still hold the bytes |
-| `failed` | the job ended without a usable result, and `error.message` says why |
-| `cancelled` | the provider confirmed cancellation |
-
-The last three are terminal. A terminal job never returns to `running`, so a
-caller that reads one of them can stop polling.
-
-A cancellation response can still report `queued` or `running`.
-Such a response does not release the outstanding slot.
-A deletion acknowledgement alone does not confirm cancellation.
-If the cancellation request fails, read the existing job before another submission.
-A completion that races cancellation remains `completed`.
-
-A completed job carries `expires_at` while this gateway still holds its bytes.
-The field goes once the retention window closes. That tells a caller the work
-finished and the video went, without spending a request to find out.
-
-### Administrator reconciliation
-
-If a native response is lost, get provider usage or explicit no-charge evidence before resolving its reservation.
-A timeout, estimated cost, or missing asset cannot establish a charge. This action never generates another video.
-
-An authenticated administrator can inspect and resolve the job through these Starport routes:
-
-| Route | Purpose |
-| --- | --- |
-| `GET /api/v1/admin/accounts/{account_id}/videos/{video_id}/reconciliation` | Read the original identity, pinned valuation, and audit evidence. |
-| `POST /api/v1/admin/accounts/{account_id}/videos/{video_id}/reconciliation` | Record an administrator decision and retry required settlement. |
-
-These routes require the `admin` scope and an authenticated key or console session.
-An anonymous administrator scope cannot supply an audit identity. The submitting account's `videos:write` scope cannot authorize either route.
-
-1. Read the inspection response.
-2. Verify its account, job, reservation, provider, model, and catalog generation against the provider evidence.
-3. Copy its `binding` into the decision request.
-4. Supply a stable `decision_id`, an `evidence_reference`, and a `reason`.
-5. Select `disposition: usage` with the actual `quantities` named by the pinned valuation, or select `disposition: no_charge`.
-
-A no-charge decision carries no quantities and zero tokens. It does not invent measured output duration.
-Use an evidence reference that your operators can retrieve. Do not put credentials in the evidence reference or reason.
-Starport stores the authenticated actor and decision time. The caller cannot set either field.
-
-Starport stores the immutable decision in the original job before releasing budget capacity or its outstanding slot.
-Job records use Badger locally and the selected shared KV store in replicated deployments.
-This required audit does not depend on the optional SQL audit trail.
-The repository refuses changes to an accepted decision and refuses to delete its job record.
-
-An exact retry from the same actor returns the accepted decision. Changed evidence returns HTTP 409 and requires explicit correction.
-HTTP 503 can follow a committed decision if settlement fails. Inspect the decision before retrying the same request.
-The original reservation and catalog valuation remain binding after a restart or configuration change.
-
-Ordinary job responses expose only `reconciliation_status`:
+The download client sends no inference credential, cookie, or referrer. It
+follows no redirect and uses no environment proxy. It always validates the
+HTTPS certificate. Each transfer has a 30-second deadline and the asset byte
+limit of the submission. `asset_status` reports the retrieval state:
 
 | Value | Meaning |
 | --- | --- |
-| `evidence_required` | The dispatch has no confirmed response. |
-| `administrator_recorded` | The audit exists, but required settlement or optional reporting remains pending. |
-| `administrator_resolved` | Settlement and reporting acknowledged the administrator decision. |
-| `provider_evidence_review_required` | A later provider response requires review against the immutable decision. |
-
-The job ends as `failed` with `native_response_unavailable`. This describes the unavailable result, not a provider cancellation or free request.
-Usage records distinguish `administrator_usage` and `administrator_no_charge` through `billing_disposition`.
-Private evidence, reasons, and provider request identifiers remain on the administrator route.
-
-A later provider response cannot replace the administrator decision or silently change its charge.
-If that evidence cannot confirm the decision, Starport blocks new admission in the original budget windows in the same transaction that publishes the conflict.
-Matching evidence preserves the accepted charge and permits normal operation. Conflicts require explicit reconciliation.
-Unrelated accounts remain available. Existing evidence and charges remain unchanged.
-
-Starport retains its billing evidence and original private response through the response's retention deadline.
-The billing evidence remains after asset expiry. A conflicting decision requires explicit correction outside this endpoint.
-
-### Retention and the polling budget
-
-```text
-STARPORT_JOBS_ASSET_RETENTION=24h
-STARPORT_JOBS_MAX_ASSET_BYTES=268435456
-STARPORT_JOBS_SWEEP_INTERVAL=1h
-STARPORT_JOBS_MAX_WORKERS=2
-STARPORT_JOBS_EXECUTION_TIMEOUT=10m
-```
-
-External video downloads require an explicit origin grant. The default denies every external download.
-
-Set `STARPORT_JOBS_ASSET_DOWNLOAD_ORIGINS` to comma-separated HTTPS origins without paths, queries, or trailing slashes.
-For example, `https://assets.example.com,https://media.example.com:8443` grants those two origins.
-A provider response cannot add a grant. Configuration changes require a restart.
-Literal loopback HTTP origins support local development when explicitly configured.
-
-The download client sends no inference credentials, cookies, or referrer.
-It follows no redirects and uses no environment proxy. HTTPS certificate validation remains mandatory.
-Each transfer has a 30-second deadline and the submitted asset byte bound.
-The submission worker limit also bounds simultaneous native asset recovery on each replica.
-
-The `asset_status` field reports retrieval state.
-
-| Value | Meaning |
-| --- | --- |
-| `pending` | Asset recovery has not finished. |
-| `blocked` | The download requires an operator-approved origin. |
-| `retry` | A later read or sweep can retry the failed transfer. |
-| `invalid` | Content, size, or changed bytes failed validation. |
+| `pending` | Asset recovery is not complete. |
+| `blocked` | The download needs an approved origin. |
+| `retry` | A later read or sweep can try the failed transfer again. |
+| `invalid` | The content, the size, or changed bytes failed validation. |
 | `stored` | Starport holds the asset. |
-| `expired` | The original retention window ended. |
+| `expired` | The retention window ended. For a provider-polled job that stored no asset, the window starts when the job completes, and Starport stops the download attempts. |
 
-Recovery never starts another generation request. It cannot extend the original retention window.
-Asset failure does not discard measured usage or block budget settlement.
+Recovery never starts another generation request and cannot extend the
+retention window. An asset failure does not discard measured usage or block
+budget settlement. Job reads, content reads, cancellation, and reconciliation
+stay available after the budget is used up. Routes that start paid work keep
+their budget checks.
 
-Job reads, content retrieval, cancellation, and reconciliation remain available after budget exhaustion.
-Authentication and account ownership still apply. Routes that start paid work retain budget checks.
+Each replica permits two concurrent video submission workers by default
+(`STARPORT_JOBS_MAX_WORKERS`). The worker limit also bounds concurrent native
+asset recovery. A full worker set returns HTTP 503 before provider dispatch.
+`STARPORT_JOBS_EXECUTION_TIMEOUT` (default `10m`) bounds native inference,
+including the response transfer. A timeout keeps the uncertain work and does
+not prove a provider cancellation. Shutdown cancels the workers before the
+provider registry and storage close.
 
-Each replica permits two simultaneous video submission workers by default.
-A full worker set returns HTTP 503 before provider dispatch.
-Native inference uses the configured execution deadline, including response transfer.
-A timeout retains uncertain work and does not prove provider cancellation.
-Shutdown cancels workers before the provider registry and storage close.
+Optional usage reports use the submission prices and the measured duration.
+Provider cost estimates and terminal states cannot establish a charge. An
+explicit measured zero is different from absent usage, and the job record
+keeps unknown usage for required settlement.
 
-Optional usage reports use submission prices and measured duration.
-Provider cost estimates and terminal states cannot establish a charge.
-An explicit measured zero differs from absent usage.
-The job record preserves unknown usage for required settlement.
+`STARPORT_JOBS_ASSET_RETENTION` (default `24h`) starts at the stored response
+receipt for a native job, and at the first durable asset preparation for a
+provider-polled job. A provider-polled job keeps its prepared identity, digest,
+measured size, and expiry before it writes the bytes. A lost write
+acknowledgment leaves that preparation available for refresh or startup
+recovery, and the job reports `asset_status: "pending"` until Starport
+verifies the stored bytes. One stored asset has a 256 MiB limit by default
+(`STARPORT_JOBS_MAX_ASSET_BYTES`).
 
-The retention window defaults to 24 hours.
-Native jobs measure it from the stored response receipt.
-Provider-polled jobs measure it from their first durable asset preparation.
-Native recovery retains the submission asset bound and retention window.
+Video receipts and assets use immutable publication in `retained-v1`, the
+same as file bytes. Expiry confirms the backend retirement before it marks the
+cleanup complete, and a late writer cannot create the retired content again.
+Backups must keep the retirement markers. Job schema 5 needs a coordinated
+migration. On a versioned object store, noncurrent payload versions and
+incomplete uploads need backend cleanup. Keep the current retirement markers
+when you configure that cleanup. The gateway retention window does not set a
+physical deletion deadline for backups or object versions.
 
-Provider-polled jobs retain their prepared identity, digest, measured size, and expiry before writing bytes.
-A lost write acknowledgment leaves that preparation available for refresh or startup recovery.
-The job reports `asset_status: "pending"` until Starport verifies the stored bytes.
+Video bytes go to the backend that [File Storage](#file-storage) configures.
+With `STARPORT_FILES_BACKEND=objectstore`, each node serves a video. With the
+filesystem default, only the node that stored a video serves it.
 
-All video receipts and assets use immutable publication in `retained-v1`.
-Expiry confirms backend retirement before marking cleanup complete.
-Delayed writers cannot recreate retired content. Backups must preserve retirement markers.
-Job schema 5 requires coordinated migration.
-Native platform, storage-readiness, staging-cleanup, and restore qualification remain open.
+### Provider polling and the outstanding limit
 
-A generated video is an answer a caller collects.
-Provider retention does not change the gateway retention window.
-A caller that comes back past the window reads HTTP 410 and the window length
-in the refusal.
+A local timeout does not prove that provider work stopped. The outstanding
+slot stays held until the provider confirms a terminal state, and a timeout
+does not prove a zero charge or permit a reservation refund. **Check provider**
+on the Jobs page, or the `reconcile` route, uses the current caller
+authorization to check the existing provider handle. A provider error keeps the
+job and its capacity claim. An unconfirmed submission has no trusted provider
+handle, so it refuses this action. The sweep reports `awaiting_reconciliation`
+for accepted jobs after the polling window. That count describes the records
+of that pass, not new failures.
 
-One stored asset defaults to a 256 MiB bound. Content reads stop at expiry.
-Cleanup replaces the live object with a retirement marker. Existing filesystem readers can finish.
+`outstanding_jobs` on the account limits or on a gateway API key sets the
+limit, and the lower value applies. The default is eight. An account at its
+limit gets HTTP 429 with `rate_limit_error`. The limit is a level, not a rate:
+a submission increases it, a terminal state decreases it, and no interval
+resets it. It bounds concurrent provider work, so it adds to the request and
+token rate limits and does not replace them.
 
-On versioned object stores, noncurrent payload versions and incomplete uploads require backend cleanup.
-Preserve current retirement markers when configuring that cleanup.
-The gateway retention window does not set a physical deletion deadline for backups or object versions.
+### Correct an administrator billing decision
 
-For asynchronous provider jobs, a single-job GET can check the provider during the first hour after submission.
-After that window, GET retains the last provider state and returns `polling_status: "paused"`.
-A listing reads stored records without provider calls.
-A local timeout does not prove that provider work stopped.
-The outstanding slot remains held until the provider confirms a terminal state.
-A timeout does not prove a zero charge or permit a reservation refund.
+Use a correction when new evidence changes an accepted decision. The
+[reconciliation routes](site/api-compatibility/video-jobs.md#reconcile-an-unconfirmed-job)
+include the two correction routes. A correction never submits another
+generation. It uses the original reservation, budget windows, and pinned
+prices, and the first decision and independent provider evidence stay
+immutable.
 
-Select **Check provider** in the Jobs page, or call the `reconcile` route.
-This action uses current caller authorization and provider access to check the existing provider handle.
-The operation has a 30-second timeout. It never submits generation or restarts automatic polling.
+A new correction must commit within the 90-day period that the reconciliation
+routes give. A correction never extends this period. An exact accepted retry
+stays idempotent after the period ends. Unresolved reservations and accepted
+audit evidence do not expire through retention cleanup.
 
-A provider error retains the job and its capacity claim. Retry the check when provider access returns.
-An unconfirmed submission has no trusted provider handle and refuses this action.
+1. Read the reconciliation inspection route.
+2. Review the first decision, the late provider evidence, the latest
+   correction, and the pinned valuation.
+3. Copy `correction_binding` into the `binding` of the new request.
+4. Supply a new stable `decision_id`, the actual quantities or explicit
+   no-charge evidence, an evidence reference, and a reason.
+5. Submit the request to the corrections route.
+6. After an unavailable response, read the result before you retry.
 
-The sweep reports `awaiting_reconciliation` for accepted jobs beyond the polling window.
-This count describes records observed during that pass. It is not a count of new failures.
-Provider completion and billing settlement remain separate facts.
+An empty `correction_binding` with `correction_unavailable_reason` means that
+required settlement cannot support the inspection now. Starport keeps the
+intent before it changes a charge. It then commits the job, the audit outcome,
+the required charge, and the dispute resolution in one transaction. A pending
+intent does not change the effective billing. A new intent can replace a
+pending intent and keeps both. It cannot erase an applied decision. An older
+exact retry never reverses a newer correction.
 
-Video bytes go to the same backend that `## File Storage` above configures. A
-deployment that sets `STARPORT_FILES_BACKEND=objectstore` serves a video from
-any node. One that leaves the filesystem default serves it from the node that
-stored it.
-
-### Bounding what an account holds open
-
-Set `outstanding_jobs` on the account limits or on a gateway API key, and the
-tighter of the two applies. It defaults to eight. The gateway answers an
-account at its bound with HTTP 429 and a `rate_limit_error`, and the caller
-waits for one of its own jobs to finish.
-
-An outstanding job bound is a level and not a rate. A submission raises it, a
-terminal state lowers it, and no interval resets it. It bounds concurrent
-provider work rather than request volume. It therefore composes with the
-request and token rates rather than replaces them.
+Optional reports retry in the order of the applied decisions. A report failure
+does not stop a new required budget decision. Activity and exports keep the
+original billing fields with the corrected values, and a correction adds no
+request count. Report outcomes are `delivered`, `expired`, or `disabled`. When
+the original report expires before delivery, the inspection records
+`reporting_expired_at` and keeps `accounted` at false. Required audit history
+stays in the selected KV store after optional usage expires, and a missing
+audit record stops further correction. Job payload schema 6 and correction
+history schema 1 need the matching migration.
 
 ## Guardrails
 
-A guardrail check reads canonical text and answers allow, redact, or refuse.
-Checks run in the configured order over the request before planning and over
-the answer before the caller reads it. Guardrails stay off until configuration
-names a check, and an unconfigured deployment pays nothing on the request
-path.
-
-A configured check that cannot evaluate refuses rather than waves the text
-through unread. A refusal answers HTTP 400 with the check name, and the usage
-record carries the verdict. On a stream the gateway holds answer text in a
-bounded window and inspects each window before release.
-
-```bash
-export STARPORT_GUARDRAILS_CHECKS="pii,moderation"
-```
-
-An unknown check name refuses to start.
-
-### The pii check
-
-The `pii` check detects personal identifiers with no model call: email
-addresses, phone numbers, card numbers under Luhn, and dashed US SSNs. The
-`redact` mode rewrites each identifier to a bracketed label such as
-`[redacted-card]`. The `refuse` mode stops the exchange, and the reason names
-the categories rather than the values.
-
-```bash
-export STARPORT_GUARDRAILS_CHECKS="pii"
-export STARPORT_GUARDRAILS_PII_MODE="redact"
-```
-
-The mode defaults to `redact`.
-
-### The moderation check
-
-The `moderation` check classifies text with a catalog moderation model and
-refuses when any category scores at or above its threshold. The call rides
-the account's own routing. Credential selection, usage capture, and limits
-treat it as the account's own moderation request. The classification draws
-its own usage record beside the turn that asked for it.
-
-```bash
-export STARPORT_GUARDRAILS_CHECKS="moderation"
-export STARPORT_GUARDRAILS_MODERATION_MODEL="openai/omni-moderation-latest"
-export STARPORT_GUARDRAILS_MODERATION_THRESHOLD="0.5"
-export STARPORT_GUARDRAILS_MODERATION_THRESHOLDS="violence=0.8,self-harm=0.2"
-```
-
-The default threshold is `0.5`. A category named in the override list reads
-its own threshold, and every other category reads the default. A pipeline
-that names the moderation check without a model refuses to start.
+[Guardrails](site/api-compatibility/errors-and-limits.md#guardrails) gives the
+checks, the settings, the refusal, and a procedure. The `pii` check finds card
+numbers that pass the Luhn check and US social security numbers in the dashed
+form. It makes no model call. A configured check that cannot evaluate the text
+refuses the text. An unknown check name, or the `moderation` check with no
+model, stops startup. A deployment with no configured check adds no work to
+the request path.
 
 ## Semantic Cache
 
-The exact response cache answers only an exact repeat of a request. The
-semantic cache adds a similarity index beside it, so a close paraphrase
-of a cached prompt can answer from the cache. The layer never stores a
-response of its own. It holds vectors that point at exact cache entries,
-and the index drops a vector whose entry expires.
-
-A similarity match stays inside one similarity scope. The scope pins the
-account, the catalog generation, the model, the sampling parameters, the
-tools, and the routing policy. Only the prompt text may differ. A paraphrase
-therefore never crosses a boundary that the exact cache keeps apart.
-
-The layer is off by default and needs two opt-ins:
-
-```bash
-export STARPORT_SEMANTIC_CACHE_ENABLED="true"
-export STARPORT_SEMANTIC_CACHE_MODEL="openai/text-embedding-3-small"
-```
-
-The deployment flag alone answers nothing. Each request also opts in with
-the `X-Semantic-Cache: true` header, and only a request the exact cache
-would store is eligible. The embedding call rides the account's own routing
-through the gateway's embeddings path. It draws its own usage record beside
-the turn that asked for it. Enabling the layer without an embedding model
-refuses to start.
-
-Two optional bounds tune the index:
-
-```bash
-export STARPORT_SEMANTIC_CACHE_THRESHOLD="0.95"
-export STARPORT_SEMANTIC_CACHE_MAX_ENTRIES="128"
-```
-
-The threshold is the minimum cosine similarity that answers, and it must sit
-in `(0, 1]`. The entry bound caps the vectors one similarity scope holds,
-and the oldest vector leaves first. The values above are the defaults.
-
-A similarity answer reports `X-Cache: HIT` with `X-Cache-Age`, the same
-vocabulary an exact hit uses. It adds `X-Cache-Similarity` with the cosine
-score, so a caller can tell the two apart. An embedding or index failure
-never blocks the request. The gateway logs the failure and pays the
-provider it would have paid anyway.
+[Semantic cache](site/storage/caches.md#semantic-cache) gives the settings, the
+request header, and the response headers. The layer stores no response of its
+own. It keeps vectors that point at exact cache entries, and it drops a vector
+when its entry expires. A match stays inside one similarity scope: the
+account, the catalog generation, the model, the sampling parameters, the tools,
+and the routing policy. Only the prompt text can differ. A failure of the
+embedding call or of the index does not block the request.
 
 ## Preset Revisions
 
-Every preset save is an immutable revision with an incrementing number.
-The first save is revision 1, and each update or rollback adds one. An
-edit therefore never destroys the configuration a running client depends
-on. The revision number is also the optimistic-concurrency token an
-update names, so the two meanings never diverge.
-
-A request selects the latest revision with `@preset/name`, in the model
-field or the OpenRouter `preset` body field. A request pins one stored
-revision with `@preset/name@N`. A pin to a revision that does not exist
-fails like an unknown preset.
-
-The history routes sit beside the preset routes:
-
-```bash
-curl "$STARPORT_URL/api/v1/presets/fast/history" \
-  -H "Authorization: Bearer $STARPORT_API_KEY"
-
-curl -X POST "$STARPORT_URL/api/v1/presets/fast/rollback" \
-  -H "Authorization: Bearer $STARPORT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"to_revision": 1, "revision": 3}'
-```
-
-The history answers stored revisions newest first, and any authenticated
-key reads it. A rollback needs the `presets:write` scope. It saves a new
-head revision that copies what `to_revision` stored. The `revision` field
-names the head the caller read, so a concurrent save answers `409` instead
-of a silent overwrite.
-
-Deleting a preset drops its history. The console renders the history
-behind each preset row, with a restore action per old revision.
+[Revisions](site/api-compatibility/routing-and-presets.md#revisions) gives the
+selection syntax, the history and rollback routes, and the concurrency check.
+Each preset save is an immutable revision, and the revision number is also the
+concurrency token of an update. A deleted preset loses its history.
 
 ## Container Start
 
 The default Compose file starts one Starport process with Badger, SQLite, and
-local file storage. Its optional `.env` file passes catalog-declared provider
-values into the container. Copy the example and set the master key and provider
-values that this deployment needs. This example uses OpenAI:
+local file storage. Its optional `.env` file passes the provider values that
+the catalog declares into the container. This example uses OpenAI:
 
 ```bash
 cp .env.example .env
 chmod 600 .env
 # Edit .env. Set STARPORT_SECURITY_MASTER_KEY and OPENAI_API_KEY.
 docker compose build starport
-docker compose run --rm starport auth bootstrap --name primary-admin
+docker compose run --rm starport auth bootstrap --name "<key-name>"
 docker compose run --rm starport auth rotate
 docker compose up -d starport
 ```
 
-Save the gateway key from the bootstrap. Do not bootstrap the same identity
-repository again. Rotation prepares the local admin token for the container's
-network bind. Keep its printed value private.
+Save the gateway API key that the bootstrap prints. Do not bootstrap the same
+identity repository again. The rotation prepares the local admin token for the
+network bind of the container. Keep its printed value private.
 
-The host publishes the API on `127.0.0.1:7827`. Set `STARPORT_PORT` to change the
-host port. Add an authenticated TLS ingress before exposing the service remotely.
-The container binds `0.0.0.0` inside its own network namespace.
+The host publishes the API on `127.0.0.1:7827`. Set `STARPORT_PORT` to change
+the host port. Add an authenticated TLS ingress before you expose the service
+to a remote network. The container binds `0.0.0.0` inside its own network
+namespace.
 
 The image selects four explicit roots. These defaults apply when an operator
-has not supplied a path override:
+supplies no path override:
 
 | Volume | Container path | State |
 | --- | --- | --- |
 | `starport-config` | `/var/lib/starport/config` | Primary configuration at `starport/config.env`. |
-| `starport-data` | `/var/lib/starport/data` | Badger at `badger/`, SQLite at `sqlite/starport.db`, file bytes at `files/`, local admin token, and catalog baseline at `catalog/baseline/`. |
-| `starport-state` | `/var/lib/starport/state` | Catalog runtime at `catalog/runtime/default/` and credential state. |
-| tmpfs | `/var/lib/starport/cache` | Reconstructible cache data. A restart clears it. |
+| `starport-data` | `/var/lib/starport/data` | Badger at `badger/`, SQLite at `sqlite/starport.db`, file bytes at `files/`, the local admin token, and the catalog baseline at `catalog/baseline/`. |
+| `starport-state` | `/var/lib/starport/state` | The catalog runtime at `catalog/runtime/default/` and the credential state. |
+| tmpfs | `/var/lib/starport/cache` | Cache data that Starport can make again. A restart clears it. |
 
 The container has a read-only root file system, and `/tmp` uses tmpfs. A
-deployment that writes outside the declared mounts stops at start. Move a
-path override inside one of the three volumes.
+deployment that writes outside the declared mounts stops at start. Move a path
+override inside one of the three volumes. Run
+`docker compose run --rm starport config paths --json` to see the selected
+paths. Badger uses synchronous writes in this recipe. Back up the three named
+volumes and the master key. A container replacement keeps the volumes, and
+`docker compose down --volumes` deletes them.
 
-Run `docker compose run --rm starport config paths --json` to inspect the
-selected paths. Badger uses synchronous writes in this recipe.
-Back up all three named volumes and the master key. Container replacement
-preserves the volumes. `docker compose down --volumes` deletes them.
+This recipe needs fresh storage. Earlier Compose versions used Valkey for KV
+records and different local path defaults, and a change of the storage mode
+does not migrate those records. Keep the earlier configuration and volumes
+until you verify a migration.
+[Storage migration](site/storage/migration.md) gives the moves of this release.
 
-This recipe requires fresh storage. Earlier Compose versions used Valkey for KV
-records and different local path defaults. Changing the storage mode does not
-migrate those records. Retain the prior configuration and volumes until the operator verifies an
-explicit migration. This guide does not yet describe how to migrate them.
-
-Do not scale the local recipe to multiple processes. The separate
-[fleet recipe](FLEET_INITIALIZATION.md#container-recipe) requires shared Valkey,
-PostgreSQL, and object storage. See [production status](PRODUCTION-STATUS.md)
-for its remaining recovery and qualification limits.
+Do not scale the local recipe to more than one process. The
+[fleet recipe](FLEET_INITIALIZATION.md#container-recipe) needs shared Valkey,
+PostgreSQL, and object storage.
+[Deployment recipes](site/architecture/recipes.md) compares the recipes, and
+[production status](PRODUCTION-STATUS.md) gives the recovery limits that
+remain.
 
 ## Limits and Shutdown
 
-The main HTTP controls are:
+[Request limits](site/api-compatibility/errors-and-limits.md#request-limits)
+gives the HTTP limits and the HTTP 413 answer, and
+[Graceful shutdown](site/operate-starport/upgrades.md#graceful-shutdown) gives
+the shutdown order.
 
-- `STARPORT_SERVER_REQUEST_TIMEOUT`
-- `STARPORT_SERVER_MAX_REQUEST_SIZE`
-- `STARPORT_SERVER_MAX_HEADER_BYTES`
-- `STARPORT_SERVER_SHUTDOWN_TIMEOUT`
+`STARPORT_SERVER_MAX_REQUEST_SIZE` defaults to 33554432 bytes (32 MiB). A
+caller attaches an image, an audio file, or a document as base64 in the JSON
+body, and base64 makes a payload larger by one third. Thus the default holds
+one file of about 25 MB, which is the largest single file that provider APIs
+frequently accept. Increase the limit if your callers send larger files. The
+gateway holds the body in memory while it reads it.
 
-`STARPORT_SERVER_MAX_REQUEST_SIZE` defaults to 33554432 bytes, which is 32
-MiB. A caller attaches an image, an audio file, or a document as base64 inside
-the JSON body, and base64 grows a payload by a third. The default therefore
-holds one file of about 25 MB, which is the largest single file the provider
-APIs commonly accept. Raise it if your callers send larger files.
-The gateway holds the body in memory while it reads it.
+## Metrics, Traces, and Usage Export
 
-The gateway answers a body above the limit with HTTP 413. The message states
-the limit in bytes. It also states the received size when the caller sends a
-`Content-Length` header. The gateway refuses a caller that states no length
-while it reads the body, so that message states the limit alone.
-
-`SIGINT` and `SIGTERM` start graceful shutdown. Starport drains HTTP first.
-It then closes background work, cache, providers, and storage in reverse
-construction order.
-
-## Prometheus Metrics
-
-Starport serves a Prometheus scrape at `GET /metrics`. The scrape is on by
-default and needs no credentials, the same way the health checks do. Set
-`STARPORT_TELEMETRY_METRICS` to change that:
-
-- `on` (default): serve the scrape without credentials.
-- `admin`: serve the scrape only to a gateway key with the `admin` scope.
-- `off`: remove the route.
-
-Point a Prometheus scrape job at the gateway:
+[Observability](site/operate-starport/observability.md) gives the
+[metrics](site/operate-starport/observability.md#metrics), the
+[traces](site/operate-starport/observability.md#traces), and the
+[usage export](site/operate-starport/observability.md#usage-export). Point a
+Prometheus scrape job at the gateway:
 
 ```yaml
 scrape_configs:
   - job_name: starport
     static_configs:
-      - targets: ["127.0.0.1:7827"]
+      - targets: ["<gateway-host>:<port>"]
 ```
 
-For `admin` mode, add the gateway key as a bearer credential:
+For `STARPORT_TELEMETRY_METRICS=admin`, add a gateway API key with the `admin`
+scope as a bearer credential:
 
 ```yaml
     authorization:
       type: Bearer
-      credentials: <admin gateway key>
+      credentials: "<admin-gateway-api-key>"
 ```
 
-The metric names carry the `starport_` prefix. The gateway counts requests,
-tokens, cost, latency, time to first token, gateway overhead, cache hits,
-provider failures, and budget refusals. Labels name the protocol, operation,
-provider, model, and outcome. Labels never carry an account, a key, or any
-other caller identity. The scrape stays safe to share with a metrics system,
-and its label cardinality stays bounded.
+A budget refusal writes no usage record, so
+`starport_budget_refusals_total` counts the refusals of the preflight budget
+check. It does not count a refusal of the router reservation for a selected
+attempt. The request span holds `starport.overhead_ms` and `starport.ttft_ms`.
+Span attributes and metric labels never hold an account, a key, or prompt
+content.
 
-A budget refusal writes no usage record. The refusal counter
-`starport_budget_refusals_total` therefore counts refusals at the budget
-check itself, labeled by scope (`account` or `key`) and dimension (`spend`
-or `tokens`).
-
-## Distributed Traces
-
-Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until
-you set the standard OpenTelemetry endpoint variable:
-
-```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
-```
-
-The more specific `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set
-both. These two names are the cross-vendor OpenTelemetry contract, so they
-carry no `STARPORT_` prefix. With neither set, the tracer is a no-op and
-the gateway dials nothing.
-
-One chat request produces four spans:
-
-- `starport.request`: the full HTTP request.
-- `starport.route_plan`: the deterministic route computation.
-- `starport.attempt`: one execution attempt, numbered from 1.
-- `starport.provider_call`: the upstream provider call inside the attempt.
-
-The provider-call span names the provider and the model. The request span
-carries the gateway overhead and the time to first token as
-`starport.overhead_ms` and `starport.ttft_ms`. Inbound W3C `traceparent`
-headers continue the caller's trace, so a gateway span joins the trace your
-client already started.
-
-Span attributes never carry an account, a key, or prompt content. The same
-privacy rule that bounds the metric labels bounds the spans.
-
-## Usage Export
-
-Usage records feed the activity API and die with retention. An analytics
-system that wants its own copy has two paths: a streaming sink and an
-export endpoint.
-
-Set `STARPORT_TELEMETRY_USAGE_EXPORT` to stream each finalized record out:
-
-- An `http://` or `https://` value posts NDJSON batches to that URL.
-- Any other value is a file path that NDJSON lines append to.
-- Empty (the default) exports nothing.
-
-The sink buffers and flushes every five seconds and at shutdown. It never
-blocks a request: when the target stays unreachable or the buffer fills,
-records drop and `starport_usage_export_dropped_total` counts them on the
-scrape. A failed post retries three times before its batch drops. The
-durable store keeps every record either way. A drop only leaves a gap in
-the streamed copy.
-
-`GET /api/v1/activity/export` streams the stored records for the
-authenticated key under the `activity:read` scope. It takes the same
-filters the activity listing takes (`model`, `provider`, `status`,
-`request_id`, `guardrail`, `since`, `until`) and serves NDJSON by default or
-CSV with `format=csv`:
-
-```bash
-curl -H "Authorization: Bearer $STARPORT_API_KEY" \
-  "http://127.0.0.1:7827/api/v1/activity/export?format=csv" > activity.csv
-```
-
-`GET /api/v1/admin/activity/export` streams the records of every key under
-the admin scope. A `key_id` filter narrows it to one key. The `guardrail`
-filter on both routes takes `refuse` or `redact` and keeps only the turns a
-guardrail closed with that verdict. Each row carries the cache fields
-(`cache_status`, `cache_semantic`, `cache_similarity`) and the guardrail
-fields (`guardrail_verdict`, `guardrail_check`) after the cost columns. The
-console usage page downloads the same file under its active filters with the
-Export NDJSON and Export CSV controls.
+The usage sink also writes its buffer at shutdown. A drop leaves a gap only in
+the streamed copy. Each export row holds the cache fields (`cache_status`,
+`cache_semantic`, `cache_similarity`) and the guardrail fields
+(`guardrail_verdict`, `guardrail_check`) after the cost columns. The
+`guardrail` filter accepts `refuse` or `redact`.
 
 ## Audit Log
 
-Every admin mutation leaves one durable record: who asked, what it touched,
-and whether the store accepted it. The trail covers gateway API keys,
-accounts, account templates, teams, memberships, grants, shared credentials,
-BYOK, presets, and the authentication mode. A record never holds a credential
-value.
+[Audit log](site/operate-starport/observability.md#audit-log) gives the
+record, the routes, and the retention setting, and
+[The audit chain across an upgrade](site/operate-starport/upgrades.md#the-audit-chain-across-an-upgrade)
+gives the upgrade procedure. The log covers gateway API keys, accounts, account
+templates, teams, memberships, grants, shared credentials, BYOK credentials,
+presets, and the authentication mode.
 
 Each record names its actor with one prefixed string:
 
 - `key:<name>` is a gateway API key, by name when it has one and by ID
-  otherwise.
+  if not.
 - `console:<grant>` is a machine-local console session: `ticket` or
   `local-token`.
 - `user:<subject>` is an identity-grant console session.
-- `anonymous` is a caller without an authenticated identity.
+- `anonymous` is a caller with no authenticated identity.
 
-The outcome is `ok` when the store accepted the mutation and `error` when the
-store refused it. A request refused before the store, such as a validation
-failure, records nothing.
+The outcome is `ok` when the store accepted the change and `error` when the
+store refused it. A request that fails before the store, such as a validation
+failure, records nothing. A write with no request context has an empty
+`request_id`. A failed audit write goes to the process log and does not change
+the response, because the change already occurred.
 
-Each record carries the `request_id` of the gateway request that made the
-mutation. Pass it to the activity listing as `request_id` to reach the usage
-row for the same request. A write without a request context leaves the field
-empty.
+`source_ip` is the TCP peer address of the request. The gateway does not read
+`X-Forwarded-For` or `X-Real-IP`, because a client can set them. Behind a
+reverse proxy or a load balancer, `source_ip` is the address of the proxy. Use
+the access log of the proxy, joined by time and `request_id`, to find the
+client. The gateway stores at most 512 bytes of the User-Agent.
 
-Read the trail with `GET /api/v1/admin/audit` under the admin scope. The
-listing serves the newest records first and takes `action`, `actor`, `since`,
-`until`, `limit`, and `cursor` filters:
+The listing accepts the `action`, `actor`, `since`, `until`, `limit`, and
+`cursor` filters:
 
 ```bash
-curl -H "Authorization: Bearer $STARPORT_API_KEY" \
-  "http://127.0.0.1:7827/api/v1/admin/audit?action=key.create&limit=50"
+curl --fail-with-body \
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/audit?action=key.create&limit=50"
 ```
 
-The console renders the same trail on its Audit Log page.
+### Tamper-evident chain
 
-Records prune on write past the retention window.
-`STARPORT_AUDIT_RETENTION` sets the window, and the default `9600h` keeps 400
-days. A failed audit write lands in the log and never changes the caller's
-response, because the mutation already happened.
+The `hash` of a record is the hex SHA-256 of a versioned, length-prefixed
+encoding of the tag `starport.audit.v1`, `seq`, `prev_hash`, the time, the
+actor, the action, the subject, the outcome, the `request_id`, `source_ip`, and
+`user_agent`. `chain_version` names the encoding, and it is `1`. All replicas
+append to one chain. Each append locks one head row in the same transaction as
+the insert, on SQLite, PostgreSQL, and MySQL. A verification finds these
+changes that a person makes directly in the database:
+
+- A changed field in a record.
+- A deleted record, also the newest one.
+- Two records that changed position.
+- A record that has no chain position.
+
+A database owner can write each record and each hash again, and the result
+verifies. Send the hashes off the host, so that a rewrite does not agree with a
+copy that the database owner cannot change.
+
+`starport audit verify` and `starport audit verify --json` run no migration and
+write nothing, so they are safe beside a running gateway. The command exits
+with code 0 when the chain verifies. When the chain is broken, it prints the
+first broken `seq` and the reason, and exits with code 1. The route gives the
+same check:
+
+```bash
+curl --fail-with-body -o audit-verify.json \
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/audit/verify" &&
+  jq -e '.ok == true' audit-verify.json
+```
+
+```json
+{"ok": false, "checked": 19, "first_seq": 12, "last_seq": 30, "broken_seq": 30, "reason": "hash does not match the record content", "anchor": {"seq": 11, "hash": "…", "row_count": 11, "reason": "prune", "recorded_at": "2026-11-30T09:00:00Z"}}
+```
+
+The route answers `200` for a broken chain too, so `jq -e` checks `ok`. For a
+broken chain, `jq` prints `false` and exits with status 1. The walk stops at
+the first break, so `checked` and `last_seq` include the broken record.
+
+### Retention and anchors
+
+After an audit write, each gateway prunes at most one time each hour. A prune
+removes only the oldest records, as one run of `seq` values that starts at the
+oldest record. In the same transaction, it writes an anchor with the `seq` and
+the hash of the last record that it removed. Verification starts after the
+newest anchor. Thus a record older than the window stays until each record
+before it is also older than the window.
+
+### Export the log
+
+`GET /api/v1/admin/audit/export` streams the chained records as NDJSON, oldest
+first. `from` (inclusive) and `to` (exclusive) accept RFC 3339 times. The
+export holds each record from the first `seq` in the window to the last one.
+Record times can be out of `seq` order, so a record from outside the window can
+appear between them:
+
+```bash
+curl --fail-with-body \
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/audit/export?from=2026-11-01T00:00:00Z" \
+  -o audit.ndjson
+```
+
+An export is one run of the chain, so it verifies without the gateway. The
+`prev_hash` of the first record starts the walk. Each next record must link to
+the record before it and calculate to its `hash`.
+
+### Send the hashes off the host
+
+With a webhook receiver, the gateway sends one `audit.recorded` event for each
+record after its transaction commits. Store these events where the database
+owner cannot write. To find a rewrite, compare the stored hashes with an export
+or a verification. A receiver finds a dropped event as a gap in `seq` and gets
+the record from the export route.
+
+### Upgrade to the chain
+
+Migration `0014_audit_chain` adds the chain columns and tables. Records that
+existed before it keep their fields and get `seq` 0. At the first start after
+the migration, the gateway chains them one time, in their original order, and
+then records an `adopt` anchor with their count. After that, a record with
+`seq` 0 is a verification failure. Upgrade all replicas together. A replica
+that runs an older binary writes records with no chain position and prunes
+with no anchor, and both show as a broken chain.
 
 ## Webhooks
 
-Starport pushes gateway events to HTTP endpoints you name. Webhooks stay
-off until configuration names a receiver.
-
-Set two environment variables:
-
-- `STARPORT_EVENTS_WEBHOOK_URLS` holds the receiver URLs, comma separated.
-- `STARPORT_EVENTS_WEBHOOK_SECRET` holds the signing secret.
-
-The gateway emits seven event types:
+[Webhooks](site/operate-starport/observability.md#webhooks) gives the
+settings, the event types, the envelope, the signature header, and the
+delivery limits. The gateway sends these events:
 
 - `budget.exhausted` when a budget refusal writes a 402 answer.
-- `job.completed`, `job.failed`, and `job.cancelled` when an asynchronous
-  job reaches its terminal state, once per job.
-- `provider.health.changed` when a provider's status page moves to a new
-  indicator.
-- `key.created` and `key.deleted` when an admin mutation lands.
+- `job.completed`, `job.failed`, and `job.cancelled` when an asynchronous job
+  gets to its terminal state, one time for each job.
+- `provider.health.changed` when the status page of a provider changes to a
+  new indicator.
+- `key.created` and `key.deleted` when an admin change occurs.
+- `audit.recorded` when an audit record commits, with its chain hashes.
 
-Every delivery is one JSON envelope:
-
-```json
-{
-  "id": "evt-sample",
-  "type": "budget.exhausted",
-  "time": "2026-08-30T00:00:00Z",
-  "data": {"scope": "account"}
-}
-```
-
-The `data` map carries identifiers, scopes, and states only. A payload
-never holds a provider credential, a gateway key token, or prompt or
-response content.
-
-Each POST carries an `X-Starport-Signature` header: `sha256=` followed by
-the hex HMAC-SHA256 of the raw request body under your secret. Verify it
-before you trust a delivery. With the secret `whsec_demo_secret` and the
-body
+Use this example to test a signature check. With the secret
+`whsec_demo_secret` and this body:
 
 ```json
 {"id":"evt-sample","type":"budget.exhausted","time":"2026-08-30T00:00:00Z","data":{"scope":"account"}}
@@ -2663,71 +1995,53 @@ body
 
 the header value is
 `sha256=45f5f4544c3390994afa396a4fe0415d0c9574a32a3e1973bd9342b3e02a5b1d`.
-Compute the same HMAC over the received bytes and compare with a
-constant-time equality check.
+Calculate the same HMAC over the received bytes, and compare the values with a
+constant-time comparison.
 
-Delivery is asynchronous and never blocks a request. Each event gets three
-attempts per endpoint with doubling backoff, and a queue of at most 1000
-undelivered events. An event that spends every attempt, or arrives at a
-full queue, drops and counts on the scrape as
-`starport_webhook_dead_letters_total`. At shutdown the dispatcher delivers
-what is already queued before it stops.
-
-Read the same state without a scrape:
+At shutdown, the dispatcher delivers the events that are already in the queue
+before it stops. Read the webhook state with no scrape:
 
 ```bash
-curl -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  http://127.0.0.1:7827/api/v1/admin/webhooks
+curl --fail-with-body \
+  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/webhooks"
 ```
 
-The answer names each receiver with its credential and query string
-removed. It lists the event types the gateway emits. It states the
-undelivered queue depth against its capacity, and the dead letter count
-since the process started:
-
-```json
-{
-  "configured": true,
-  "endpoints": ["https://hooks.example.com/starport"],
-  "events": ["budget.exhausted", "job.completed", "job.failed", "job.cancelled", "provider.health.changed", "key.created", "key.deleted"],
-  "queue": {"depth": 0, "capacity": 1000},
-  "dead_letters": 0
-}
-```
-
-A deployment with no receiver answers `configured: false` with an empty
-endpoint list and the same event list. The console Settings page reads
-this route.
+The answer names each receiver with its credential and query string removed.
+It also gives the event types, the queue depth and capacity, and the dead
+letter count since the process started. A deployment with no receiver answers
+`"configured": false` with an empty endpoint list and the same event list. The
+console Settings page reads this route.
 
 ## Failure Diagnosis
 
 Run `starport doctor --probe` before you start the server. The output names
-each failed check and keeps all secret values redacted.
+each failed check and redacts all secret values.
 
 - `provider credential master key is required`: set
   `STARPORT_SECURITY_MASTER_KEY`. On an empty local root, `starport dev` or
-  `starport serve` creates the master key. See
+  `starport serve` creates the master key. Refer to
   [Initialize Persistent State](#initialize-persistent-state).
 - `starport setup state is incomplete`: inspect the named configuration file,
-  then run the named recovery command.
+  and then run the named recovery command.
 - `a gateway API key is required; run "starport auth bootstrap --name <name>"`:
-  create the first named identity in configured storage. On an empty local
+  create the first named identity in the configured storage. On an empty local
   root, `starport dev` or `starport serve` creates it.
-- Provider credential state is `not_configured`: set one of the conventional,
-  derived, cloud, or secret-reference values that its Starmap profile declares.
+- The provider credential state is `not_configured`: set one of the
+  conventional, derived, cloud, or secret-reference values that the Starmap
+  profile of the provider declares.
 - HTTP 401: the bearer value does not match an active stored identity.
-- HTTP 403: the identity lacks the required scope or owns a different key.
-- No route candidate: the model, provider policy, account policy, capability,
-  context limit, or current offering availability rejected every route.
-- SDK check is `UNVERIFIED`: install the named optional official SDK before
-  treating that client as tested.
+- HTTP 403: the identity does not have the necessary scope, or it owns a
+  different key.
+- No route: the model, the provider policy, the account policy, a capability,
+  the context limit, or the current offering availability refused each route.
+- An SDK check that reports `UNVERIFIED`: install the named optional official
+  SDK before you count that client as tested.
 
-Starport emits structured JSON logs by default. Each request includes a
-request ID. Do not log raw gateway keys, provider keys, or master keys.
-
-Starport trusts only the direct TCP peer for client-IP logs. It ignores
-`X-Forwarded-For` and `X-Real-IP`. A future trusted-proxy configuration must
-name the proxy header and trust boundary explicitly.
+Starport writes structured JSON logs to standard error by default. Each request
+log holds a request ID. Do not log raw gateway API keys, provider credentials,
+or master keys. For client-IP logs, Starport trusts only the direct TCP peer.
+It ignores `X-Forwarded-For` and `X-Real-IP`.
 
 ## Release Gate
 
@@ -2744,67 +2058,6 @@ docker build .
 bash scripts/smoke-openrouter-sdks.sh
 ```
 
-The verifier must report `Summary: 12 passed, 0 failed`. Required raw HTTP
-smoke checks must pass. Optional SDK checks can be green or `UNVERIFIED`. Do
-not report an unverified SDK as compatible.
-
-### Correct an administrator billing decision
-
-Use a correction when new evidence changes an accepted decision. The first decision and independent provider evidence remain immutable.
-Corrections never submit another generation. They use the original reservation, budget windows, and pinned prices.
-
-| Route | Purpose |
-| --- | --- |
-| `POST /api/v1/admin/accounts/{account_id}/videos/{video_id}/reconciliation/corrections` | Retain a new decision and apply it to the inspected job. |
-| `GET /api/v1/admin/accounts/{account_id}/videos/{video_id}/reconciliation/corrections/{decision_id}` | Inspect one retained intent, application result, and optional report result. |
-
-Both routes require authenticated administrator access. Account inference scopes cannot authorize them.
-
-New corrections must commit within 90 days after the original settlement.
-A correction never extends this deadline. Exact accepted retries remain idempotent after the deadline.
-Unresolved reservations and accepted audit evidence never expire through retention cleanup.
-
-Required reservations use their storage authority's original settlement time.
-Jobs without required reservations use the original administrator decision time.
-After expiry, inspection reports `correction_horizon_expired`, and a new correction returns HTTP 409.
-
-1. Read the original reconciliation inspection route.
-2. Review the first decision, late provider evidence, latest correction, and pinned valuation.
-3. Copy `correction_binding` into the new request's `binding`.
-4. Supply a new stable `decision_id`, actual quantities or explicit no-charge evidence, an evidence reference, and a reason.
-5. Submit the request to the corrections route.
-6. Inspect the result before retrying after an unavailable response.
-
-The request uses the same fields as the first reconciliation.
-
-The service supplies the authenticated actor and decision time.
-An empty `correction_binding` with `correction_unavailable_reason` means required settlement cannot currently support inspection.
-
-Starport retains intent before changing a charge. It then commits the job, audit outcome, required charge, and dispute resolution in one transaction.
-A pending intent does not change effective billing. New evidence invalidates its inspected state and requires a new decision.
-A new intent can supersede a pending intent while preserving both. It cannot erase an applied decision.
-
-An exact retry from the same actor returns retained state.
-
-Changed content under the same identifier returns HTTP 409.
-An older exact retry never reverses a newer correction. HTTP 503 can follow a committed transaction, so inspect before retrying.
-
-The inspection includes `applied_correction_id`, `reported_correction_id`, and the latest correction audit.
-Each intent links to its previous intent and previous applied decision. Use the correction inspection route to follow that history.
-
-| Status | Meaning |
-| --- | --- |
-| `correction_pending` | Durable intent awaits required settlement. |
-| `correction_review_required` | Evidence changed after the operator inspected it. |
-| `correction_reporting_pending` | Required settlement completed, but optional usage reporting has not acknowledged the correction. |
-
-Optional reports retry in applied-decision order. A report failure does not prevent a new required budget decision.
-Activity and exports preserve original billing fields alongside corrected values. Corrections do not add another request count.
-Report outcomes are `delivered`, `expired`, or `disabled`. Expired reports cannot recreate usage outside its original retention deadline.
-
-Required audit history remains in the selected KV store after optional usage expires. Missing audit records prevent further correction.
-If original reporting expires before delivery, inspection records `reporting_expired_at` and leaves `accounted` false.
-Recovery stops retrying that original report. Required settlement and later corrections remain independent.
-
-Job payload schema 6 and correction history schema 1 require the matching migration contract.
-The production qualification plan still owns populated migration and full fleet recovery evidence.
+The verifier must exit 0 and report `Summary: 11 passed, 0 failed`. The
+required raw HTTP smoke checks must pass. An optional SDK check can pass or
+report `UNVERIFIED`. Do not report an SDK that was not tested as compatible.

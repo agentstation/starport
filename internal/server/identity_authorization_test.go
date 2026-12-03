@@ -122,3 +122,39 @@ func TestIdentityAdmissionWithoutCacheRefuses(t *testing.T) {
 	status, _ := identityRequest(middleware, cookie, "", false)
 	require.Equal(t, http.StatusServiceUnavailable, status)
 }
+
+// identityGuardedRequest sends a session request through one admin guard.
+func identityGuardedRequest(middleware *AuthMiddleware, cookie, method string, guard func(http.Handler) http.Handler) int {
+	request := httptest.NewRequest(method, "/api/v1/admin/users", nil)
+	request.AddCookie(&http.Cookie{Name: localauth.SessionCookie, Value: cookie})
+	response := httptest.NewRecorder()
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	middleware.RequireAPIKey(guard(ok)).ServeHTTP(response, request)
+	return response.Code
+}
+
+// TestIdentitySessionAdminPlaneFollowsTheRole holds the admin guards
+// against a real identity session: an auditor reads and changes nothing,
+// an admin changes, and a demotion closes the plane on the next request.
+func TestIdentitySessionAdminPlaneFollowsTheRole(t *testing.T) {
+	middleware, repositories, cookie := identityAdmissionFixture(t)
+	_, err := repositories.AccountGrants.Add(t.Context(), identity.AccountGrant{AccountID: "account-one", UserID: "person"})
+	require.NoError(t, err)
+
+	require.Equal(t, http.StatusForbidden, identityGuardedRequest(middleware, cookie, http.MethodGet, middleware.RequireAdminRead), "a member reads no admin route")
+
+	_, _, err = identity.AssignRole(t.Context(), repositories.Users, "person", identity.RoleAuditor)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, identityGuardedRequest(middleware, cookie, http.MethodGet, middleware.RequireAdminRead))
+	require.Equal(t, http.StatusForbidden, identityGuardedRequest(middleware, cookie, http.MethodPut, middleware.RequireAdminRead), "an auditor changes nothing")
+	require.Equal(t, http.StatusForbidden, identityGuardedRequest(middleware, cookie, http.MethodGet, middleware.RequireAdmin), "an auditor does not pass the write guard")
+
+	_, _, err = identity.AssignRole(t.Context(), repositories.Users, "person", identity.RoleAdmin)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, identityGuardedRequest(middleware, cookie, http.MethodPut, middleware.RequireAdminRead))
+	require.Equal(t, http.StatusOK, identityGuardedRequest(middleware, cookie, http.MethodPost, middleware.RequireAdmin))
+
+	_, _, err = identity.AssignRole(t.Context(), repositories.Users, "person", identity.RoleMember)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusForbidden, identityGuardedRequest(middleware, cookie, http.MethodGet, middleware.RequireAdminRead), "a demotion closes the plane at once")
+}

@@ -10,13 +10,14 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import type { RowData, TableFeatures } from "@tanstack/react-table";
+import { Empty } from "@/components/ui/Empty";
 import { DestructiveButton, Field, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { TitleActions } from "@/components/shell/TitleActions";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
   ApiError,
@@ -37,7 +38,7 @@ import {
   formatWindow,
   utcTooltip,
 } from "@/lib/format";
-import { useGatewayAccess } from "@/lib/useGatewayAccess";
+import { useAdminReadOnly, useGatewayAccess } from "@/lib/useGatewayAccess";
 import { announce, report } from "@/lib/mutations";
 import { cn } from "@/lib/utils";
 
@@ -88,8 +89,11 @@ function ScopePill({ scope }: { scope: string }) {
 
 // ScopePills reads a key's scopes. The admin scope and the wildcard the
 // local operator key carries each stand for every scope, so they read as
-// that in words. Past four scopes, the rest fold into a count whose
-// tooltip lists them.
+// that in words. The chip is neutral like every other scope chip: amber is
+// reserved for action, links, focus, and selection (DESIGN.md law 1), and an
+// all-scopes key is the normal state of the operator's own key, so a warning
+// tint on every operator row would be noise, not a risk signal. Past four
+// scopes, the rest fold into a count whose tooltip lists them.
 export function ScopePills({ scopes }: { scopes: string[] }) {
   if (scopes.length === 0) return <span className="text-text-4">—</span>;
   const everyScope = scopes.find((scope) => scope === "admin" || scope === "*");
@@ -97,7 +101,7 @@ export function ScopePills({ scopes }: { scopes: string[] }) {
     return (
       <span
         title={everyScope}
-        className="inline-flex h-5 items-center rounded-xs bg-accent-tint px-1.5 text-xs text-accent-link"
+        className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-2"
       >
         all scopes
       </span>
@@ -688,7 +692,7 @@ function DeleteKeyModal({
 
 // --- Empty and locked states ---
 
-function EmptyState({ onCreate }: { onCreate: () => void }) {
+function EmptyState({ onCreate }: { onCreate?: () => void }) {
   const curl = [
     `curl -X POST ${window.location.origin}/api/v1/admin/keys \\`,
     `  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \\`,
@@ -696,21 +700,20 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
     `  -d '{"name":"local-dev","scopes":["chat:write","models:read"]}'`,
   ].join("\n");
   return (
-    <div className="flex flex-col items-center gap-4 rounded-md border border-border-1 bg-bg-panel px-6 py-12">
-      <KeyRound aria-hidden="true" className="size-6 text-text-4" />
-      <p className="text-sm text-text-2">
-        No API keys yet. Create one to hand to your apps.
-      </p>
-      <PrimaryButton onClick={onCreate}>
-        <Plus className="size-3.5" />
-        New key
-      </PrimaryButton>
-      <div className="w-full max-w-xl overflow-x-auto rounded-sm border border-border-1 bg-bg-canvas p-3">
-        <pre className="font-mono text-xs leading-relaxed text-text-2">
-          {curl}
-        </pre>
-      </div>
-    </div>
+    <Empty
+      icon={KeyRound}
+      action={
+        onCreate && (
+          <PrimaryButton onClick={onCreate}>
+            <Plus className="size-3.5" />
+            New key
+          </PrimaryButton>
+        )
+      }
+      snippet={curl}
+    >
+      No API keys yet. Create one to hand to your apps.
+    </Empty>
   );
 }
 
@@ -725,6 +728,9 @@ type KeysTableMeta = {
   toggle: (apiKey: GatewayKey) => void;
   toggling: boolean;
   remove: (apiKey: GatewayKey) => void;
+  // readOnly leaves out every row action: an auditor reads the keys and
+  // changes none.
+  readOnly: boolean;
 };
 
 declare module "@tanstack/react-table" {
@@ -742,6 +748,10 @@ function keysMeta(table: { options: { meta?: { keys?: KeysTableMeta } } }): Keys
 const keyColumns = dataColumns<GatewayKey>();
 // Default widths sum to 1,120px so the table fits a 1,440px viewport beside
 // the sidebar; the name column takes the slack and every column resizes.
+// A narrower table drops columns by priority (DESIGN.md dense tables): the
+// name and the row actions always show, then status, the key, scopes,
+// limits, the account, and the creation time. Each threshold holds the
+// widths of every column at or above its priority.
 const KEY_COLUMNS = keyColumns.columns([
   keyColumns.accessor((apiKey) => apiKey.name || "unnamed", {
     id: "name",
@@ -756,6 +766,7 @@ const KEY_COLUMNS = keyColumns.columns([
     header: "Key",
     size: 190,
     minSize: 140,
+    meta: { minTableWidth: 640 },
     cell: ({ row }) => (
       <span className="inline-flex items-center gap-1">
         <code
@@ -774,6 +785,7 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 110,
     minSize: 90,
+    meta: { minTableWidth: 1050 },
     cell: ({ getValue }) => (
       <Link
         to="/accounts"
@@ -788,6 +800,7 @@ const KEY_COLUMNS = keyColumns.columns([
     header: "Scopes",
     size: 150,
     minSize: 120,
+    meta: { minTableWidth: 800 },
     cell: ({ row }) => <ScopePills scopes={row.original.scopes ?? []} />,
   }),
   keyColumns.display({
@@ -795,6 +808,7 @@ const KEY_COLUMNS = keyColumns.columns([
     header: "Limits",
     size: 140,
     minSize: 120,
+    meta: { minTableWidth: 940 },
     cell: ({ row, table }) => (
       <LimitsCell apiKey={row.original} budgets={keysMeta(table).budgets.get(row.original.id)} />
     ),
@@ -805,6 +819,7 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 90,
     minSize: 80,
+    meta: { minTableWidth: 440 },
     cell: ({ row }) => <StatusPill apiKey={row.original} />,
   }),
   keyColumns.accessor((apiKey) => apiKey.created_at ?? "", {
@@ -813,6 +828,7 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 100,
     minSize: 90,
+    meta: { minTableWidth: 1120 },
     cell: ({ row }) => (
       <RelativeTime iso={row.original.created_at} className="text-xs text-text-3" />
     ),
@@ -823,6 +839,7 @@ const KEY_COLUMNS = keyColumns.columns([
     minSize: 200,
     cell: ({ row, table }) => {
       const apiKey = row.original;
+      if (keysMeta(table).readOnly) return null;
       return (
         <div className="flex items-center justify-end gap-1">
           <RowAction onClick={() => keysMeta(table).select(apiKey.id)}>edit</RowAction>
@@ -854,6 +871,7 @@ type ModalState =
 
 function KeysPage() {
   const keyUsable = useGatewayAccess();
+  const readOnly = useAdminReadOnly();
   const queryClient = useQueryClient();
   const [modal, setModal] = useState<ModalState>(null);
   const search = Route.useSearch();
@@ -866,7 +884,7 @@ function KeysPage() {
     enabled: keyUsable,
   });
   const budgets = useBudgets(keys.data ?? [], keyUsable);
-  const editing = search.selected
+  const editing = search.selected && !readOnly
     ? (keys.data ?? []).find((apiKey) => apiKey.id === search.selected)
     : undefined;
 
@@ -902,7 +920,11 @@ function KeysPage() {
   } else if (keys.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if ((keys.data ?? []).length === 0) {
-    body = <EmptyState onCreate={() => setModal({ kind: "create" })} />;
+    body = (
+      <EmptyState
+        onCreate={readOnly ? undefined : () => setModal({ kind: "create" })}
+      />
+    );
   } else {
     body = (
       <DataTable
@@ -916,6 +938,7 @@ function KeysPage() {
             toggle: (apiKey) => toggle.mutate(apiKey),
             toggling: toggle.isPending,
             remove: (apiKey) => setModal({ kind: "delete", apiKey }),
+            readOnly,
           },
         }}
         getRowId={(apiKey) => apiKey.id}
@@ -925,21 +948,22 @@ function KeysPage() {
   }
 
   const canCreate =
-    !keys.error && !keys.isPending && (keys.data ?? []).length > 0;
+    !readOnly && !keys.error && !keys.isPending && (keys.data ?? []).length > 0;
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <Header />
-        <TitleActions>
-          {canCreate && (
+      <PageHeader
+        title="API keys"
+        description="Gateway keys for your apps. A key authenticates a caller and carries its scopes and limits; it never holds a provider credential."
+        actions={
+          canCreate && (
             <PrimaryButton onClick={() => setModal({ kind: "create" })}>
               <Plus className="size-3.5" />
               New key
             </PrimaryButton>
-          )}
-        </TitleActions>
-      </div>
+          )
+        }
+      />
       {body}
       {modal?.kind === "create" && (
         <CreateKeyModal
@@ -980,14 +1004,3 @@ function KeysPage() {
   );
 }
 
-function Header() {
-  return (
-    <div>
-      <h1 className="text-xl font-semibold">API keys</h1>
-      <p className="mt-1 text-sm text-text-3">
-        Gateway keys for your apps. A key authenticates a caller and carries
-        its scopes and limits; it never holds a provider credential.
-      </p>
-    </div>
-  );
-}

@@ -113,7 +113,7 @@ func operatorCommandDependencies(t *testing.T, environment map[string]string, ou
 		LoadConfig: func(ctx context.Context) (*config.Config, error) {
 			return config.NewLoader().WithEnvironment(environment).Load(ctx)
 		},
-		ResolvePaths: func() (config.Paths, error) {
+		ResolvePaths: func(context.Context) (config.Paths, error) {
 			cfg, err := config.NewLoader().WithEnvironment(environment).Load(t.Context())
 			if err != nil {
 				return config.Paths{}, err

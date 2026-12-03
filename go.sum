@@ -40,12 +40,10 @@ github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 h1:0O6j18nQDo
 github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1/go.mod h1:xdYAf5bjkOpsd3auA8riiJW4vneBubt9caavL7626jQ=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
-github.com/agentstation/starmap v0.17.3 h1:iHK07tgSxApA7s2tXXpVt738hOtaim80aGSE7tOuK+M=
-github.com/agentstation/starmap v0.17.3/go.mod h1:gTuxFZrbGvy2SvKUULNF0dp3LCXNV6kQUBVXcxqIr2M=
-github.com/agentstation/starmap v0.17.4-0.20261126015756-dcc92c898e66 h1:aUUCk/v7YtI/gqZhtWQ31gaxHwy6unpOBZl68AMRXO4=
-github.com/agentstation/starmap v0.17.4-0.20261126015756-dcc92c898e66/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
 github.com/agentstation/starmap v0.17.4-0.20261127012934-6b676aa60984 h1:0j8NGII4xlKUJ2GjdMoKHgeGD12ZpFkMyFDG1An7w7o=
 github.com/agentstation/starmap v0.17.4-0.20261127012934-6b676aa60984/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
+github.com/agentstation/starmap v0.17.4-0.20261127152515-1f53d50f4680 h1:3bN6oPkteeJZljCnFpcqElMRCrkcWAkW2J2+7bPuTKs=
+github.com/agentstation/starmap v0.17.4-0.20261127152515-1f53d50f4680/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
 github.com/agentstation/utc v0.2.0 h1:zKeYoUA65am9lL9k70iKDci17hXlt9l+N9OCAJvD/Wk=
 github.com/agentstation/utc v0.2.0/go.mod h1:6/sYtnBRR4MhH8Oj9JTG9buSeBgWA9c1ppctsY1nFa8=
 github.com/agentstation/uuidkey v1.2.0 h1:kR6oaO5irgmo3Nbp0/y68SFFAGSzObLY6x44m5/ff24=
@@ -110,8 +108,8 @@ github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 h1:aBangftG7EVZoUb69Os
 github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2/go.mod h1:qwXFYgsP6T7XnJtbKlf1HP8AjxZZyzxMmc+Lq5GjlU4=
 github.com/codahale/rfc6979 v0.0.0-20141003034818-6a90f24967eb h1:EDmT6Q9Zs+SbUoc7Ik9EfrFqcylYqgPZ9ANSbTAntnE=
 github.com/codahale/rfc6979 v0.0.0-20141003034818-6a90f24967eb/go.mod h1:ZjrT6AXHbDs86ZSdt/osfBi5qfexBrKUdONk989Wnk4=
-github.com/coreos/go-oidc/v3 v3.17.0 h1:hWBGaQfbi0iVviX4ibC7bk8OKT5qNr4klBaCHVNvehc=
-github.com/coreos/go-oidc/v3 v3.17.0/go.mod h1:wqPbKFrVnE90vty060SB40FCJ8fTHTxSwyXJqZH+sI8=
+github.com/coreos/go-oidc/v3 v3.21.0 h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=
+github.com/coreos/go-oidc/v3 v3.21.0/go.mod h1:DYCf24+ncYi+XkIH97GY1+dqoRlbaSI26KVTCI9SrY4=
 github.com/cpuguy83/go-md2man/v2 v2.0.7 h1:zbFlGlXEAKlwXpmvle3d8Oe3YnkKIK4xSRTd3sHPnBo=
 github.com/cpuguy83/go-md2man/v2 v2.0.7/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467 h1:uX1JmpONuD549D73r6cgnxyUu18Zb7yHAy5AYU0Pm4Q=

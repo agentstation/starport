@@ -28,6 +28,36 @@ func writeInventoryFixture(t *testing.T, name, body string) {
 	require.NoError(t, os.WriteFile(name, []byte(body), 0o600))
 }
 
+// TestBackupInventoryOmitsTheSelectedLogFile keeps the log file out of a
+// backup when the logging settings select it. Log lines are diagnostic output
+// and not gateway state.
+func TestBackupInventoryOmitsTheSelectedLogFile(t *testing.T) {
+	logFile := filepath.Join(t.TempDir(), "starport.log")
+	cfg := backupInventoryConfig(t, map[string]string{
+		"STARPORT_LOGGING_OUTPUT":    "file",
+		"STARPORT_LOGGING_FILE_PATH": logFile,
+	})
+	writeInventoryFixture(t, logFile, "log line")
+	manifest, err := cfg.FileManifest("test")
+	require.NoError(t, err)
+	availability := map[string]string{}
+	for _, entry := range manifest.Files {
+		availability[entry.ID] = entry.Availability
+	}
+	require.Equal(t, fileAvailable, availability[fileRoleLogs])
+
+	inventory, err := cfg.CollectBackupInventory(t.Context(), "test", 1000)
+	require.NoError(t, err)
+	for _, role := range inventory.Roles {
+		if role.Entry.ID == fileRoleLogs {
+			require.Equal(t, "not-selected", role.Capture)
+		}
+	}
+	for _, file := range inventory.Files {
+		require.NotEqual(t, logFile, file.Source)
+	}
+}
+
 func TestBackupInventoryAccountsForEveryCanonicalRole(t *testing.T) {
 	cfg := backupInventoryConfig(t, nil)
 	paths := cfg.EffectivePaths()

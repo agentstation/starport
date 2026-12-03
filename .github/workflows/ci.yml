@@ -74,7 +74,9 @@ jobs:
 
       - name: Test native evidence verifier
         shell: bash
-        run: python scripts/test-native-catalog.py
+        run: |
+          python scripts/test-native-catalog.py
+          python scripts/test-native-step.py
 
       - name: Record native toolchain
         shell: bash
@@ -86,16 +88,37 @@ jobs:
       - name: Qualify Windows Compose before the native suite
         if: matrix.runner == 'windows-2025'
         shell: bash
-        run: go test -json -race -count=1 -timeout 2m ./internal/config -run '^TestComposeStorageRecipes$' > native-catalog/compose.jsonl
+        # The test bounds the cold Compose probe at 90 s and each render at
+        # 30 s, so the package needs three minutes.
+        run: go test -json -race -count=1 -timeout 3m ./internal/config -run '^TestComposeStorageRecipes$' > native-catalog/compose.jsonl
 
       - name: Run native tests
+        # Stop this step before the job limit, so the evidence upload still
+        # runs and names the test that a stalled Windows run was in.
+        timeout-minutes: ${{ matrix.runner == 'windows-2025' && 105 || 340 }}
+        env:
+          # Keep this value equal to timeout-minutes. scripts/test-native-step.py checks it.
+          STARPORT_NATIVE_STEP_MINUTES: ${{ matrix.runner == 'windows-2025' && 105 || 340 }}
         shell: bash
         run: |
+          # Each group gets the smaller of its budget and the time that the step
+          # has left. A hang in a test binary then dumps all goroutines into
+          # tests.jsonl before the step limit stops the step.
+          step_deadline=$(( $(date +%s) + STARPORT_NATIVE_STEP_MINUTES * 60 ))
+          if [[ "${{ matrix.runner }}" == "windows-2025" ]]; then
+            # Stalled Windows jobs lost the runner agent: the step did not
+            # close and the evidence upload did not run. Write disk, memory,
+            # and process samples to the live log and to the evidence.
+            python scripts/native_step.py watch --output native-catalog/resources.log --stop .native-resources-stop --deadline "$step_deadline" &
+            watch_pid=$!
+            trap 'touch .native-resources-stop; wait "$watch_pid" || true; rm -f .native-resources-stop' EXIT
+          fi
           run_native_tests() {
-            local group=$1 result
-            shift
-            printf 'Running native tests for %s\n' "$group"
-            if go test -json -count=1 ${STARPORT_RACE:+"$STARPORT_RACE"} "$@" >> native-catalog/tests.jsonl; then
+            local group=$1 budget=$2 result timeout
+            shift 2
+            timeout=$(python scripts/native_step.py timeout --budget "$budget" --deadline "$step_deadline") || return 1
+            printf 'Running native tests for %s with -timeout %s\n' "$group" "$timeout"
+            if go test -json -count=1 -timeout "$timeout" ${STARPORT_RACE:+"$STARPORT_RACE"} "$@" >> native-catalog/tests.jsonl; then
               return 0
             else
               result=$?
@@ -126,7 +149,7 @@ jobs:
           fi
           # The complete recovery package exceeds Go's default ten-minute
           # package allowance. Individual contract deadlines remain unchanged.
-          run_native_tests storage -timeout 30m "${coverage[@]}" "${storage[@]}"
+          run_native_tests storage 30m "${coverage[@]}" "${storage[@]}"
           if [[ "$STARPORT_SPLIT_LINUX_RACE" != "1" ]]; then
             coverage=()
             if [[ "${{ matrix.runner }}" == "ubuntu-24.04" ]]; then
@@ -138,7 +161,7 @@ jobs:
             # measured 2,437 s and 2,450 s on macOS and Windows and then exceeded
             # 2,700 s on a slower macOS runner, so the budget is sixty minutes.
             # Individual contract deadlines remain unchanged.
-            run_native_tests catalog -timeout 60m "${coverage[@]}" ./internal/catalog
+            run_native_tests catalog 60m "${coverage[@]}" ./internal/catalog
             coverage=()
             if [[ "${{ matrix.runner }}" == "ubuntu-24.04" ]]; then
               coverage=(-coverprofile=native-catalog/app.coverage.txt -covermode=atomic)
@@ -147,7 +170,7 @@ jobs:
             # package allowance. The recovery application layer grew it past
             # thirty minutes on macOS. Individual contract deadlines remain unchanged.
             if [[ "${{ matrix.runner }}" != "windows-2025" ]]; then
-              run_native_tests app -timeout 60m "${coverage[@]}" ./internal/app
+              run_native_tests app 60m "${coverage[@]}" ./internal/app
             fi
           fi
           coverage=()
@@ -156,7 +179,7 @@ jobs:
           fi
           # The CLI package starts the gateway repeatedly and can exceed ten
           # minutes on macOS with the race detector. Keep test deadlines unchanged.
-          run_native_tests remaining -timeout 30m "${coverage[@]}" "${remaining[@]}"
+          run_native_tests remaining 30m "${coverage[@]}" "${remaining[@]}"
           if [[ "${{ matrix.runner }}" == "ubuntu-24.04" ]]; then
             {
               cat native-catalog/storage.coverage.txt
@@ -171,13 +194,33 @@ jobs:
         run: go test -json -count=1 ./internal/credentials -run '^TestDestinationTemplateAuthorizationHasNoAllocations$' | tee native-catalog/allocations.jsonl
 
       - name: Retain native test evidence
+        id: retain-native-evidence
         if: always()
+        # The artifact client does not retry a network error such as
+        # ETIMEDOUT. The next step retries once so a transient upload
+        # failure does not discard a multi-hour native run.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-catalog-${{ matrix.runner }}
           path: native-catalog/
           retention-days: 14
           if-no-files-found: error
+
+      - name: Wait before retrying native test evidence
+        if: always() && steps.retain-native-evidence.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry native test evidence
+        if: always() && steps.retain-native-evidence.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-catalog-${{ matrix.runner }}
+          path: native-catalog/
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
 
       - name: Upload coverage to Codecov
         if: matrix.runner == 'ubuntu-24.04'
@@ -504,6 +547,49 @@ jobs:
             fleet-adoption.jsonl
             fleet-initialization.jsonl
             fleet-budget.jsonl
+          retention-days: 7
+          if-no-files-found: error
+
+  failover-qualification:
+    name: Failover Qualification
+    # Each scenario starts a private Valkey primary and replica and three
+    # race-instrumented gateway processes. Build does not need this job until
+    # its duration and stability have a record.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Measure budget and rate-limit bounds across failover
+        run: make --silent test-failover-qualification FAILOVER_TEST_FLAGS=-json > failover-qualification.jsonl
+      - name: Summarize measured bounds
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          print("## Failover qualification bounds\n")
+          with open("failover-qualification.jsonl", encoding="utf-8") as results:
+              for line in results:
+                  try:
+                      event = json.loads(line)
+                  except ValueError:
+                      continue
+                  output = event.get("Output") or ""
+                  if "FAILOVER-BOUND" in output:
+                      print("- `" + output.strip() + "`")
+          EOF
+      - name: Retain failover evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failover-qualification
+          path: failover-qualification.jsonl
           retention-days: 7
           if-no-files-found: error
 
@@ -939,6 +1025,8 @@ jobs:
           bash scripts/verify-developer-experience.sh
           bash scripts/verify-doc-links.sh
           bash scripts/test-doc-link-verifier.sh
+          bash scripts/verify-codeql-suppressions.sh
+          bash scripts/test-codeql-suppression-verifier.sh
           bash scripts/verify-openrouter-parity.sh
           bash scripts/verify-console-modernization.sh
           bash scripts/verify-auth-onboarding.sh
