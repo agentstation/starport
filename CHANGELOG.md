@@ -24,6 +24,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - Tracing exports to the OTLP endpoint in `config.env`. A general endpoint gets the `/v1/traces` path (#557).
 - The `auth` commands read the data root from `config.env`, so they use the same local admin token file as `serve` (#557).
 - `starport diagnosis` names the `config.env` that `serve` reads. After a local upgrade on macOS, that is the file at the previous default location (#562).
+- `starport config paths` reports the scheduler identity that the catalog runtime directory retains, and its origin: `configured` or `instance_seed`. The `--json` report puts it in `scheduler_identity`. Use the value as the `--identity` of `starport migrate runtime`. The command reads the ownership record and the instance seed and takes no lock (#NNN).
 
 ### Audit
 
