@@ -95,6 +95,7 @@ func recoveryTopologyBackupFixtureWith(t *testing.T, beforeCapture func(string),
 	return recoveryTopologyFixture{source, inventory, directory, witness, boundary}
 }
 func TestRecoveryTopologyActualPersistentBackupSealsAndReopens(t *testing.T) {
+	parallelFullCatalog(t)
 	f := recoveryTopologyBackupFixtureWith(t, func(state string) {
 		pending := filepath.Join(state, "catalog-runtime", "staging", "inactive.json")
 		_, err := productfiles.CreateDirectory(filepath.Dir(pending))
@@ -201,6 +202,7 @@ func TestRecoveryTopologyRefusesLowLevelRecordAndMissingSource(t *testing.T) {
 }
 
 func TestRecoveryTopologyRefusesIncompleteOriginalBackupCensus(t *testing.T) {
+	parallelFullCatalog(t)
 	f := recoveryTopologyBackupFixtureWith(t, nil, func(inventory *recovery.BackupInventory) {
 		for index, file := range inventory.Files {
 			if strings.Contains(file.Relative, "generation-inputs/") && strings.HasSuffix(file.Relative, ".json.gz") {
@@ -215,6 +217,7 @@ func TestRecoveryTopologyRefusesIncompleteOriginalBackupCensus(t *testing.T) {
 }
 
 func TestRecoveryTopologyRefusesOldSourceWithoutReconstruction(t *testing.T) {
+	parallelFullCatalog(t)
 	f := recoveryTopologyBackupFixtureWith(t, func(state string) {
 		entries, err := filepath.Glob(filepath.Join(state, "catalog-runtime", "generation-inputs", "*.json.gz"))
 		require.NoError(t, err)

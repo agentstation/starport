@@ -11,6 +11,7 @@ import (
 )
 
 func TestOfflineEmbeddedCandidateHasDurableGeneration(t *testing.T) {
+	parallelFullCatalog(t)
 	settings := identityTestSettings(filepath.Join(t.TempDir(), "runtime"), "", "")
 	settings.Values = map[string]string{catalogconfig.NetworkMode: "offline"}
 	connected, err := OpenRuntime(t.Context(), storage.NewMockStore(), settings, nil)

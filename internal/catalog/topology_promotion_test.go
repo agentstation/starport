@@ -47,6 +47,7 @@ func (t *topologyFleetTestTarget) ApplyCatalogTopology(ctx context.Context, dige
 // served does. The move rewrites it as fleet revision 1 with a recovery origin, no grant, and no lease.
 // Activation leaves no bootstrap grant, so the leader must open over the carried head without one.
 func TestLocalToSharedPromotionAfterMove(t *testing.T) {
+	parallelFullCatalog(t)
 	ctx := t.Context()
 	template, retained := olderBaselineFleet(t)
 	templateSession := template.session()

@@ -89,6 +89,7 @@ func acceptAuthorityGeneration(t *testing.T, r *Runtime) {
 }
 
 func TestAuthorityCatalogExcludesEmbeddedMembership(t *testing.T) {
+	parallelFullCatalog(t)
 	source := authorityAcceptanceSource(t)
 	r := openAuthorityAcceptance(t, authoritySnapshotBadger(t, t.TempDir()), filepath.Join(t.TempDir(), "runtime"), source, "enterprise", "production")
 	acceptAuthorityGeneration(t, r)

@@ -88,6 +88,7 @@ func openInMemoryBadger(t testing.TB) storage.KVStore {
 // payload was chunked, this commit failed with "Value with size N exceeded
 // 1048576 limit" and every `starport dev` refresh returned HTTP 500.
 func TestCommitAcceptsGenerationLargerThanInMemoryValueLimit(t *testing.T) {
+	parallelFullCatalog(t)
 	generation := largeTestGeneration(t, "large-generation")
 	store := openInMemoryBadger(t)
 	generationStore, err := NewGenerationStore(store)
@@ -141,6 +142,7 @@ func TestGenerationStoreWritesNoOversizedValue(t *testing.T) {
 // same generation succeeds. Chunks are content-addressed, so the retry writes
 // the same keys and the record comparison sees the same digest.
 func TestCommitIsIdempotentForIdenticalContent(t *testing.T) {
+	parallelFullCatalog(t)
 	generation := largeTestGeneration(t, "repeat-generation")
 	generationStore, err := NewGenerationStore(openInMemoryBadger(t))
 	require.NoError(t, err)

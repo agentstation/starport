@@ -135,6 +135,7 @@ func TestTopologyPermissionReopensOriginalNativeEvidence(t *testing.T) {
 }
 
 func TestTopologyPermissionAuthorityKeepsOriginalExpiry(t *testing.T) {
+	parallelFullCatalog(t)
 	c, settings, clock := topologyPermissionFixture(t, true)
 	proof, err := c.InspectPermission(t.Context(), settings, clock)
 	require.NoError(t, err)

@@ -291,6 +291,7 @@ func TestValidationRecordReportsFourDistinctStates(t *testing.T) {
 // runtime has no upstream layer for this source, and that absence is not a
 // fallback.
 func TestAdminStatusSelectedEmbeddedSourceIsNotFallback(t *testing.T) {
+	parallelFullCatalog(t)
 	settings := identityTestSettings(filepath.Join(t.TempDir(), "runtime"), "", "")
 	connected, err := OpenRuntime(t.Context(), storage.NewMockStore(), settings, nil)
 	require.NoError(t, err)
@@ -331,6 +332,7 @@ func TestAdminStatusSelectedEmbeddedSourceIsNotFallback(t *testing.T) {
 // upstream source that fails still reports the fallback and its reason while
 // the runtime serves the embedded baseline.
 func TestAdminStatusFailedUpstreamServesEmbeddedFallback(t *testing.T) {
+	parallelFullCatalog(t)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
