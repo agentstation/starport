@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -326,4 +327,23 @@ func TestRunV12RefusesNamespacedKey(t *testing.T) {
 		t.Fatalf("new run with a namespaced key = %v, want %v", err, ErrUnknownFingerprint)
 	}
 	h.unchanged(t, before)
+}
+
+// TestCheckJournalFileSizeNamesSizeAndLimit covers finding 12. The convert
+// step writes the team-row snapshot through writeJSON before the first
+// conversion, so a snapshot over the read limit refuses before any team row
+// changes. The limit is a constant, so the test calls the check directly.
+func TestCheckJournalFileSizeNamesSizeAndLimit(t *testing.T) {
+	if err := checkJournalFileSize(teamRowsBeforeFile, maxJournalFileBytes); err != nil {
+		t.Fatalf("a file at the limit refuses: %v", err)
+	}
+	err := checkJournalFileSize(teamRowsBeforeFile, maxJournalFileBytes+1)
+	if err == nil {
+		t.Fatal("a file over the limit does not refuse")
+	}
+	for _, want := range []string{teamRowsBeforeFile, strconv.Itoa(maxJournalFileBytes + 1), strconv.Itoa(maxJournalFileBytes)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
 }

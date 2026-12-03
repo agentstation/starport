@@ -1209,6 +1209,9 @@ func writeJSON(ctx context.Context, operation *Operation, name string, value any
 	if err != nil {
 		return "", err
 	}
+	if err := checkJournalFileSize(name, len(body)); err != nil {
+		return "", err
+	}
 	directory := operation.Directory()
 	existing, err := directory.ReadFile(name, maxJournalFileBytes)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -1224,6 +1227,17 @@ func writeJSON(ctx context.Context, operation *Operation, name string, value any
 	}
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// checkJournalFileSize refuses a journal file that a later read cannot read,
+// because each read stops at maxJournalFileBytes. The convert step writes the
+// team-row snapshot before the first conversion, so a snapshot over the limit
+// refuses before any team row changes, and the operation can still roll back.
+func checkJournalFileSize(name string, size int) error {
+	if size > maxJournalFileBytes {
+		return fmt.Errorf("upgrade journal file %s is %d bytes, more than the limit of %d bytes", name, size, maxJournalFileBytes)
+	}
+	return nil
 }
 
 // publishJSON publishes a journal file and binds its digest. A later call
