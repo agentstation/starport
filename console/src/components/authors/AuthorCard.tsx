@@ -128,7 +128,7 @@ export function AuthorCard({
             params={{ authorId: author.id }}
             // truncate lives on the inner span: overflow-hidden on the
             // anchor itself would clip the stretched ::after overlay.
-            className="min-w-0 text-sm font-medium text-text-1 after:absolute after:inset-0 after:rounded-md"
+            className="min-w-0 text-sm font-medium text-text-1 after:absolute after:inset-0 after:rounded-md max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center"
           >
             <span className="block truncate">{authorLabel(author)}</span>
           </Link>
@@ -142,8 +142,8 @@ export function AuthorCard({
           {author.description}
         </p>
       )}
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs tabular-nums text-text-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="shrink-0 text-xs tabular-nums text-text-3">
           {formatCount(modelCount)} model{modelCount === 1 ? "" : "s"}
         </span>
         <AuthorLinks author={author} />

@@ -143,7 +143,7 @@ export function PolicySummary({
               {fact.href ? (
                 <ExternalLink
                   href={fact.href}
-                  className="break-all"
+                  className="break-all max-md:min-h-11"
                 >
                   {fact.value}
                 </ExternalLink>
@@ -436,7 +436,9 @@ function offeringColumnsFor(providerId: string, checked: boolean) {
       id: "model",
       header: "Model",
       sortFn: "alphanumeric",
-      size: 260,
+      // The model and the circuit together fit a 390px phone; the model
+      // column takes the spare width on a wider screen.
+      size: 220,
       minSize: 160,
       meta: { flex: true },
       cell: ({ getValue }) => (

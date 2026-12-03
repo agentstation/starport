@@ -269,7 +269,9 @@ const offeringColumn = dataColumns<OfferingRow>();
 // The columns rank by what a reader compares first: the provider, then the
 // price, then whether a request can go out (credential, circuit), then the
 // routing verdict and the exact ID, then the catalog limits. A narrow screen
-// drops the highest tier first, so a phone keeps provider and price.
+// drops the highest tier first, so a phone keeps provider and price. Each
+// state column holds its longest pill ("Not reported") with the cell
+// padding, and tiers 1 to 4 sum to 1,120px, so a 1440 screen shows them all.
 const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
   offeringColumn.accessor((row) => providerLabel(row.offering.provider, row.offering.provider_name), {
     id: "provider",
@@ -305,7 +307,7 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
     id: "credential",
     header: "Credential",
     sortFn: "alphanumeric",
-    size: 110,
+    size: 130,
     minSize: 100,
     meta: { priority: 2 },
     cell: ({ row }) => {
@@ -324,7 +326,7 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
     id: "circuit",
     header: "Circuit",
     sortFn: "alphanumeric",
-    size: 110,
+    size: 130,
     minSize: 100,
     meta: { priority: 2 },
     cell: ({ row }) => (
@@ -337,7 +339,7 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
     id: "routing",
     header: "Routing",
     sortFn: "alphanumeric",
-    size: 110,
+    size: 130,
     minSize: 100,
     meta: { priority: 3 },
     cell: ({ row }) => (
@@ -350,7 +352,7 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
     id: "provider-model-id",
     header: "Provider model ID",
     sortFn: "alphanumeric",
-    size: 180,
+    size: 170,
     minSize: 120,
     meta: { priority: 3 },
     cell: ({ getValue }) => (
@@ -364,7 +366,7 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
     header: "Context",
     sortFn: "basic",
     sortUndefined: "last",
-    size: 90,
+    size: 100,
     minSize: 80,
     meta: { align: "end", priority: 4, className: NUMBER_CELL },
     cell: ({ getValue }) => formatContext(getValue()),
@@ -373,7 +375,7 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
     id: "lifecycle",
     header: "Lifecycle",
     sortFn: "alphanumeric",
-    size: 110,
+    size: 120,
     minSize: 100,
     meta: { priority: 4, className: "text-xs text-text-3" },
     cell: ({ getValue }) => <span data-testid="offering-lifecycle">{getValue()}</span>,

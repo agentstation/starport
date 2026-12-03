@@ -465,3 +465,36 @@ test("names the filter that dropped an unroutable offering", () => {
     screen.getByText("The offering serves no operation this gateway routes."),
   ).toBeDefined();
 });
+
+// measuredWidth makes every element measure as the given width, so the
+// DataTable decides its columns as it would on a screen that wide.
+function measuredWidth(width: number) {
+  return vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(DOMRect.fromRect({ width, height: 600 }));
+}
+
+function headers(): string[] {
+  return screen.getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
+}
+
+// tableWidth is the width the shown columns need: the header row's minimum.
+function tableWidth(): number {
+  const row = document.querySelector<HTMLElement>('[style*="--min-width"]');
+  return Number.parseFloat(row?.style.getPropertyValue("--min-width") ?? "NaN");
+}
+
+// A 390px phone leaves the table 356px: the model and its circuit fit, and
+// the routing verdict and the reason drop by priority instead of clipping.
+test("a phone-width offerings table shows the model and its circuit", () => {
+  const spy = measuredWidth(356);
+  render(
+    <OfferingsTable
+      providerId="groq"
+      offerings={[{ provider_model_id: "llama-3.3-70b", state: "healthy" }]}
+    />,
+  );
+  expect(headers()).toEqual(["Model", "Circuit"]);
+  expect(tableWidth()).toBeLessThanOrEqual(356);
+  spy.mockRestore();
+});

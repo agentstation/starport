@@ -233,7 +233,7 @@ function ProvidersPage() {
         }
       />
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex h-8 max-md:min-h-11 flex-1 basis-56 items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
+        <label className="flex h-8 max-md:h-auto flex-1 basis-56 items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
           <Search aria-hidden="true" className="size-3.5 shrink-0 text-text-3" />
           <input
             type="search"
@@ -241,7 +241,7 @@ function ProvidersPage() {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search providers"
             aria-label="Search providers"
-            className="w-full self-stretch bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3"
+            className="w-full self-stretch bg-transparent text-sm max-md:min-h-11 text-text-1 outline-none placeholder:text-text-3"
           />
         </label>
         <Select

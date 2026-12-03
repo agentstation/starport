@@ -207,3 +207,50 @@ test("the capabilities column hides when most rows have none", () => {
   );
   expect(screen.getByRole("columnheader", { name: /Capabilities/ })).toBeTruthy();
 });
+
+// measuredWidth makes every element measure as the given width, so the
+// DataTable decides its columns as it would on a screen that wide.
+function measuredWidth(width: number) {
+  return vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(DOMRect.fromRect({ width, height: 600 }));
+}
+
+function headers(): string[] {
+  return screen.getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
+}
+
+// tableWidth is the width the shown columns need: the header row's minimum.
+function tableWidth(): number {
+  const row = document.querySelector<HTMLElement>('[style*="--min-width"]');
+  return Number.parseFloat(row?.style.getPropertyValue("--min-width") ?? "NaN");
+}
+
+// A 390px phone leaves the table 356px, too narrow for the name and the ID
+// together. Every column but the name drops by priority, so none is cut at
+// the edge; a tablet-width table keeps the ID beside the name.
+test("a phone-width models table shows only the columns that fit", () => {
+  const spy = measuredWidth(356);
+  render(<ModelsTable models={catalog(3)} />);
+  expect(headers()).toEqual(["Model"]);
+  expect(tableWidth()).toBeLessThanOrEqual(356);
+  cleanup();
+
+  spy.mockReturnValue(DOMRect.fromRect({ width: 720, height: 600 }));
+  render(<ModelsTable models={catalog(3)} />);
+  expect(headers()).toEqual(["Model", "ID", "Operations", "Context"]);
+  expect(tableWidth()).toBeLessThanOrEqual(720);
+  cleanup();
+
+  // 1,440 less the sidebar, the page padding, and a classic scrollbar. A
+  // catalog that reports tools keeps its capabilities column.
+  spy.mockReturnValue(DOMRect.fromRect({ width: 1100, height: 600 }));
+  render(
+    <ModelsTable
+      models={catalog(3).map((model) => ({ ...model, supported_parameters: ["tools"] }))}
+    />,
+  );
+  expect(headers()).toEqual(["Model", "ID", "Capabilities", "Operations", "Context", "Price / M"]);
+  expect(tableWidth()).toBeLessThanOrEqual(1100);
+  spy.mockRestore();
+});

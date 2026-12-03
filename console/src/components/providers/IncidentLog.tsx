@@ -25,7 +25,12 @@ const SEVERITY_TONES: Record<string, PillTone> = {
 
 function SeverityChip({ indicator }: { indicator: string | undefined }) {
   const label = indicator || "incident";
-  return <Pill tone={SEVERITY_TONES[label] ?? "neutral"}>{termLabel(label)}</Pill>;
+  // The title beside the chip wraps; the chip keeps its whole word.
+  return (
+    <span className="shrink-0">
+      <Pill tone={SEVERITY_TONES[label] ?? "neutral"}>{termLabel(label)}</Pill>
+    </span>
+  );
 }
 
 // incidentTiming phrases one incident's lifespan from what the provider
@@ -199,7 +204,7 @@ export function IncidentLog({
               <button
                 type="button"
                 onClick={() => setExpanded(true)}
-                className="self-start text-sm text-accent-link transition-colors duration-150 ease-standard hover:underline"
+                className="self-start text-sm text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:min-h-11"
               >
                 Show all {formatCount(incidents.length)}
               </button>

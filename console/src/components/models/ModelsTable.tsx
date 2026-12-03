@@ -77,17 +77,18 @@ function promptPriceNumber(model: Model): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-// Default widths sum to 1,130px so the table fits a 1,440px viewport beside
-// the sidebar without a horizontal scrollbar; a reader drags a column wider.
+// Default widths sum to 1,100px so a 1,440px viewport beside the sidebar
+// shows every column even with a classic scrollbar; the model column takes
+// any spare width, and a reader drags a column wider.
 // A narrower table drops whole priority tiers, highest first: capabilities,
-// then price, then context, then operations, so the name and the ID never
-// clip behind a scrollbar.
+// then price, then context, then operations, then the ID, so on a phone the
+// name stands alone and no column clips at the edge.
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.name ?? row.id, {
     id: "model",
     header: "Model",
     sortFn: "alphanumeric",
-    size: 240,
+    size: 210,
     minSize: 160,
     meta: { flex: true },
     cell: ({ row }) => <ModelCell model={row.original} />,
@@ -104,6 +105,7 @@ const COLUMNS = helper.columns([
     sortFn: "alphanumeric",
     size: 210,
     minSize: 160,
+    meta: { priority: 1 },
     cell: ({ row }) => <IdCell model={row.original} />,
   }),
   helper.display({
@@ -111,7 +113,7 @@ const COLUMNS = helper.columns([
     header: "Capabilities",
     size: 170,
     minSize: 120,
-    meta: { priority: 4 },
+    meta: { priority: 5 },
     cell: ({ row }) => (
       <div className="flex gap-1 overflow-hidden">
         <BadgeList labels={capabilityLabels(row.original)} max={3} />
@@ -123,7 +125,7 @@ const COLUMNS = helper.columns([
   helper.accessor((row) => operationsOf(row).join(" "), {
     id: "operations",
     header: "Operations",
-    meta: { priority: 1 },
+    meta: { priority: 2 },
     sortFn: "alphanumeric",
     size: 170,
     minSize: 120,
@@ -140,7 +142,7 @@ const COLUMNS = helper.columns([
     sortUndefined: "last",
     size: 100,
     minSize: 90,
-    meta: { align: "end", priority: 2 },
+    meta: { align: "end", priority: 3 },
     cell: ({ row }) => (
       <span className="font-mono text-xs tabular-nums text-text-2">
         {formatContext(row.original.context_length)}
@@ -156,7 +158,7 @@ const COLUMNS = helper.columns([
     // pair clips the output side, which is the number a reader compares.
     size: 240,
     minSize: 200,
-    meta: { align: "end", priority: 3 },
+    meta: { align: "end", priority: 4 },
     cell: ({ row }) => <PriceCell model={row.original} />,
   }),
 ]);
