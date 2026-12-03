@@ -3,6 +3,10 @@ package telemetry
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -130,5 +134,82 @@ func TestTracesConfiguredReadsStandardEnvironment(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:4318/v1/traces")
 	if !TracesConfigured() {
 		t.Error("TracesConfigured with the traces endpoint set = false, want true")
+	}
+}
+
+// fakeCollector records the path of each OTLP export request it receives.
+type fakeCollector struct {
+	server *httptest.Server
+	mu     sync.Mutex
+	paths  []string
+}
+
+func newFakeCollector(t *testing.T) *fakeCollector {
+	t.Helper()
+	collector := &fakeCollector{}
+	collector.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		collector.mu.Lock()
+		collector.paths = append(collector.paths, r.URL.Path)
+		collector.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(collector.server.Close)
+	return collector
+}
+
+func (c *fakeCollector) received() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.paths)
+}
+
+// TestNewTracingExportsToTheConfiguredEndpoint proves that the exporter sends
+// spans to the endpoint that the configuration selected, not to the one in the
+// process environment, and that it keeps the OTLP path rules: a general
+// endpoint gets /v1/traces, and a trace-specific URL is used as is.
+func TestNewTracingExportsToTheConfiguredEndpoint(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		path     string
+		base     bool
+		wantPath string
+	}{
+		{name: "general endpoint", path: "/otlp", base: true, wantPath: "/otlp/v1/traces"},
+		{name: "general endpoint without a path", base: true, wantPath: "/v1/traces"},
+		{name: "trace-specific URL", path: "/custom/spans", wantPath: "/custom/spans"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			configured, environment := newFakeCollector(t), newFakeCollector(t)
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", environment.server.URL)
+			t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", environment.server.URL+"/v1/traces")
+
+			tracing, err := NewTracing(t.Context(), TraceEndpoint{URL: configured.server.URL + test.path, Base: test.base})
+			if err != nil {
+				t.Fatalf("NewTracing: %v", err)
+			}
+			_, span := StartSpan(ContextWithTracing(t.Context(), tracing), SpanRequest)
+			span.End()
+			if err := tracing.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown: %v", err)
+			}
+
+			if got := configured.received(); !slices.Equal(got, []string{test.wantPath}) {
+				t.Errorf("configured collector paths = %q, want [%q]", got, test.wantPath)
+			}
+			if got := environment.received(); len(got) != 0 {
+				t.Errorf("process environment collector paths = %q, want none", got)
+			}
+		})
+	}
+}
+
+func TestNewTracingRefusesAnEndpointWithoutAHost(t *testing.T) {
+	secret := "collector:s3cret-token"
+	_, err := NewTracing(t.Context(), TraceEndpoint{URL: secret, Base: true})
+	if err == nil {
+		t.Fatal("NewTracing accepted an endpoint without a host")
+	}
+	if strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("error %q repeats the configured value", err)
 	}
 }

@@ -187,7 +187,7 @@ The `env` tags of the Starport configuration define these settings. The `starpor
 | --- | --- | --- | --- |
 | `STARPORT_LOGGING_LEVEL` | `string` | `info` | No |
 | `STARPORT_LOGGING_FORMAT` | `string` | `json` | No |
-| `STARPORT_LOGGING_OUTPUT` | `string` | `stdout` | No |
+| `STARPORT_LOGGING_OUTPUT` | `string` | `stderr` | No |
 | `STARPORT_LOGGING_FILE_PATH` | `string` | Not set | No |
 | `STARPORT_LOGGING_MAX_SIZE` | `int` | `100` | No |
 | `STARPORT_LOGGING_MAX_BACKUPS` | `int` | `3` | No |

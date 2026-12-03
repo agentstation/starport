@@ -854,7 +854,9 @@ func (b *runtimeBuilder) buildGateway() error {
 	// The tracer builds only when an OTLP endpoint is configured, so an
 	// unconfigured deployment dials nothing and every span call is a no-op.
 	if b.config.Telemetry.TracesEndpoint != "" {
-		tracing, err := telemetry.NewTracing(context.Background())
+		tracing, err := telemetry.NewTracing(context.Background(), telemetry.TraceEndpoint{
+			URL: b.config.Telemetry.TracesEndpoint, Base: b.config.Telemetry.TracesEndpointIsBase,
+		})
 		if err != nil {
 			return fmt.Errorf("open trace exporter: %w", err)
 		}

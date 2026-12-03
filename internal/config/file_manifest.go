@@ -42,6 +42,7 @@ const (
 	fileRoleRuntimeEvidence = "runtime-evidence"
 	fileRoleTLSCertificate  = "tls-certificate"
 	fileRoleTLSKey          = "tls-key"
+	fileRoleLogs            = "logs"
 
 	// fileRoleOperationJournal names the local save journal in the manifest.
 	fileRoleOperationJournal = "config-operation-journal"
@@ -212,8 +213,9 @@ func (c *Config) FileManifest(version string) (productpaths.FileManifest, error)
 		"The operator supplies cache trust roots.", "Replace the trust bundle and restart the gateway to apply it.", cacheCAFileEnvironment)
 	add(valkeyCAFileRole, c.Storage.Valkey.CAFile, fileKindRegular, selectedAvailability(c.Storage.Distributed(), c.Storage.Valkey.CAFile != ""), policy.DeploymentControlled,
 		"The operator supplies durable KV trust roots.", "Replace the trust bundle and restart the gateway to apply it.", valkeyCAFileEnvironment)
-	add("logs", c.Logging.FilePath, fileKindRegular, filePlanned, policy.OwnerOnly,
-		"File logging has no implemented application writer.", "Current application logging uses streams.", "STARPORT_LOGGING_FILE_PATH")
+	add(fileRoleLogs, c.Logging.FilePath, fileKindRegular, selectedAvailability(c.Logging.Output == logOutputFile, c.Logging.FilePath != ""), policy.OwnerOnly,
+		"The gateway appends log lines when STARPORT_LOGGING_OUTPUT is file.", "The gateway does not rotate the file. Rotate or truncate it outside Starport.",
+		"STARPORT_LOGGING_FILE_PATH")
 	selection, present := c.Catalog.canonicalValues[catalogconfig.AcquisitionSources]
 	layout, err := sourcecache.Plan(p.CacheDir, selection, present)
 	if err != nil {

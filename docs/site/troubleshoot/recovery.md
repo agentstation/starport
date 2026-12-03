@@ -48,7 +48,7 @@ The console session uses a cookie. You do not paste a gateway API key into the b
 
 ## Logs and request IDs
 
-Starport writes logs as JSON lines to standard error (`stderr`), not to `stdout`. Each request log line has a `request_id` field. Find the request ID of a failed request, and then search the logs for that value.
+By default, Starport writes logs as JSON lines to standard error (`stderr`), not to `stdout`. The logging settings below can select another output. Each request log line has a `request_id` field. Find the request ID of a failed request, and then search the logs for that value.
 
 ```bash
 export REQUEST_ID="<request-id>"
@@ -131,5 +131,8 @@ curl -sS "<gateway-url>/health/ready"
 **Related settings:**
 
 - `STARPORT_LOGGING_LEVEL` sets the log level. The default is `info`.
-- `STARPORT_LOGGING_FORMAT` sets the log format. The default is `json`.
+- `STARPORT_LOGGING_FORMAT` sets the log format: `json` or `text`. The default is `json`.
+- `STARPORT_LOGGING_OUTPUT` sets the log output: `stderr`, `stdout`, or `file`. The default is `stderr`.
+- `STARPORT_LOGGING_FILE_PATH` sets the log file when the output is `file`. Starport appends to the file and creates it with owner-only access. If the file does not open, Starport writes to `stderr` and logs a warning.
+- Starport does not rotate the log file. It logs a startup warning that `STARPORT_LOGGING_MAX_SIZE`, `STARPORT_LOGGING_MAX_BACKUPS`, `STARPORT_LOGGING_MAX_AGE`, and `STARPORT_LOGGING_COMPRESS` have no effect.
 - `STARPORT_SERVER_HOST` and `STARPORT_SERVER_PORT` set the listener. The defaults are `127.0.0.1` and `7827`.

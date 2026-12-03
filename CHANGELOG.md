@@ -17,6 +17,12 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The store enforces a unique SCIM `userName` without regard to case. A duplicate gets 409 `uniqueness`. User filters run in SQL. `STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` limits SCIM requests, 600 a minute by default (#549).
 - The console session cookie is Secure behind a TLS proxy that sends no `X-Forwarded-Proto`, when the request host is the host of a configured https public origin (#548).
 
+### Configuration
+
+- `serve` and `dev` apply `STARPORT_LOGGING_LEVEL`, `FORMAT`, `OUTPUT`, and `FILE_PATH`. Before, each line went to stderr at the info level. The default output is stderr. If the log file does not open, Starport logs a warning and uses stderr (#557).
+- Tracing exports to the OTLP endpoint in `config.env`. A general endpoint gets the `/v1/traces` path (#557).
+- The `auth` commands read the data root from `config.env`, so they use the same local admin token file as `serve` (#557).
+
 ### Audit
 
 - Each audit record is in a SHA-256 hash chain. `starport audit verify` and `GET /api/v1/admin/audit/verify` report the first broken record. A prune keeps an anchor, and it runs at most once an hour (#542).

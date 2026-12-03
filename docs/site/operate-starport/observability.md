@@ -43,7 +43,7 @@ Each metric name starts with `starport_`. Labels name the protocol, operation, p
 
 ## Traces
 
-Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`. Each variable alone turns on the export. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. The service name is always `starport`. Starport samples each trace that has no parent, and it follows the sampling decision of an inbound parent.
+Starport exports OpenTelemetry traces over OTLP HTTP. Tracing is off until you set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`. Each variable alone turns on the export. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins when you set both. You can set either variable in the process environment or in the configuration file. Starport sends spans to the `/v1/traces` path below the `OTEL_EXPORTER_OTLP_ENDPOINT` URL, and it uses the `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` URL as is. The service name is always `starport`. Starport samples each trace that has no parent, and it follows the sampling decision of an inbound parent.
 
 One chat request makes the spans `starport.request`, `starport.route_plan`, `starport.attempt`, and `starport.provider_call`. An inbound W3C `traceparent` header continues the trace of the caller.
 

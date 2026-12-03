@@ -282,11 +282,11 @@ func (c *LoggingConfig) Validate() error {
 		return fmt.Errorf("invalid log format: %s", c.Format)
 	}
 
-	if c.Output != logOutputStdout && c.Output != "stderr" && c.Output != "file" {
+	if c.Output != "stdout" && c.Output != logOutputStderr && c.Output != logOutputFile {
 		return fmt.Errorf("invalid log output: %s", c.Output)
 	}
 
-	if c.Output == "file" && c.FilePath == "" {
+	if c.Output == logOutputFile && c.FilePath == "" {
 		return fmt.Errorf("file path required when output is file")
 	}
 
