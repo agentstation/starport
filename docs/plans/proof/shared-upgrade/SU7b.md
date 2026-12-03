@@ -221,6 +221,18 @@ The four part-1 tests passed with the stub.
 | `TestUpgradeValkeyProofRefusesAnotherDeployment` | Installs two records in this namespace. `OpenValkey` with deployment ID `<this ID>x` writes one key, so the other namespace comes from the existing code. The ID extends this one, so a match on part of the encoded identity would skip it. `EnumerateBesideNamespace` refuses, and the error holds the other key, quoted. |
 | `TestUpgradeValkeyProofSeesAChangedSourceKey` | Captures with `Enumerate`, installs the namespace, then changes the unprefixed `account:v1:150`. `EnumerateBesideNamespace` gives a different record set: the same 302 keys, `account:v1:150` with the new value, every other record equal. |
 
+### Acceptance (part 2)
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| With no namespaced key in the database, it yields exactly the records of `Enumerate`. | met (indirect) | No test calls it on a database with no namespaced key. `EnumerateBesideNamespace` and `Enumerate` read the same inner record transfer. The new filter passes every record whose key does not start with `{starport:`, as the `Enumerate` filter does. `TestUpgradeValkeyProofSkipsTheInstalledNamespace` shows equality with the `Enumerate` capture while the namespace is present. |
+| It skips this deployment's namespace and its import barrier, with the existing prefix and barrier code. | met | Same test: 302 namespaced records and the barrier (set by `valkeyTransfer.Claim`, checked with `target.Exists(TransferBarrierKey)`) are skipped. The skip uses `valkeyNamespace`, which `OpenValkey` also uses. No new key or barrier format. |
+| It refuses another deployment's `{starport:` key with the key named. | met | `TestUpgradeValkeyProofRefusesAnotherDeployment`; mutation "skip every `{starport:` key" fails it. |
+| An unprefixed key changed after the first read gives a different record set. | met | `TestUpgradeValkeyProofSeesAChangedSourceKey`. |
+| One connection during the read. | met | `checkUpgradeClientView` inside `yield` of the new method at records 0, 150, 301, and before and after the read. |
+| `Enumerate` does not change. | met | `(*UpgradeValkey).Enumerate` and `unprefixedSnapshotSource.Enumerate` have no diff. The part-1 tests pass. |
+| A doc comment in the package style that says the `proof` step uses it. | met | `upgrade_connection.go:103–110`. |
+
 ### Mutation checks
 
 Each was a temporary edit of `upgrade_connection.go`, restored from a copy
