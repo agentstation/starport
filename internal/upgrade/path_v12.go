@@ -56,6 +56,7 @@ const (
 	layoutManifestFile = "layout-manifest.json"
 	capturedKeysFile   = "captured-keys.json"
 	teamRowsFile       = "team-rows.json"
+	teamRowsBeforeFile = "team-rows-before.json"
 	sourceObjectsTar   = "source-objects.tar"
 	sourceObjectsDir   = "source-objects"
 	sourceBundleDir    = "source-bundle"
@@ -68,6 +69,7 @@ const (
 	bindConversionTime = "conversion-time"
 	bindConverted      = "converted"
 	bindProof          = "proof"
+	bindTeamRowsBefore = "team-rows-before"
 
 	// bundleKVFile is the KV image path inside a recovery bundle.
 	bundleKVFile = "kv/kv.db"
@@ -671,6 +673,17 @@ func (p *v12Path) applyConvert(ctx context.Context, operation *Operation) (map[s
 	if len(routed.refusals) > 0 {
 		return nil, fmt.Errorf("%w: %d source records refuse", errConversionRefused, len(routed.refusals))
 	}
+	// The journal keeps the team rows before the first conversion, so the
+	// rollback can put them back. A resume keeps the first snapshot.
+	if _, ok := operation.journal.progress.Bindings[bindTeamRowsBefore]; !ok {
+		before, err := identity.ReadUpgradeTeamRows(ctx, s.SQL)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := publishJSON(ctx, operation, teamRowsBeforeFile, bindTeamRowsBefore, before); err != nil {
+			return nil, err
+		}
+	}
 	// The team rows convert in SQL first. A second call with the same
 	// operation changes no row and returns the same budgets.
 	teams, err := identity.UpgradeTeamBudgets(ctx, s.SQL, teamHistoryIDs(operation.ID()))
@@ -983,10 +996,12 @@ func (p *v12Path) verifyApprove(ctx context.Context, operation *Operation, _ map
 
 // rollback reverses the store changes before the approve step. It deletes the
 // converted namespaced records and the authority record under the install
-// claim, and it gives the object store its original objects. It keeps the
-// schema, the closed epoch-1 witness, and the team budget origin rows that the
-// conversion wrote. The stores then match the second source fingerprint of
-// this path, so a new operation can start.
+// claim, gives the object store its original objects, and puts back the team
+// rows and team_budget_origins rows that the journal kept before convert. It
+// keeps the schema and the closed epoch-1 witness. When the schema changed
+// but the witness is absent, it completes the schema and writes the closed
+// epoch-1 witness. The stores then match the second source fingerprint of
+// this path, so a new operation can start. Each part is idempotent.
 func (p *v12Path) rollback(ctx context.Context, operation *Operation) error {
 	s := p.stores
 	if err := s.validate(); err != nil {
@@ -1015,6 +1030,50 @@ func (p *v12Path) rollback(ctx context.Context, operation *Operation) error {
 		}
 		if err := blob.RollbackUpgradeLayout(ctx, s.Objects, manifest); err != nil {
 			return err
+		}
+	}
+	if _, ok := operation.journal.progress.Bindings[bindTeamRowsBefore]; ok {
+		var before identity.UpgradeTeamRows
+		if err := readBoundJSON(operation, teamRowsBeforeFile, bindTeamRowsBefore, &before); err != nil {
+			return err
+		}
+		if err := identity.RestoreUpgradeTeamRows(ctx, s.SQL, before); err != nil {
+			return err
+		}
+	}
+	return p.restBoundary(ctx, operation)
+}
+
+// restBoundary brings SQL to the rest state of a rollback. A v1.2.1 schema
+// history stays as it is. A schema that the sql-schema step changed gets the
+// rest of its migrations and the closed epoch-1 witness, because no path
+// accepts the full schema without the witness.
+func (p *v12Path) restBoundary(ctx context.Context, operation *Operation) error {
+	source, err := p.stores.SQL.ReadUpgradeSource(ctx)
+	if err != nil || slices.Equal(source.Migrations, sqlstore.UpgradeV12Migrations()) {
+		return err
+	}
+	for _, step := range []struct {
+		name    string
+		inspect func(context.Context, *Operation) (Inspection, error)
+		apply   func(context.Context, *Operation) (map[string]string, error)
+	}{
+		{stepSQLSchema, p.inspectSchema, p.applySchema},
+		{stepClosedBoundary, p.inspectBoundary, p.applyBoundary},
+	} {
+		inspection, err := step.inspect(ctx, operation)
+		if err != nil {
+			return err
+		}
+		switch inspection.State {
+		case StepDone:
+			continue
+		case StepPending:
+			if _, err := step.apply(ctx, operation); err != nil {
+				return fmt.Errorf("rollback: %s: %w", step.name, err)
+			}
+		default:
+			return fmt.Errorf("rollback: %s: %s", step.name, inspection.Reason)
 		}
 	}
 	return nil
