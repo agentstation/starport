@@ -36,13 +36,14 @@ func newUpgradeNamespaceFixture(t *testing.T) *upgradeNamespaceFixture {
 	raw, err := openUnscopedValkeyForTest(config)
 	require.NoError(t, err)
 	f := &upgradeNamespaceFixture{raw: raw.(*ValkeyStore), config: config}
+	t.Cleanup(func() { require.NoError(t, f.raw.Close()) })
+	// Check emptiness before the flush cleanup exists, so a failure never flushes keys this test does not own.
+	require.Zero(t, f.dbsize(t), "database %s must be empty and used only by this test", upgradeNamespaceDatabase)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		require.NoError(t, f.raw.client.Do(ctx, f.raw.client.B().Flushdb().Build()).Error())
-		require.NoError(t, f.raw.Close())
 	})
-	require.Zero(t, f.dbsize(t), "database %s must be empty and used only by this test", upgradeNamespaceDatabase)
 	namespaced, err := OpenValkey(config)
 	require.NoError(t, err)
 	f.namespaced = namespaced.(*ValkeyStore)
@@ -384,6 +385,34 @@ func TestUpgradeNamespaceFinishRefusesChangedKey(t *testing.T) {
 				require.Equal(t, record.Value, value)
 			}
 		})
+	}
+}
+
+func TestUpgradeNamespaceFinishAbortsOnConcurrentChange(t *testing.T) {
+	f := newUpgradeNamespaceFixture(t)
+	size := f.dbsize(t)
+	opened, err := openValkey(f.config, "")
+	require.NoError(t, err)
+	store := opened.(*ValkeyStore)
+	defer func() { require.NoError(t, store.Close()) }()
+
+	err = store.client.Dedicated(func(client valkey.DedicatedClient) error {
+		present, err := upgradeFinishCheck(t.Context(), store, client, f.captured())
+		require.NoError(t, err)
+		require.Len(t, present, len(f.source))
+		// An unfenced writer changes one key after the check and before the delete.
+		require.NoError(t, f.raw.Set(t.Context(), f.source[2].Key, []byte("late write")))
+		deleted, err := upgradeFinishDelete(t.Context(), store, client, present)
+		require.ErrorIs(t, err, ErrUpgradeRecordChanged)
+		require.Zero(t, deleted)
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, size, f.dbsize(t))
+	for _, record := range f.source[:2] {
+		value, err := f.raw.Get(t.Context(), record.Key)
+		require.NoError(t, err)
+		require.Equal(t, record.Value, value)
 	}
 }
 

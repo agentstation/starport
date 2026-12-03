@@ -214,7 +214,6 @@ func UpgradeNamespaceFinish(ctx context.Context, config ValkeyConfig, captured [
 		return 0, errors.New("upgrade finish requires standalone Valkey")
 	}
 	seen := make(map[string]struct{}, len(captured))
-	keys := make([]string, 0, len(captured))
 	for _, entry := range captured {
 		if entry.Key == "" || len(entry.Key) > TransferMaxKeyBytes || strings.HasPrefix(entry.Key, "{starport:") || !transferDigest(entry.ValueSHA256) {
 			return 0, fmt.Errorf("upgrade source key %q: %w", entry.Key, ErrInvalidKey)
@@ -223,9 +222,8 @@ func UpgradeNamespaceFinish(ctx context.Context, config ValkeyConfig, captured [
 			return 0, fmt.Errorf("upgrade source key %q: %w: duplicate key", entry.Key, ErrInvalidMutation)
 		}
 		seen[entry.Key] = struct{}{}
-		keys = append(keys, entry.Key)
 	}
-	if len(keys) == 0 {
+	if len(captured) == 0 {
 		return 0, nil
 	}
 	opened, err := openValkey(config, "")
@@ -236,56 +234,81 @@ func UpgradeNamespaceFinish(ctx context.Context, config ValkeyConfig, captured [
 	defer func() { resultErr = errors.Join(resultErr, store.Close()) }()
 	deleted := 0
 	err = store.client.Dedicated(func(client valkey.DedicatedClient) error {
-		for start := 0; start < len(keys); start += upgradeDeleteBatch {
-			batch := keys[start:min(start+upgradeDeleteBatch, len(keys))]
-			if err := upgradeDedicatedDo(ctx, store, client, client.B().Watch().Key(batch...).Build()).Error(); err != nil {
-				return err
-			}
-		}
-		present := make([]string, 0, len(keys))
-		for _, entry := range captured {
-			state, err := upgradeSourceState(ctx, store, client, entry)
-			if err != nil {
-				return errors.Join(err, upgradeDedicatedDo(ctx, store, client, client.B().Unwatch().Build()).Error())
-			}
-			if state == upgradeNamespaceEqual {
-				present = append(present, entry.Key)
-			}
-		}
-		if len(present) == 0 {
-			return upgradeDedicatedDo(ctx, store, client, client.B().Unwatch().Build()).Error()
-		}
-		commands := valkey.Commands{client.B().Multi().Build()}
-		for start := 0; start < len(present); start += upgradeDeleteBatch {
-			commands = append(commands, client.B().Del().Key(present[start:min(start+upgradeDeleteBatch, len(present))]...).Build())
-		}
-		commands = append(commands, client.B().Exec().Build())
-		commandCtx, cancel := store.commandContext(ctx)
-		defer cancel()
-		results := client.DoMulti(commandCtx, commands...)
-		for _, result := range results[:len(results)-1] {
-			if err := result.Error(); err != nil {
-				return err
-			}
-		}
-		exec, err := results[len(results)-1].ToArray()
-		if valkey.IsValkeyNil(err) {
-			return fmt.Errorf("%w: a source key changed during finish; nothing was deleted", ErrUpgradeRecordChanged)
-		}
-		if err != nil {
+		present, err := upgradeFinishCheck(ctx, store, client, captured)
+		if err != nil || len(present) == 0 {
 			return err
 		}
-		for _, reply := range exec {
-			count, err := reply.AsInt64()
-			if err != nil {
-				return err
-			}
-			deleted += int(count)
-		}
-		return nil
+		deleted, err = upgradeFinishDelete(ctx, store, client, present)
+		return err
 	})
 	if err != nil {
 		return 0, err
+	}
+	return deleted, nil
+}
+
+// upgradeFinishCheck WATCHes every captured key and returns the keys whose value
+// digest still equals the capture. It leaves no WATCH after a refusal or when no key
+// remains. A changed key refuses and names the key.
+func upgradeFinishCheck(ctx context.Context, store *ValkeyStore, client valkey.DedicatedClient, captured []UpgradeCapturedKey) ([]string, error) {
+	unwatch := func() error { return upgradeDedicatedDo(ctx, store, client, client.B().Unwatch().Build()).Error() }
+	for start := 0; start < len(captured); start += upgradeDeleteBatch {
+		batch := captured[start:min(start+upgradeDeleteBatch, len(captured))]
+		keys := make([]string, len(batch))
+		for i, entry := range batch {
+			keys[i] = entry.Key
+		}
+		if err := upgradeDedicatedDo(ctx, store, client, client.B().Watch().Key(keys...).Build()).Error(); err != nil {
+			return nil, errors.Join(err, unwatch())
+		}
+	}
+	present := make([]string, 0, len(captured))
+	for _, entry := range captured {
+		state, err := upgradeSourceState(ctx, store, client, entry)
+		if err != nil {
+			return nil, errors.Join(err, unwatch())
+		}
+		if state == upgradeNamespaceEqual {
+			present = append(present, entry.Key)
+		}
+	}
+	if len(present) == 0 {
+		return nil, unwatch()
+	}
+	return present, nil
+}
+
+// upgradeFinishDelete deletes the checked keys in one transaction. A write to any
+// watched key after the check aborts the transaction, so it deletes nothing.
+func upgradeFinishDelete(ctx context.Context, store *ValkeyStore, client valkey.DedicatedClient, present []string) (int, error) {
+	commands := valkey.Commands{client.B().Multi().Build()}
+	for start := 0; start < len(present); start += upgradeDeleteBatch {
+		commands = append(commands, client.B().Del().Key(present[start:min(start+upgradeDeleteBatch, len(present))]...).Build())
+	}
+	commands = append(commands, client.B().Exec().Build())
+	ctx, cancel := store.commandContext(ctx)
+	defer cancel()
+	results := client.DoMulti(ctx, commands...)
+	for _, result := range results[:len(results)-1] {
+		if err := result.Error(); err != nil {
+			return 0, err
+		}
+	}
+	exec, err := results[len(results)-1].ToArray()
+	if valkey.IsValkeyNil(err) {
+		// The server does not report which watched key changed.
+		return 0, fmt.Errorf("%w: a source key changed after the check; nothing was deleted", ErrUpgradeRecordChanged)
+	}
+	if err != nil {
+		return 0, err
+	}
+	deleted := 0
+	for _, reply := range exec {
+		count, err := reply.AsInt64()
+		if err != nil {
+			return 0, err
+		}
+		deleted += int(count)
 	}
 	return deleted, nil
 }
