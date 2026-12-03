@@ -152,7 +152,9 @@ test("a read the gateway never answers ends in a failed state after the read bou
 });
 
 // A read that answers inside the pending threshold swaps page for page with
-// no skeleton between them.
+// no skeleton between them. The clock is fake while the read is in flight, so
+// the read answers at 50 ms on the router's clock however busy the machine
+// is, and the pending threshold is measured on that same clock.
 test("a fast read moves between pages without a skeleton", async () => {
   stubGateway({
     ...answers,
@@ -170,7 +172,15 @@ test("a fast read moves between pages without a skeleton", async () => {
     if (document.querySelector('[role="status"][aria-busy="true"]')) skeleton = true;
   });
   watch.observe(document.body, { childList: true, subtree: true });
-  await router.navigate({ to: "/models" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const navigation = router.navigate({ to: "/models" });
+    await vi.advanceTimersByTimeAsync(50);
+    await navigation;
+    await vi.advanceTimersByTimeAsync(0);
+  } finally {
+    vi.useRealTimers();
+  }
   await screen.findByText("Claude Sonnet 5");
   watch.disconnect();
   expect(skeleton).toBe(false);
