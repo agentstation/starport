@@ -73,7 +73,7 @@ export function Field({
         </span>
       )}
       {hint && (
-        <span id={hintId} className="text-xs text-text-4">
+        <span id={hintId} className="text-xs text-text-3">
           {hint}
         </span>
       )}

@@ -62,7 +62,7 @@ export function DateField({
           className={cn(
             INPUT_CLASS,
             "flex flex-1 items-center gap-2 text-left",
-            !selected && "text-text-4",
+            !selected && "text-text-3",
           )}
           {...control}
         >

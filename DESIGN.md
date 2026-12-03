@@ -90,7 +90,7 @@ brand color in the product.
 | Theme | Fill | Fill hover | On-fill text | Link/text accent |
 |---|---|---|---|---|
 | Dark | `#f0b23e` | `#f6c35c` | `#1a1204` | `#f0b23e` |
-| Light | `#b45309` | `#92400e` | `#ffffff` | `#a16207` |
+| Light | `#b45309` | `#92400e` | `#ffffff` | `#985d07` |
 
 - Accent fills carry dark ink on dark theme (amber is a light color) and white
   ink on light theme (where the accent deepens to keep AA contrast).
@@ -107,8 +107,8 @@ and a 14%-alpha tint for pill backgrounds.
 
 | State | Solid (dark) | Solid (light) | Use |
 |---|---|---|---|
-| Success | `#4ade80` | `#15803d` | Healthy, active, ok |
-| Warning | `#fb923c` | `#c2410c` | Degraded, near limit, stale |
+| Success | `#4ade80` | `#127136` | Healthy, active, ok |
+| Warning | `#fb923c` | `#ae3a0b` | Degraded, near limit, stale |
 | Error | `#f87171` | `#b91c1c` | Unavailable, failed, exhausted |
 | Info | `#60a5fa` | `#1d4ed8` | Neutral notices |
 

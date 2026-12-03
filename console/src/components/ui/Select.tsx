@@ -35,7 +35,7 @@ export function Select({
       <ChevronDown
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute top-1/2 -translate-y-1/2 text-text-4",
+          "pointer-events-none absolute top-1/2 -translate-y-1/2 text-text-3",
           uiSize === "sm" ? "right-2 size-3" : "right-2.5 size-3.5",
         )}
       />
