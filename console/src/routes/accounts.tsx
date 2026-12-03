@@ -87,7 +87,7 @@ function LimitChips({ limits }: { limits: AccountLimits | null | undefined }) {
       `${formatCount(limits.tokens.limit)} tok/${limits.tokens.interval}`,
     );
   }
-  if (chips.length === 0) return <span className="text-text-4">no ceiling</span>;
+  if (chips.length === 0) return <span className="text-text-3">no ceiling</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {chips.map((chip) => (
@@ -165,7 +165,7 @@ function AccountDetail({
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium text-text-2">Account ID</span>
               <span className="font-mono text-sm text-text-1">{account.id}</span>
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 created <RelativeTime iso={account.created_at} />
               </span>
             </div>
@@ -197,7 +197,7 @@ function AccountDetail({
               <span className="text-xs font-medium text-text-2">Account limits</span>
               <LimitChips limits={account.limits} />
               <BudgetMeters budgets={account.budgets} />
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 Metered across every key in the account. A key with its own limit
                 satisfies both.
               </span>

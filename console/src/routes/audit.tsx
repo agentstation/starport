@@ -152,7 +152,7 @@ const columns = helper.columns([
     minSize: 140,
     cell: ({ getValue }) => {
       const id = getValue();
-      if (!id) return <span className="text-xs text-text-4">{"\u2014"}</span>;
+      if (!id) return <span className="text-xs text-text-3">{"\u2014"}</span>;
       return (
         <Link
           to="/usage"
@@ -313,7 +313,7 @@ function AuditLog() {
   } else if (rows.length === 0) {
     body = (
       <div className="flex flex-col items-center gap-3 rounded-md border border-border-1 bg-bg-panel px-6 py-14 text-center">
-        <ScrollText className="size-6 text-text-4" aria-hidden="true" />
+        <ScrollText className="size-6 text-text-3" aria-hidden="true" />
         {hasFilters || bounded ? (
           <>
             <p className="text-base text-text-3">

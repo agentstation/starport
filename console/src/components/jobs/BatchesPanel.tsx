@@ -268,7 +268,7 @@ export function BatchesPanel() {
     <div className="flex flex-col gap-4">
       {body}
       {batches.data?.capped && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The listing is capped, so this shows the newest batches only.
         </p>
       )}

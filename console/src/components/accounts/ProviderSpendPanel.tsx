@@ -71,7 +71,7 @@ export function ProviderSpendPanel({ accountId }: { accountId: string }) {
     body = (
       <>
         {body}
-        <span className="text-xs text-text-4">
+        <span className="text-xs text-text-3">
           {usage.data.window?.since ? (
             <>
               Requests since <RelativeTime iso={usage.data.window.since} />.

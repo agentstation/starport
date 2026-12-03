@@ -269,7 +269,7 @@ export function AccountTemplatesPanel({ onClose }: { onClose: () => void }) {
                         className="flex-1 text-left text-sm text-text-1 transition-colors duration-150 ease-standard hover:text-accent-link"
                       >
                         {template.name || template.id}
-                        <span className="ml-2 font-mono text-xs text-text-4">
+                        <span className="ml-2 font-mono text-xs text-text-3">
                           {template.id}
                         </span>
                       </button>

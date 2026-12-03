@@ -68,7 +68,7 @@ function RoutingPills({
       parts.push(`≤${formatUSD(Number(provider.max_completion_price_per_1m)) ?? "—"} / M out`);
     if (provider.allow_fallbacks === false) parts.push("no fallbacks");
   }
-  if (parts.length === 0) return <span className="text-text-4">—</span>;
+  if (parts.length === 0) return <span className="text-text-3">—</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {parts.map((part) => (
@@ -528,14 +528,14 @@ export function revisionChanges(revision: Preset, previous?: Preset): RevisionCh
 
 function RevisionChanges({ revision, previous }: { revision: Preset; previous?: Preset }) {
   const changes = revisionChanges(revision, previous);
-  if (changes.length === 0) return <span className="text-text-4">no field changed</span>;
+  if (changes.length === 0) return <span className="text-text-3">no field changed</span>;
   return (
     <ul className="flex flex-col gap-0.5">
       {changes.map((change) => (
         <li key={change.field} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <span className="text-text-2">{change.field}</span>
           {previous && (
-            <span className="font-mono text-text-4 line-through">{change.from}</span>
+            <span className="font-mono text-text-3 line-through">{change.from}</span>
           )}
           <span className="font-mono text-text-1">{change.to}</span>
         </li>
@@ -826,7 +826,7 @@ const PRESET_COLUMNS = presetColumns.columns([
           @preset/{row.original.name}
         </code>
         {row.original.description && (
-          <span className="text-xs text-text-4">{row.original.description}</span>
+          <span className="text-xs text-text-3">{row.original.description}</span>
         )}
       </div>
     ),
@@ -845,7 +845,7 @@ const PRESET_COLUMNS = presetColumns.columns([
             {getValue()}
           </span>
         ) : (
-          <span className="text-text-4">{"\u2014"}</span>
+          <span className="text-text-3">{"\u2014"}</span>
         ),
     },
   ),
@@ -864,7 +864,7 @@ const PRESET_COLUMNS = presetColumns.columns([
     cell: ({ row }) => (
       <span className="text-xs text-text-3">
         {samplingSummary(row.original.config) || (
-          <span className="text-text-4">{"\u2014"}</span>
+          <span className="text-text-3">{"\u2014"}</span>
         )}
       </span>
     ),

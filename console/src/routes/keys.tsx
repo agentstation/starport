@@ -95,7 +95,7 @@ function ScopePill({ scope }: { scope: string }) {
 // tint on every operator row would be noise, not a risk signal. Past four
 // scopes, the rest fold into a count whose tooltip lists them.
 export function ScopePills({ scopes }: { scopes: string[] }) {
-  if (scopes.length === 0) return <span className="text-text-4">—</span>;
+  if (scopes.length === 0) return <span className="text-text-3">—</span>;
   const everyScope = scopes.find((scope) => scope === "admin" || scope === "*");
   if (everyScope) {
     return (
@@ -185,7 +185,7 @@ function LimitsCell({ apiKey, budgets }: { apiKey: GatewayKey; budgets?: Budgets
   if (apiKey.expires_at) {
     chips.push(`expires ${formatRelativeTime(apiKey.expires_at)}`);
   }
-  if (chips.length === 0) return <span className="text-text-4">—</span>;
+  if (chips.length === 0) return <span className="text-text-3">—</span>;
 
   const budgeted = hasBudget(apiKey);
   return (

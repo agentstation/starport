@@ -98,7 +98,7 @@ export function StoredTotal({
         </div>
       )}
       {hasMore && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The list is capped, so the total counts the newest files only.
         </p>
       )}

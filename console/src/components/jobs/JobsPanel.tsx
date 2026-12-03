@@ -369,7 +369,7 @@ export function JobsPanel() {
       )}
       {body}
       {jobs.data?.capped && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The listing is capped, so this shows the newest jobs only.
         </p>
       )}

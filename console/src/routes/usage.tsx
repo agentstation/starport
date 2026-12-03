@@ -196,7 +196,7 @@ function CostCell({ record }: { record: ActivityRecord }) {
   }
   const reason =
     COST_REASONS[record.cost_unavailable_reason ?? ""] ?? record.cost_unavailable_reason;
-  if (!reason) return <span className="text-text-4">—</span>;
+  if (!reason) return <span className="text-text-3">—</span>;
   return (
     <span
       className="inline-flex h-5 items-center whitespace-nowrap rounded-full bg-warning-tint px-2 text-xs text-warning"
@@ -224,7 +224,7 @@ function CacheCell({ record }: { record: ActivityRecord }) {
       </span>
     );
   }
-  return <span className="text-xs text-text-4">{status ? status.toLowerCase() : "—"}</span>;
+  return <span className="text-xs text-text-3">{status ? status.toLowerCase() : "—"}</span>;
 }
 
 function formatSimilarity(similarity: number): string {
@@ -252,7 +252,7 @@ function GuardrailCell({ record }: { record: ActivityRecord }) {
       </span>
     );
   }
-  return <span className="text-xs text-text-4" title={title}>{verdict ? verdict : "—"}</span>;
+  return <span className="text-xs text-text-3" title={title}>{verdict ? verdict : "—"}</span>;
 }
 
 function truncateKeyId(id: string | undefined): string {
@@ -744,7 +744,7 @@ function UsagePage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-4" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
           <input
             ref={modelRef}
             type="search"
@@ -885,7 +885,7 @@ function UsagePage() {
                   {suffix}
                   {totals.errors > 0 && (
                     <>
-                      <span className="mx-1.5 font-normal text-text-4">·</span>
+                      <span className="mx-1.5 font-normal text-text-3">·</span>
                       <span className="text-error">
                         {formatCount(totals.errors)} errors
                       </span>
@@ -893,7 +893,7 @@ function UsagePage() {
                   )}
                   {totals.semantic > 0 && (
                     <>
-                      <span className="mx-1.5 font-normal text-text-4">·</span>
+                      <span className="mx-1.5 font-normal text-text-3">·</span>
                       <span className="text-info" title="Answered by the semantic cache">
                         {formatCount(totals.semantic)} semantic
                       </span>
@@ -1019,7 +1019,7 @@ function UsagePage() {
                     {formatNanoUSD(totals.spendNano)}
                     {suffix}
                     {totals.withoutCost > 0 && (
-                      <span className="ml-2 font-normal text-text-4">
+                      <span className="ml-2 font-normal text-text-3">
                         {formatCount(totals.withoutCost)} w/o cost
                       </span>
                     )}
@@ -1198,7 +1198,7 @@ function UsagePage() {
                     <div role="cell" className="min-w-0 px-2.5">
                       <div className="truncate text-text-1">{record.model_requested ?? "—"}</div>
                       {resolutionDiffers(record) && (
-                        <div className="truncate font-mono text-xs text-text-4">
+                        <div className="truncate font-mono text-xs text-text-3">
                           {record.model_used}
                         </div>
                       )}
@@ -1211,7 +1211,7 @@ function UsagePage() {
                       </div>
                     )}
                     <div role="cell" className="truncate px-2.5 text-text-2">
-                      {record.provider ?? <span className="text-text-4">—</span>}
+                      {record.provider ?? <span className="text-text-3">—</span>}
                     </div>
                     <div role="cell" className="min-w-0 px-2.5">
                       <StatusPill record={record} />

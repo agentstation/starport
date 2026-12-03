@@ -191,14 +191,14 @@ export function TeamDetailPanel({
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium text-text-2">Team ID</span>
               <span className="font-mono text-sm text-text-1">{team.id}</span>
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 created <RelativeTime iso={team.created_at} />
               </span>
             </div>
 
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-text-2">Spend budget</span>
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 Bounds what every key attributed to this team spends together,
                 across every account the team reaches.
               </span>
