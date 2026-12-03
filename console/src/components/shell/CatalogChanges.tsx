@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { QueryError } from "@/components/ui/QueryError";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import {
@@ -90,11 +91,17 @@ export function CatalogChangesSection() {
   }
   if (changes.error) {
     const error = changes.error;
-    const message =
-      error instanceof ApiError && error.needsKey
-        ? accessMessage(error, "models:read")
-        : `Failed to load catalog changes: ${error.message}`;
-    return <p className="text-base text-text-3">{message}</p>;
+    if (error instanceof ApiError && error.needsKey) {
+      return <p className="text-base text-text-3">{accessMessage(error, "models:read")}</p>;
+    }
+    return (
+      <QueryError
+        variant="inset"
+        what="catalog changes"
+        error={error}
+        onRetry={() => void changes.refetch()}
+      />
+    );
   }
 
   const diff = changes.data;
