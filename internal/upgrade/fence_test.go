@@ -344,8 +344,9 @@ func TestFenceRefusesOtherPostgresSession(t *testing.T) {
 	})
 }
 
-// postgresRole creates a plain login role for one test and returns the
-// address with that role as the user. The role has no pg_read_all_stats.
+// postgresRole creates a plain role that can connect (CREATE USER) for one
+// test and returns the address with that role as the user. The role has no
+// pg_read_all_stats.
 func postgresRole(t *testing.T, admin, address string) string {
 	t.Helper()
 	config, err := pgx.ParseConfig(admin)
@@ -356,7 +357,7 @@ func postgresRole(t *testing.T, admin, address string) string {
 	t.Cleanup(func() { _ = db.Close() })
 	name := "su2_role_" + strings.ToLower(rand.Text())
 	quoted := pgx.Identifier{name}.Sanitize()
-	if _, err := db.ExecContext(t.Context(), "CREATE ROLE "+quoted+" LOGIN"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "CREATE USER "+quoted); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
