@@ -48,6 +48,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The batch list returns the newest batches. Before, it could omit the newest batch of an account with more than 100 batches (#558).
 - The docs do not claim a backoff between provider polls. The caller sets the poll cadence, and the job lifetime limits automatic polls (#558).
 - The video job list returns the newest jobs. Before, it could omit the newest job of an account with more than 100 video jobs (#561).
+- An unconfirmed native video submission reports `owner_deadline_at` and `owner_deadline_status` (`not_reached` or `passed`) in the job API and the admin reconciliation view. A dispatch that is still active and one whose worker ended with no answer no longer look the same. Evidence is still necessary to close the job (#569).
 
 ### Console
 
