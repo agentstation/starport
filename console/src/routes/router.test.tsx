@@ -183,7 +183,10 @@ test("a read the gateway never answers ends in a failed state after the read bou
 // A read that answers inside the pending threshold swaps page for page with
 // no skeleton between them. The clock is fake while the read is in flight, so
 // the read answers at 50 ms on the router's clock however busy the machine
-// is, and the pending threshold is measured on that same clock.
+// is, and the pending threshold is measured on that same clock. A busy
+// machine can schedule the read's timer after a single 50 ms step, so the
+// clock steps until the navigation settles. The steps stop at 500 ms, half
+// the router's default pending threshold of 1000 ms.
 test("a fast read moves between pages without a skeleton", async () => {
   stubGateway({
     ...answers,
@@ -203,8 +206,12 @@ test("a fast read moves between pages without a skeleton", async () => {
   watch.observe(document.body, { childList: true, subtree: true });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
-    const navigation = router.navigate({ to: "/models" });
-    await vi.advanceTimersByTimeAsync(50);
+    let settled = false;
+    const navigation = router.navigate({ to: "/models" }).finally(() => {
+      settled = true;
+    });
+    for (let step = 0; !settled && step < 50; step++) await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toBe(true);
     await navigation;
     await vi.advanceTimersByTimeAsync(0);
   } finally {
