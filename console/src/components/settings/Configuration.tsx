@@ -183,7 +183,7 @@ function ConfigurationBody({ report, schema }: { report: EffectiveReport; schema
           aria-expanded={advanced}
           aria-controls={advancedID}
           onClick={() => setAdvanced((open) => !open)}
-          className="flex items-center gap-1.5 rounded-sm text-md font-medium text-text-2 hover:text-text-1"
+          className="flex min-h-6 items-center gap-1.5 rounded-sm text-md font-medium text-text-2 hover:text-text-1 max-md:min-h-11"
         >
           <ChevronRight aria-hidden="true" className={cn("size-4 transition-transform duration-150", advanced && "rotate-90")} />
           Advanced details

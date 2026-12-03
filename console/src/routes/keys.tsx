@@ -761,7 +761,14 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 140,
     minSize: 120,
-    meta: { flex: true, className: "whitespace-nowrap font-medium text-text-1" },
+    meta: { flex: true, className: "font-medium text-text-1" },
+    // A long name truncates inside its column. The title keeps the whole
+    // name one hover away, so the row never overlaps the key beside it.
+    cell: ({ getValue }) => (
+      <span title={getValue()} className="block truncate">
+        {getValue()}
+      </span>
+    ),
   }),
   keyColumns.display({
     id: "key",
@@ -791,7 +798,7 @@ const KEY_COLUMNS = keyColumns.columns([
     cell: ({ getValue }) => (
       <Link
         to="/accounts"
-        className="font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+        className="-my-0.5 inline-flex min-h-6 items-center font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:-my-2.5 max-md:min-h-11"
       >
         {getValue()}
       </Link>

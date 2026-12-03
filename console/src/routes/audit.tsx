@@ -17,6 +17,7 @@ import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { DataTable, DataTableFooter, dataColumns } from "@/components/ui/DataTable";
+import { DateField } from "@/components/ui/DateField";
 import { GhostButton, INPUT_CLASS } from "@/components/ui/Form";
 import { Pill } from "@/components/ui/Pill";
 import { RelativeTime } from "@/components/ui/RelativeTime";
@@ -87,7 +88,12 @@ function ActorCell({ actor }: { actor: string }) {
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<span tabIndex={0} className="cursor-default font-mono text-xs text-text-2" />}
+        render={
+          <span
+            tabIndex={0}
+            className="-my-0.5 inline-flex min-h-6 cursor-default items-center font-mono text-xs text-text-2 max-md:-my-2.5 max-md:min-h-11"
+          />
+        }
       >
         {name}
       </TooltipTrigger>
@@ -96,16 +102,6 @@ function ActorCell({ actor }: { actor: string }) {
       </TooltipContent>
     </Tooltip>
   );
-}
-
-// toLocalInput renders an ISO instant in the form a datetime-local input
-// reads, in the reader's zone and to the minute.
-function toLocalInput(iso: string | undefined): string {
-  if (!iso) return "";
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
 const helper = dataColumns<AuditRecord>();
@@ -158,10 +154,10 @@ const columns = helper.columns([
         <Link
           to="/usage"
           search={{ request: id, range: "all" }}
-          className="block truncate font-mono text-xs text-accent hover:underline"
+          className="-my-0.5 flex min-h-6 items-center font-mono text-xs text-accent hover:underline max-md:-my-2.5 max-md:min-h-11"
           title={`Open request ${id} on the usage page`}
         >
-          {id}
+          <span className="truncate">{id}</span>
         </Link>
       );
     },
@@ -425,19 +421,23 @@ function AuditLog() {
             </option>
           ))}
         </Select>
-        <label className="flex items-center gap-1.5 text-xs text-text-3">
-          until
-          <input
-            type="datetime-local"
-            aria-label="Until"
-            value={toLocalInput(search.until)}
-            onChange={(event) => {
-              const value = event.target.value;
-              setSearch({ until: value ? new Date(value).toISOString() : undefined });
-            }}
-            className={cn(INPUT_CLASS, "w-52")}
-          />
-        </label>
+        {/* A day picked with no time set closes the window at the end of
+            that day, so "until the 2nd" includes the 2nd. */}
+        <div className="flex items-center gap-1.5">
+          <label htmlFor="audit-until" className="text-xs text-text-3">
+            Until
+          </label>
+          <div className="w-56">
+            <DateField
+              id="audit-until"
+              time
+              defaultTime="23:59"
+              placeholder="Now"
+              value={search.until ?? ""}
+              onChange={(until) => setSearch({ until: until || undefined })}
+            />
+          </div>
+        </div>
         {hasFilters && (
           <GhostButton onClick={clearFilters}>
             Clear filters
