@@ -477,6 +477,39 @@ const OWN_COLUMNS = usageColumns.columns([
   TIME, MODEL, PROVIDER, STATUS, TOKENS, OVERHEAD, TTFT, LATENCY, COST, CACHE, GUARDRAIL,
 ]);
 
+// --- Charts ---
+
+type EdgeTickProps = {
+  x?: number | string;
+  y?: number | string;
+  payload?: { value?: string | number; coordinate?: number };
+  index?: number;
+  visibleTicksCount?: number;
+};
+
+// EdgeTick draws a time label on the x axis. The first and last labels sit
+// on the plot edges, where a centered label spills half its width past the
+// chart and is cut. Recharts moves such a label inward by its own measure
+// of the text, which misses the mono face. These two anchor at their point
+// instead, the first by its start and the last by its end; the others
+// center where Recharts put them.
+function EdgeTick({ x, y, payload, index = 0, visibleTicksCount = 0 }: EdgeTickProps) {
+  const first = index === 0;
+  const last = index === visibleTicksCount - 1;
+  const edge = (first || last) && payload?.coordinate !== undefined;
+  return (
+    <text
+      x={edge ? payload?.coordinate : x}
+      y={y}
+      dy="0.71em"
+      textAnchor={first ? "start" : last ? "end" : "middle"}
+      {...AXIS_TICK}
+    >
+      {payload?.value}
+    </text>
+  );
+}
+
 // --- Detail panel ---
 
 // RECORD_TIMING labels the timings of one usage record. The gateway measures
@@ -940,7 +973,7 @@ function UsagePage() {
       <Header />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
+        <div className="relative max-sm:w-full">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
           <input
             ref={modelRef}
@@ -949,7 +982,7 @@ function UsagePage() {
             aria-label="Filter by model"
             value={modelDraft}
             onChange={(event) => setModelDraft(event.target.value)}
-            className={cn(INPUT_CLASS, "w-56 pl-8")}
+            className={cn(INPUT_CLASS, "w-56 pl-8 max-sm:w-full")}
           />
         </div>
         <input
@@ -958,7 +991,7 @@ function UsagePage() {
           aria-label="Filter by provider"
           value={providerDraft}
           onChange={(event) => setProviderDraft(event.target.value)}
-          className={cn(INPUT_CLASS, "w-40")}
+          className={cn(INPUT_CLASS, "w-40 max-sm:w-full")}
         />
         {admin && (
           <input
@@ -967,7 +1000,7 @@ function UsagePage() {
             aria-label="Filter by key ID"
             value={keyDraft}
             onChange={(event) => setKeyDraft(event.target.value)}
-            className={cn(INPUT_CLASS, "w-40 font-mono placeholder:font-sans")}
+            className={cn(INPUT_CLASS, "w-40 font-mono placeholder:font-sans max-sm:w-full")}
           />
         )}
         <input
@@ -976,7 +1009,7 @@ function UsagePage() {
           aria-label="Filter by request ID"
           value={requestDraft}
           onChange={(event) => setRequestDraft(event.target.value)}
-          className={cn(INPUT_CLASS, "w-44 font-mono placeholder:font-sans")}
+          className={cn(INPUT_CLASS, "w-44 font-mono placeholder:font-sans max-sm:w-full")}
         />
         <Select
           aria-label="Filter by status"
@@ -1105,7 +1138,7 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
@@ -1165,7 +1198,7 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
@@ -1235,7 +1268,7 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
@@ -1291,7 +1324,7 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"

@@ -279,7 +279,9 @@ function SettingRow({
     <div className="flex flex-col gap-1 border-t border-border-1 py-3 first:border-t-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <p className="text-md text-text-1">{label}</p>
-        <p className="font-mono text-base text-text-3">{schema?.environment ?? setting.name}</p>
+        <p className="min-w-0 font-mono text-base text-text-3 wrap-anywhere">
+          {schema?.environment ?? setting.name}
+        </p>
       </div>
       <p className="flex flex-wrap items-center gap-2 text-md text-text-2">
         <span className="break-all font-mono text-base">{setting.value === "" ? "not set" : setting.value}</span>
