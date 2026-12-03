@@ -61,15 +61,21 @@ function RootLayout() {
 }
 
 // AccessGate shows the route skeleton in place of the page until the gateway
-// says whether this credential writes the admin plane, so an auditor never
-// sees a control flash. The shell around it does not wait, and the route
-// loaders run beside this read. A failed or timed out read shows the page:
-// the gateway refuses a write the credential does not hold, whatever the
-// page draws.
+// first says whether this credential writes the admin plane, so an auditor
+// never sees a control flash. The shell around it does not wait, and the
+// route loaders run beside this read. A failed or timed out read shows the
+// page: the gateway refuses a write the credential does not hold, whatever
+// the page draws.
+//
+// The gate holds for the first answer only. A read that failed and runs
+// again has no data, so it is pending once more. Holding the page then would
+// unmount it, and a page that reads the same answer would read it again when
+// it mounts, which loops for as long as the gateway fails.
 function AccessGate({ children }: { children: ReactNode }) {
   const access = useGatewayAccess();
   const session = useSyncExternalStore(onCredentialChange, sessionIdentity);
   const read = useQuery({ ...queries.adminAccess(session), enabled: access });
-  if (read.isPending && read.fetchStatus !== "idle") return <RoutePending />;
+  const unanswered = read.isPending && read.errorUpdateCount === 0;
+  if (unanswered && read.fetchStatus !== "idle") return <RoutePending />;
   return children;
 }

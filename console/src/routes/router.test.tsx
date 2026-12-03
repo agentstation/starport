@@ -125,6 +125,35 @@ test("with every read hung, a detail route paints the shell and its way back wit
   expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
 });
 
+// failGateway answers every gateway read with a server error and counts the
+// reads of each path.
+function failGateway() {
+  const counts = new Map<string, number>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      counts.set(path, (counts.get(path) ?? 0) + 1);
+      if (!path.startsWith("/api/v1/")) return json({});
+      return json({ error: { message: "synthetic failure", type: "server_error" } }, 500);
+    }),
+  );
+  return counts;
+}
+
+// A gateway that fails every read gets each read a bounded number of times.
+// A page that swapped to its skeleton when a failed read ran again would
+// mount, read again, and loop for as long as the gateway fails.
+test.each(PAGES)("with every read failing, %s reads each path a bounded number of times", async (path) => {
+  const counts = failGateway();
+  openConsole(path);
+  await screen.findByRole("navigation", { name: "Console" });
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  const looping = [...counts].filter(([, reads]) => reads > 3);
+  expect(looping).toEqual([]);
+});
+
 // A read that outlives the bound fails, and the page shows the failure with
 // a retry rather than its skeleton for good. The page mounts over reads its
 // loader just made, and it does not wait one more full bound for each.
