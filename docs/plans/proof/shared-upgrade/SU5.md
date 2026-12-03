@@ -258,7 +258,7 @@ stores.
 
 ### Resume after a process exit at each step
 
-`TestRunV12ResumesAfterExitAtEachStep` (`path_v12_resume_test.go:274`) is
+`TestRunV12ResumesAfterExitAtEachStep` (`path_v12_resume_test.go:341`) is
 table driven over `v12ResumePoints`. Each of the 9 steps has two rows. One
 row exits after the Apply and Verify (`applied:<step>`, before the journal
 record). One row exits after the journal record (`recorded:<step>`). That is 18 rows and one
@@ -285,6 +285,19 @@ digest, and the record digests cannot be equal across two fixture loads. The
 end state uses placeholders for them and compares the KV records with their
 expiry relative to the load time. Within one operation, the test compares the
 exact digests.
+
+Expired keys (finding 15): `diffEnd` compares the keyspace with the rule of
+`keptKeys`. A reference key can be absent only after its expiry, relative to
+the load time of the row, passes. The other fields stay exact.
+`TestDiffEndKeyExpiry` (`path_v12_resume_test.go:291`) runs with no store. It
+accepts a short key that is absent after its expiry. It refuses each other
+change:
+
+- A key that is absent before its expiry, a key with no expiry, and a key
+  with a longer expiry.
+- A changed value, a changed expiry, and an extra key.
+- A changed SQL count, an extra object, and a changed field other than the
+  store.
 
 ### Rollback
 
@@ -338,7 +351,7 @@ status does not become `rolled-back`.
 
 ### Proof and approve refusals
 
-- `TestRunV12ProofRefusesChangedStores` (`path_v12_proof_test.go:51`)
+- `TestRunV12ProofRefusesChangedStores` (`path_v12_proof_test.go:52`)
   changes one store after the install-files record and before proof, in the
   same process. Each row must fail at the proof step, bind no proof, and
   leave the witness closed:
@@ -352,14 +365,18 @@ status does not become `rolled-back`.
     differ from the captured source objects".
   - `missing publication`: a deleted publication gives "proof bundle:
     recovery reference check failed".
-- `TestRunV12ResumeRefusesDamagedProofBundle` (`:130`) damages a file of the
+- `TestRunV12ResumeRefusesDamagedProofBundle` (`:135`) damages a file of the
   journal proof bundle after the proof record. The resume refuses with
   `ErrJournalMismatch` at the proof step, and the witness stays closed.
-- `TestApproveV12Refusals` (`:167`): before approve, `verifyApprove`
-  refuses. With no witness record for the deployment, `inspectApprove` and
-  the finish gate return `recovery.ErrClosed`. An authority record that
-  another writer put in the namespace after proof makes approve refuse, and
-  the witness stays closed.
+- `TestApproveV12Refusals` (`:175`): before proof, `applyApprove` refuses,
+  because the journal has no proof. After proof, `applyApprove` returns the
+  open error of a KV config with no deployment ID. A stopped context makes
+  the incarnation read return `context.Canceled`. Before approve,
+  `verifyApprove` refuses. With no witness record for the deployment,
+  `inspectApprove` and the finish gate return `recovery.ErrClosed`.
+
+  An authority record that another writer put in the namespace after proof
+  makes approve refuse. The witness stays closed after each refusal.
 
 ### Finish
 
@@ -409,18 +426,18 @@ status does not become `rolled-back`.
 
 ## Verification
 
-The commands ran on `942c49a5` in the worktree, with the store variables set
-unless the row says otherwise. The next commit changes only this record.
-The counts are `--- PASS` lines: the first number counts top-level tests,
-and the number in parentheses also counts subtests.
+The commands ran on `d038e04b` in the worktree, with the store variables set
+unless the row says otherwise. The next commit changes only this record and
+the CHANGELOG entry. The counts are `--- PASS` lines: the first number counts
+top-level tests, and the number in parentheses also counts subtests.
 
 | Command | Result |
 |---|---|
-| `go test ./internal/upgrade -count=1 -timeout 30m -v` | exit 0, 448.3 s: 49 pass (107), 0 fail, 1 skip (`TestV12ExitChild`) |
-| same with `-race` | exit 0, 1045.9 s: 49 pass (107), 0 fail, 1 skip, no data race |
+| `go test ./internal/upgrade -count=1 -timeout 30m -v -coverprofile=…` | exit 0, 720.5 s: 50 pass (119), 0 fail, 1 skip (`TestV12ExitChild`) |
+| same with `-race`, no profile | exit 0, 1549.2 s: 50 pass (119), 0 fail, 1 skip, no data race |
 | `go test ./internal/blob ./internal/identity -count=1 -timeout 20m -v` | exit 0: blob 87 pass (272), 0 skip; identity 80 pass (203), 8 MySQL subtests skip as `UNVERIFIED` (no MySQL store) |
-| `go test ./internal/upgrade -count=1 -timeout 10m -v` with no fixture and no store variable | exit 0: 30 pass (45), 20 skip (58), 57 of them `UNVERIFIED` (the other one is `TestV12ExitChild`) |
-| `go vet ./internal/upgrade/... ./internal/identity/...` | exit 0 |
+| `go test ./internal/upgrade -count=1 -timeout 10m -v` with no fixture and no store variable | exit 0: 31 pass (57), 20 skip (58), 57 of them `UNVERIFIED` (the other one is `TestV12ExitChild`) |
+| `go vet ./internal/upgrade ./internal/identity ./internal/recovery` | exit 0 |
 | `make lint` | exit 0, 0 issues |
 | `bash scripts/verify-package-layout.sh` | exit 0 |
 | `bash scripts/verify-dependency-direction.sh` | exit 0, 6 passed |
@@ -428,27 +445,32 @@ and the number in parentheses also counts subtests.
 | `bash scripts/verify-credential-sharing.sh` | exit 0, 23 passed |
 | `bash scripts/verify-enterprise-readiness.sh` | exit 0, 33 passed |
 
-Row times: under `-race`, the longest resume row took 18.2 s. The longest
-rollback row took 69.3 s (`recorded:install-kv`), because each rollback row
-also runs a new operation to approve. Its key checks let a key whose
-absolute expiry passed be absent (finding 11), so the time does not change
-the result.
+Other Go runs on the machine raised the load during these runs, so the
+times are longer than in the earlier runs. Under `-race`, the longest resume
+row took 34.7 s. The longest rollback row took 66.0 s
+(`recorded:install-kv`), because each rollback row also runs a new operation
+to approve. The resume compare and the rollback checks let a fixture key
+whose expiry passed be absent (findings 11 and 15). So the row time does not
+change the result.
 
-Free disk stayed above 65 GiB during the runs.
+The earlier `-race` run on `4eb85f09` failed in one resume row. Finding 15
+gives the cause and the change in `d038e04b`.
+
+Free disk stayed above 50 GiB during the runs.
 
 ### Code that no test runs
 
-The coverage profile of the full store run gives 81.3 % of the statements of
+The coverage profile of the full store run gives 81.5 % of the statements of
 `internal/upgrade`. In the functions of the finish brief, only these blocks
 do not run:
 
 - `applyProof` (`path_v12.go:865`, `:869`, `:873`, `:877`, `:881`, `:890`,
   `:897`, `:907`, `:911`, `:917`): the I/O error returns of the journal, the
   backup, and the store reads. A test needs fault injection to reach them.
-- `applyApprove`: `:959` (no conversion or proof in the journal) and `:982`
-  (the witness holds other approval evidence). Inspect refuses each case
-  before Apply runs. `:964`, `:969`, and `:973` are store connection
-  errors and an incarnation that Valkey does not report.
+- `applyApprove`: `:969` and `:982`. No input reaches them. `OpenValkey`
+  always returns a `*ValkeyStore`, which reports an incarnation.
+  `ApproveUpgrade` returns the evidence that `approvalEvidence` calculates
+  from the same digests.
 - `rollback` (`:1008`–`:1041`) and `restBoundary` (`:1066`, `:1073`): the
   error returns of the journal reads, the store writes, and a failed schema
   Apply in a rollback.
@@ -517,8 +539,26 @@ do not run:
     another path to delete them.
 14. **A consumed bootstrap does not prove a commit.** It shows the start of
     a publication. The witness function `ConsumeBootstrap` closes the
-    permission before the KV publication. Its comment says that it does not prove a KV commit.
-    If the first publication fails after that, the gateway requires a
-    recovery, and finding 13 applies. Before the recovery, finish can delete
-    the source keys. Rollback is already closed after approve, so the source
-    keys do not enable a rollback.
+    permission before the KV publication. Its comment says that it does not
+    prove a KV commit.
+
+    The rest of this finding is an inference from that comment, and no test
+    runs it. If the first publication fails after that, the gateway requires
+    a recovery, and finding 13 applies. Before the recovery, finish can
+    delete the source keys. Rollback is already closed after approve, so the
+    source keys do not enable a rollback.
+15. **A slow resume row fails.** In the `-race` run on `4eb85f09`, the row
+    `recorded:fence` ran for 66.5 s. Other Go runs on the machine held the
+    load average at 15 to 16 on 12 cores. The six keys of finding 11 expired during the row. Their
+    relative expiries are 55.8 s to 59.8 s.
+
+    The resume compare of `TestRunV12ResumesAfterExitAtEachStep` requires
+    each key of the reference run. It does not use the expiry rule of the
+    rollback checks. So the row failed, and only these six keys were absent.
+    All other rows passed.
+
+    Lead decision: the resume compare accepts a reference key that is
+    absent because its fixture expiry passed. It uses the one rule of
+    `keptKeys`, the rule of the rollback checks. Each other compare stays
+    exact. A key that is absent before its expiry, a changed value, and an
+    extra key still fail. `TestDiffEndKeyExpiry` proves each case.
