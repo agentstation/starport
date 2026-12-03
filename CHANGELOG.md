@@ -54,6 +54,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 ### Console
 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
+- Usage, audit, settings, files, jobs, batches, members, and teams fit a phone and use one error view with a retry. After a failed usage read, the page shows no count and no export. Members and teams show the not-configured state when no identity provider is configured (#587).
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
 - The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
 - The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
