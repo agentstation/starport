@@ -282,7 +282,8 @@ func TestUpgradeStoredBytesOutputServesLiveMeter(t *testing.T) {
 
 func TestUpgradeStoredBytesUsesFileSumOverCounter(t *testing.T) {
 	_, files := loadUpgradeFixture(t)
-	for _, counter := range []string{"5000", "10", "0"} {
+	// v1.2.1 DECRBY has no floor, so a negative counter is a v1.2.1 value too.
+	for _, counter := range []string{"5000", "10", "0", "-26"} {
 		t.Run(counter, func(t *testing.T) {
 			source := []storage.TransferRecord{{Key: upgradeV1Prefix + "acct-alpha", Value: []byte(counter)}}
 			converted, err := UpgradeStoredBytes(source, files, upgradeFixtureTime)
@@ -305,6 +306,14 @@ func TestUpgradeStoredBytesUsesFileSumOverCounter(t *testing.T) {
 		require.Len(t, converted, 5)
 		require.Equal(t, map[string]int64{"acct-alpha": 1244}, upgradeTotals(t, converted))
 		require.NoError(t, verifyUpgradeBackupIndex(converted, upgradeAttachments(withEmpty)))
+	})
+	t.Run("deleting file keeps its claim until cleanup", func(t *testing.T) {
+		converted, err := UpgradeStoredBytes(nil, files, upgradeFixtureTime)
+		require.NoError(t, err)
+		attachments := upgradeAttachments(files)
+		attachments[0].Ready, attachments[0].Deleting = false, true
+		require.NoError(t, verifyUpgradeBackupIndex(converted, attachments))
+		require.Equal(t, map[string]int64{"acct-alpha": 1244}, upgradeTotals(t, converted))
 	})
 	t.Run("nothing", func(t *testing.T) {
 		converted, err := UpgradeStoredBytes(nil, nil, upgradeFixtureTime)
@@ -351,7 +360,8 @@ func TestUpgradeStoredBytesRefusesUnreadableInput(t *testing.T) {
 		{"blank holder", counter(upgradeV1Prefix+" ", "1"), nil, upgradeFixtureTime, upgradeV1Prefix + " "},
 		{"long holder", counter(upgradeV1Prefix+long, "1"), nil, upgradeFixtureTime, long},
 		{"text counter", counter(upgradeV1Prefix+"acct", "abc"), nil, upgradeFixtureTime, upgradeV1Prefix + "acct"},
-		{"negative counter", counter(upgradeV1Prefix+"acct", "-1"), nil, upgradeFixtureTime, upgradeV1Prefix + "acct"},
+		{"overflowing counter", counter(upgradeV1Prefix+"acct", "9223372036854775808"), nil, upgradeFixtureTime, upgradeV1Prefix + "acct"},
+		{"spaced counter", counter(upgradeV1Prefix+"acct", " 1"), nil, upgradeFixtureTime, upgradeV1Prefix + "acct"},
 		{"empty counter", counter(upgradeV1Prefix+"acct", ""), nil, upgradeFixtureTime, upgradeV1Prefix + "acct"},
 		{"counter expiry", []storage.TransferRecord{{Key: upgradeV1Prefix + "acct", Value: []byte("1"), ExpiresAtMillis: 1}}, nil, upgradeFixtureTime, upgradeV1Prefix + "acct"},
 		{"duplicate counter", append(counter(upgradeV1Prefix+"acct", "1"), counter(upgradeV1Prefix+"acct", "2")...), nil, upgradeFixtureTime, upgradeV1Prefix + "acct"},

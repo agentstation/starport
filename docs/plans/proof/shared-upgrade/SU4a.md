@@ -61,11 +61,19 @@ Evidence from the code:
 - The v1.2.1 meter (`git show v1.2.1:internal/files/service.go`) ignores a
   failed `Release`, which leaves the counter too high. It does not count a
   zero-byte file. So the counter is not an exact record of the files.
+- The v1.2.1 Valkey `Decrement` is `DECRBY` with no floor
+  (`git show v1.2.1:internal/storage/valkey.go`), so a v1.2.1 counter can be
+  negative. The converter accepts any decimal int64 and drops it.
 - An account with a counter and no files gets a zero total.
 
+The converter refuses a counter that is not a decimal int64 and a counter
+with an expiry. v1.2.1 writes the counter only with `INCRBY` and `DECRBY`
+(`git show v1.2.1:internal/limits/level_meter.go`), which store a decimal
+int64 and set no TTL. So such a record is not a v1.2.1 counter.
+
 Tests: `TestUpgradeStoredBytesUsesFileSumOverCounter` (counter 5000 above
-the sum, 10 below it, 0, a counter with no files, files with no counter plus
-a zero-byte file).
+the sum, 10 below it, 0, -26, a counter with no files, files with no counter
+plus a zero-byte file, a deleting file).
 
 ## Fail-before
 
@@ -84,6 +92,74 @@ path). It opens the index as `openBackupAccountingIndex` does and calls
 GOTOOLCHAIN=go1.27.4 GOWORK=off go test -timeout 300s -count=1 ./internal/recovery -run TestSU4aScratchRawV1RecordFailsRealIndex
 # Error: Received unexpected error: stored byte history requires recovery
 # exit 1
+GOTOOLCHAIN=go1.27.4 GOWORK=off go test -timeout 300s -count=1 -v ./internal/recovery -run TestSU4aScratchConvertedPassesRealIndex
+# zz_su4a_scratch_test.go:58: real index verified 3 claims
+# exit 0
+```
+
+To run it again, save this as `internal/recovery/zz_su4a_scratch_test.go`
+and delete it after the run:
+
+```go
+package recovery
+
+import (
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/agentstation/starport/internal/limits/storedbytes"
+	"github.com/agentstation/starport/internal/storage"
+	"github.com/stretchr/testify/require"
+)
+
+func su4aIndex(t *testing.T) *backupStoredByteIndex {
+	path := filepath.Join(t.TempDir(), "accounting.db")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	db, err := openKVSnapshot(path, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	tx, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	index, err := newBackupStoredByteIndex(t.Context(), tx)
+	require.NoError(t, err)
+	return index
+}
+
+func su4aFiles(t *testing.T) []storedbytes.UpgradeFile {
+	data, err := os.ReadFile("../limits/storedbytes/testdata/v121-files.json")
+	require.NoError(t, err)
+	var files []storedbytes.UpgradeFile
+	require.NoError(t, json.Unmarshal(data, &files))
+	return files
+}
+
+var su4aSource = []storage.TransferRecord{{Key: "limits:v1:stored_bytes:acct-alpha", Value: []byte("1244")}}
+
+func TestSU4aScratchRawV1RecordFailsRealIndex(t *testing.T) {
+	index := su4aIndex(t)
+	require.NoError(t, index.Add(t.Context(), su4aSource[0]))
+}
+
+func TestSU4aScratchConvertedPassesRealIndex(t *testing.T) {
+	files := su4aFiles(t)
+	converted, err := storedbytes.UpgradeStoredBytes(su4aSource, files, time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	index := su4aIndex(t)
+	for _, record := range converted {
+		require.NoError(t, index.Add(t.Context(), record))
+	}
+	for _, file := range files {
+		require.NoError(t, index.Attach(t.Context(), storedbytes.RecoveryAttachment{Holder: file.AccountID, FileID: file.FileID, Metered: true, Ready: true, Bytes: file.Size}))
+	}
+	count, err := index.Verify(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, int64(3), count)
+	t.Logf("real index verified %d claims", count)
+}
 ```
 
 The capture switch in `internal/recovery/references.go:109` refuses the
@@ -99,7 +175,7 @@ and through `VerifyRecoveryRecord`.
 | Each account total equals the sum of its file sizes | met | Same test: `acct-alpha` total 1244 = 26 + 308 + 910. |
 | The v1 records are dropped | met | Same test: every output key has the `limits:v2:stored_bytes:` prefix; 4 records (1 total, 3 claims). |
 | A counter that differs from the file sum: rule decided, both cases tested | met | Rule above; `TestUpgradeStoredBytesUsesFileSumOverCounter`. |
-| An unreadable record refuses and names the key | met | `TestUpgradeStoredBytesRefusesUnreadableInput` (17 cases). |
+| An unreadable record refuses and names the key | met | `TestUpgradeStoredBytesRefusesUnreadableInput` (18 cases). |
 | Pure and deterministic | met | `TestUpgradeStoredBytesIsDeterministic`. |
 
 The mirror has teeth: `TestUpgradeVerificationMirrorRejectsDamagedOutput`
@@ -128,13 +204,15 @@ All with `GOTOOLCHAIN=go1.27.4 GOWORK=off`. Valkey: my own container on
 
 | Command | Result |
 |---|---|
-| `TEST_VALKEY_URL=redis://127.0.0.1:56411 go test -timeout 300s -count=1 -v ./internal/limits/storedbytes -run Upgrade` | pass: 7 top-level tests, 38 PASS lines with subtests (memory, Badger, Valkey), 0 skip |
+| `TEST_VALKEY_URL=redis://127.0.0.1:56411 go test -timeout 300s -count=1 -v ./internal/limits/storedbytes -run Upgrade` | pass: 7 top-level tests, 41 PASS lines with subtests (memory, Badger, Valkey), 0 skip |
 | `TEST_VALKEY_URL=redis://127.0.0.1:56411 go test -timeout 600s -count=1 -v ./internal/limits/storedbytes` | pass: 18 top-level tests, 0 fail, 0 skip |
 | `go vet ./internal/limits/storedbytes` | pass |
 | `make lint` | pass, 0 issues |
 | `bash scripts/verify-package-layout.sh` | pass |
 | `bash scripts/verify-dependency-direction.sh` | pass, 6 passed, 0 failed |
 | `bash scripts/verify-doc-links.sh` | pass |
+| `bash scripts/verify-files-api.sh` | pass, 22 passed, 0 failed |
+| `bash scripts/verify-v1-architecture.sh` | pass, 11 passed, 0 failed |
 
 ## Findings for the plan
 

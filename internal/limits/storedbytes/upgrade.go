@@ -54,17 +54,18 @@ type UpgradeFile struct {
 // evidence of the total. The current invariants require the total to equal
 // the sum of the held claims, and a ready file's claim to equal the file
 // size. The v1.2.1 meter left its counter too high when a release failed,
-// and it did not count a zero-byte file. A counter that differs from the
-// file sum is thus dropped, not refused. An account with a counter and no
-// file gets a zero total.
+// and it did not count a zero-byte file. Its DECRBY has no floor, so the
+// counter can also be negative. A counter that differs from the file sum is
+// thus dropped, not refused. An account with a counter and no file gets a
+// zero total.
 //
 // Drops: every v1 counter record.
 //
 // Refusals name the record or the file: a key outside the input prefix, an
-// empty or oversized holder, a counter that is not a non-negative decimal,
-// a counter with an expiry, a duplicate counter or file, an empty or
-// oversized file identity, a negative size or bound, a zero at, or a total
-// that overflows.
+// empty or oversized holder, a counter that is not a decimal int64 (the only
+// form INCRBY and DECRBY write), a counter with an expiry (v1.2.1 sets none),
+// a duplicate counter or file, an empty or oversized file identity, a
+// negative size or bound, a zero at, or a total that overflows.
 func UpgradeStoredBytes(source []storage.TransferRecord, files []UpgradeFile, at time.Time) ([]storage.TransferRecord, error) {
 	if at.IsZero() {
 		return nil, fmt.Errorf("upgrade stored bytes: %w: conversion time is zero", ErrUpgradeRecordInvalid)
@@ -83,8 +84,8 @@ func UpgradeStoredBytes(source []storage.TransferRecord, files []UpgradeFile, at
 		if counters[holder] {
 			return nil, fmt.Errorf("upgrade record %q: %w: duplicate counter", record.Key, ErrUpgradeRecordInvalid)
 		}
-		if value, err := strconv.ParseInt(string(record.Value), 10, 64); err != nil || value < 0 {
-			return nil, fmt.Errorf("upgrade record %q: %w: counter is not a non-negative integer", record.Key, ErrUpgradeRecordInvalid)
+		if _, err := strconv.ParseInt(string(record.Value), 10, 64); err != nil {
+			return nil, fmt.Errorf("upgrade record %q: %w: counter is not an integer", record.Key, ErrUpgradeRecordInvalid)
 		}
 		counters[holder] = true
 		totals[holder] = 0
