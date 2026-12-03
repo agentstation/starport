@@ -66,6 +66,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A catalog sync that pins a Starmap commit with code changes gets the `starmap-code-change` label and does not auto-merge (#541).
 - A catalog sync updates the bundled Starmap catalog (#533).
 - A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
+- A baseline promotion evaluates the request again when the fleet head changes between its read and the promotion. Before, a republication of the same generation by a scheduled run of the leader, for example after the leader took the lease again, refused the request with "the fleet head changed before promotion".
 
 ### Site
 
