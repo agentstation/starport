@@ -41,6 +41,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - A Valkey failover test measures budgets and rate limits across a primary promotion. Budgets had no overspend. A rate limit of 20 admitted 28 (#540).
 - Rate-limit counter writes are fenced across a Valkey promotion. After a promotion, a request that a rate limit meters gets 503 with `Retry-After: 1` until an operator approves the promoted node (#550).
+- The upgrade runner registers the v1.2 path from a v1.2.1 shared deployment: nine steps, a dry run that writes no store, a rollback before approval, and a finish that deletes only the unchanged source keys. The path does not reach approval yet. The proof step refuses each v1.2.1 file, because the layout move does not put the file bytes where the current files service reads them.
 
 ### Jobs
 

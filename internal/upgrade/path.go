@@ -76,6 +76,13 @@ type Path struct {
 	Rollback func(context.Context, *Operation) error
 	// Commit names the step after which Rollback refuses.
 	Commit string
+	// DryRun plans the path on the stores and changes no store. It may write
+	// only below scratch, a private directory that the runner removes. Nil
+	// means the path has no dry run.
+	DryRun func(ctx context.Context, operationID, scratch string) (Plan, error)
+	// Finish removes the source records that a completed operation replaced.
+	// It must be idempotent. Nil means the path has nothing to finish.
+	Finish func(context.Context, *Operation) (FinishResult, error)
 }
 
 // Accepts reports whether the path accepts the fingerprint.
@@ -177,15 +184,20 @@ func (r *Registry) Lookup(id string) (Path, bool) {
 	return Path{}, false
 }
 
-// registered is the path table of this release. A path file appends its
-// path from an init function, and Registered validates the table. Removing a
-// path removes its file and its converters. The table is empty until a path
-// file exists.
-var registered []Path
+// registered is the path table of this release. A path file appends the
+// constructor of its path from an init function, and Registered validates the
+// table. Removing a path removes its file and its converters.
+var registered []func(Stores) Path
 
-// Registered returns the validated path table of this release.
-func Registered() (*Registry, error) {
-	return NewRegistry(registered...)
+// Registered returns the validated path table of this release over the open
+// stores. A path step checks the stores when it runs, so a table over empty
+// stores still validates.
+func Registered(stores Stores) (*Registry, error) {
+	paths := make([]Path, 0, len(registered))
+	for _, newPath := range registered {
+		paths = append(paths, newPath(stores))
+	}
+	return NewRegistry(paths...)
 }
 
 // Operation is the view of one journaled operation that a step receives.
