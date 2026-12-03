@@ -58,9 +58,10 @@ export function offeringReason(offering: ProviderOfferingStatus): string {
   return "";
 }
 
-// reachableSummary counts the offerings a request can actually reach. An
+// reachableSummary counts the offerings the planner routes to. An
 // advertised offering the planner drops is the failure this answers: the
-// provider looks healthy while most of its catalog is unusable.
+// provider looks healthy while most of its catalog is unusable. The line says
+// "routable", the planner's word, because no request may have tested them.
 export function reachableSummary(
   offerings: ProviderOfferingStatus[],
 ): { routable: number; unroutable: number; known: number } {
@@ -392,7 +393,7 @@ export function HealthPanel({
             <span className="tabular-nums">
               {formatCount(reach.routable)} of {formatCount(reach.known)}
             </span>{" "}
-            offerings are reachable
+            offerings are routable
             {reach.unroutable > 0
               ? `; ${formatCount(reach.unroutable)} advertised but unroutable.`
               : "."}

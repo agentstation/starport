@@ -273,3 +273,29 @@ test("each capability tier is a labeled group", () => {
   expect(groups[0]?.textContent).toContain("Modalities");
   expect(groups[0]?.textContent).toContain("image in");
 });
+
+// 1,440 less the sidebar and the page padding leaves about 1,120px: the
+// state columns are wide enough for their longest pill, and tiers 1 to 4
+// still fit, so only the catalog limits drop.
+test("a desktop-width offering table keeps every column through the lifecycle", () => {
+  const spy = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(DOMRect.fromRect({ width: 1120, height: 600 }));
+  render(<OfferingTable model={model} providers={providers} />);
+
+  expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+    "Provider",
+    "Price / M",
+    "Credential",
+    "Circuit",
+    "Routing",
+    "Provider model ID",
+    "Context",
+    "Lifecycle",
+  ]);
+  const row = document.querySelector<HTMLElement>('[style*="--min-width"]');
+  expect(Number.parseFloat(row?.style.getPropertyValue("--min-width") ?? "NaN")).toBeLessThanOrEqual(
+    1120,
+  );
+  spy.mockRestore();
+});

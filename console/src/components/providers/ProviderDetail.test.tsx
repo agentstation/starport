@@ -329,6 +329,27 @@ test("reads the circuits as Not checked when no credential exists", () => {
   expect(breakdown.textContent).not.toContain("Healthy");
 });
 
+// The routing count is the planner's verdict, not a check: beside "Not
+// checked" it must not claim the offerings were reached.
+test("an unchecked provider counts routable offerings, never reachable ones", () => {
+  render(
+    <HealthPanel
+      offerings={[
+        { provider_model_id: "a", state: "healthy", routing: { state: "routable" } },
+        { provider_model_id: "b", state: "healthy", routing: { state: "routable" } },
+      ]}
+      records={[]}
+      checked={false}
+    />,
+  );
+
+  const panel = screen.getByTestId("health-panel");
+  expect(screen.getByTestId("reachable-summary").textContent).toBe(
+    "2 of 2 offerings are routable.",
+  );
+  expect(panel.textContent).not.toMatch(/reachable/);
+});
+
 test("renders window stats when the provider served requests", () => {
   render(
     <HealthPanel
