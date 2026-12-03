@@ -432,13 +432,12 @@ func TestFixtureLoaderV12(t *testing.T) {
 	}
 }
 
-// TestFixtureV12FileBytesReadableAfterLayout proves the defect that blocks the
-// proof step. v1.2.1 stored each file with Put at its flat name. The current
-// files service reads a file with ReadPublished, which reads the retained
-// namespace and requires the publication envelope. The layout move copies each
-// flat object to the mutable namespace, so the current runtime cannot read a
-// v1.2.1 file after the move. Get still reads it, which is the read that the
-// layout tests check.
+// TestFixtureV12FileBytesReadableAfterLayout proves that the current files
+// service reads each v1.2.1 file after the layout move. v1.2.1 stored each file
+// with Put at its flat name. The current files service reads a file with
+// ReadPublished and StatPublished, which read the retained namespace and
+// require the publication envelope. The layout move writes each flat object as
+// a live publication, so both reads return the v1.2.1 bytes and size.
 func TestFixtureV12FileBytesReadableAfterLayout(t *testing.T) {
 	f := loadUpgradeFixture(t)
 	store, err := blob.NewObjectStore(t.Context(), blob.ObjectStoreOptions{
@@ -455,25 +454,25 @@ func TestFixtureV12FileBytesReadableAfterLayout(t *testing.T) {
 	if err := blob.UpgradeLayout(t.Context(), store, manifest); err != nil {
 		t.Fatal(err)
 	}
+	if len(f.objects) != 4 {
+		t.Fatalf("fixture holds %d objects, want 4", len(f.objects))
+	}
 	for name, want := range f.objects {
-		reader, err := store.Get(t.Context(), name)
+		info, err := store.StatPublished(t.Context(), name)
 		if err != nil {
-			t.Fatalf("Get %s after the layout move: %v", name, err)
+			t.Fatalf("StatPublished %s after the layout move: %v", name, err)
 		}
-		got, err := io.ReadAll(reader)
-		_ = reader.Close()
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("Get %s after the layout move = %d bytes, %v", name, len(got), err)
+		if info.Key != name || info.Size != int64(len(want)) {
+			t.Fatalf("StatPublished %s after the layout move = %+v, want size %d", name, info, len(want))
 		}
 		published, err := store.ReadPublished(t.Context(), name)
 		if err != nil {
-			t.Errorf("ReadPublished %s after the layout move: %v (the current files service reads this way)", name, err)
-			continue
+			t.Fatalf("ReadPublished %s after the layout move: %v", name, err)
 		}
-		got, err = io.ReadAll(published)
+		got, err := io.ReadAll(published)
 		_ = published.Close()
 		if err != nil || !bytes.Equal(got, want) {
-			t.Errorf("ReadPublished %s after the layout move = %d bytes, %v", name, len(got), err)
+			t.Fatalf("ReadPublished %s after the layout move = %d bytes, %v", name, len(got), err)
 		}
 	}
 }

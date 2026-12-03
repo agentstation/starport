@@ -23,8 +23,8 @@ const v12ChildEnv = "STARPORT_UPGRADE_TEST_V12_CHILD"
 
 // v12ResumePoints are the process exits of the resume test: after each step's
 // Apply and Verify (before the journal record), and after its journal record.
-// They stop at install-files, the last step that passes before the layout fix.
-// After the fix, add the proof and approve points.
+// The exit at recorded:approve comes before the runner records the completed
+// status.
 var v12ResumePoints = []string{
 	"applied:" + stepFence, "recorded:" + stepFence,
 	"applied:" + stepSQLSchema, "recorded:" + stepSQLSchema,
@@ -33,6 +33,8 @@ var v12ResumePoints = []string{
 	"applied:" + stepConvert, "recorded:" + stepConvert,
 	"applied:" + stepInstallKV, "recorded:" + stepInstallKV,
 	"applied:" + stepInstallFiles, "recorded:" + stepInstallFiles,
+	"applied:" + stepProof, "recorded:" + stepProof,
+	"applied:" + stepApprove, "recorded:" + stepApprove,
 }
 
 // v12Child names the stores and the exit point of one child process.
@@ -154,11 +156,21 @@ func (h *v12Harness) end(t *testing.T, base time.Time, result Result, runErr err
 	operation := h.operation(t, result.OperationID)
 	p := &v12Path{stores: h.stores}
 	end := v12End{Status: result.Status, Store: h.state(t), Teams: h.f.teams(t), Bindings: map[string]string{}}
+	// The approval evidence holds the converted and proof bundle digests. Check
+	// it against the digests that the journal binds, then replace it.
+	approval, approved := p.approvalEvidence(operation)
 	for key, value := range end.Store.Keys {
 		digest, expiry, _ := strings.Cut(value, " ")
-		if millis, err := strconv.ParseInt(expiry, 10, 64); err == nil && millis > 0 {
-			end.Store.Keys[key] = digest + " " + strconv.FormatInt(millis-base.UnixMilli(), 10)
+		if strings.HasSuffix(key, "kv:"+authorityKey) {
+			if !approved {
+				t.Fatalf("the store holds %s, but the journal binds no proof", key)
+			}
+			digest = "<authority>"
 		}
+		if millis, err := strconv.ParseInt(expiry, 10, 64); err == nil && millis > 0 {
+			expiry = strconv.FormatInt(millis-base.UnixMilli(), 10)
+		}
+		end.Store.Keys[key] = digest + " " + expiry
 	}
 	if runErr != nil {
 		end.Error = strings.NewReplacer(h.root, "<journal>", h.f.bucket, "<bucket>").Replace(runErr.Error())
@@ -174,6 +186,11 @@ func (h *v12Harness) end(t *testing.T, base time.Time, result Result, runErr err
 			case "keyspace_digest", "keyspace_file":
 				// The fenced keyspace digests hold absolute expiries.
 				evidence[name] = "<keyspace>"
+			case "evidence":
+				if !approved || evidence[name] != approval {
+					t.Fatalf("the approve record holds evidence %q, want %q from the journal", evidence[name], approval)
+				}
+				evidence[name] = "<approval>"
 			}
 		}
 		end.Steps = append(end.Steps, StepResult{Name: step.Name, State: step.State, Evidence: evidence, Reason: step.Reason})
@@ -252,9 +269,8 @@ func diffEnd(got, want v12End) []string {
 // From the exit after convert's Apply on, that includes the exact converted
 // bundle digest.
 //
-// Before the layout fix, both runs stop at the proof step. The end state is
-// whatever the uninterrupted run reaches, so the table extends to the proof
-// and approve points with no other change.
+// Both runs reach approve and the completed status. Each row loads its own
+// fixture and runs within the fixture-expiry limit (finding 11).
 func TestRunV12ResumesAfterExitAtEachStep(t *testing.T) {
 	const operationID = "su5-resume"
 	var reference v12End
@@ -262,10 +278,10 @@ func TestRunV12ResumesAfterExitAtEachStep(t *testing.T) {
 		base := time.Now()
 		h := newV12HarnessAt(t, base)
 		result, err := h.run(t, operationID)
-		reference = h.end(t, base, result, err)
-		if err != nil {
-			t.Logf("the uninterrupted run stops after %d steps: %v", len(result.Steps), err)
+		if err != nil || result.Status != StatusCompleted {
+			t.Fatalf("the uninterrupted run = %s after %d steps, %v; want completed", result.Status, len(result.Steps), err)
 		}
+		reference = h.end(t, base, result, err)
 	}) {
 		t.FailNow()
 	}
