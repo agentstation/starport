@@ -160,6 +160,9 @@ type fenceFixture struct {
 	postgresURL string
 	fence       Fence
 	keys        int
+	// sqlPool holds the tool's PostgreSQL session. A test closes it to
+	// replace the session.
+	sqlPool *sql.DB
 }
 
 // newFenceFixture opens the tool's one Valkey connection and one PostgreSQL
@@ -183,12 +186,13 @@ func newFenceFixture(t *testing.T) fenceFixture {
 		t.Fatal(err)
 	}
 	connection := valkeyFence{tool}
+	pool := openPostgres(t, database, ClientName)
 	fixture := fenceFixture{
-		valkeyURL: valkeyURL, postgresURL: database, keys: len(keys),
+		valkeyURL: valkeyURL, postgresURL: database, keys: len(keys), sqlPool: pool,
 		fence: Fence{
 			OperatorEvidence: fenceEvidence,
 			Valkey:           connection,
-			SQL:              pinSession(t, openPostgres(t, database, ClientName)),
+			SQL:              pinSession(t, pool),
 			Keyspace:         connection,
 		},
 	}
@@ -338,6 +342,64 @@ func TestFenceRefusesOtherPostgresSession(t *testing.T) {
 		_ = first.Close()
 		_ = pool.Close()
 	})
+}
+
+// postgresRole creates a plain login role for one test and returns the
+// address with that role as the user. The role has no pg_read_all_stats.
+func postgresRole(t *testing.T, admin, address string) string {
+	t.Helper()
+	config, err := pgx.ParseConfig(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := stdlib.OpenDB(*config)
+	t.Cleanup(func() { _ = db.Close() })
+	name := "su2_role_" + strings.ToLower(rand.Text())
+	quoted := pgx.Identifier{name}.Sanitize()
+	if _, err := db.ExecContext(t.Context(), "CREATE ROLE "+quoted+" LOGIN"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := db.ExecContext(ctx, "DROP ROLE "+quoted); err != nil {
+			t.Error(err)
+		}
+	})
+	parsed, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed.User = url.User(name)
+	return parsed.String()
+}
+
+// TestFenceRefusesPostgresSessionOfAnotherRole runs the tool as a plain
+// role. PostgreSQL then hides the backend type of another role's session,
+// and the fence must still count that session.
+func TestFenceRefusesPostgresSessionOfAnotherRole(t *testing.T) {
+	fixture := newFenceFixture(t)
+	_, admin := fenceServices(t)
+	toolAddress := postgresRole(t, admin, fixture.postgresURL)
+	otherAddress := postgresRole(t, admin, fixture.postgresURL)
+	if err := fixture.fence.SQL.(*sql.Conn).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.sqlPool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fixture.fence.SQL = pinSession(t, openPostgres(t, toolAddress, ClientName))
+	fixture.waitClosed(t)
+
+	other := openPostgres(t, otherAddress, "starport")
+	conn := pinSession(t, other)
+	_, err := CheckFence(t.Context(), fixture.fence)
+	if !errors.Is(err, ErrFenceOpen) || !strings.Contains(err.Error(), "other PostgreSQL sessions") {
+		t.Fatalf("fence with a session of another role = %v, want ErrFenceOpen", err)
+	}
+	_ = conn.Close()
+	_ = other.Close()
+	fixture.waitClosed(t)
 }
 
 func TestFenceRefusesWrongPostgresApplicationName(t *testing.T) {

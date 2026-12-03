@@ -33,8 +33,8 @@ does not, as above.
 
 ## Journal rules
 
-The journal reuses the rules of `catalog.RuntimeMigration` and calls the same
-`productfiles` functions:
+The journal follows the rules of `catalog.RuntimeMigration` and calls the same
+`productfiles` functions, with one deviation in the directory key (below):
 
 - The root is an absolute, clean operator path outside the stores.
 - The operation directory is `<root>/starport-upgrade/<hex sha256(operation ID)>`.
@@ -45,9 +45,19 @@ The journal reuses the rules of `catalog.RuntimeMigration` and calls the same
 - Each open calls `RecoverPublications` first. A lookup creates no directory.
 - Both files decode strictly (unknown members refuse).
 
+Deviation: `RuntimeMigration.storeReceiptKey` hashes the product, deployment,
+instance, and operation ID. This journal hashes the operation ID only, and
+`operation.json` binds no store or deployment identity. The upgrade package
+has no deployment identity input, and adding one changes the `Request` that
+SU4 and SU5 fill. So the same operation ID and journal root used against
+other stores opens the first journal. A running operation with done steps
+then refuses, because each done step must inspect as done on the new stores.
+A completed operation returns `completed` and reads no store.
+
 The operation-ID rule is `recovery.RestoreOperation.Validate`: 1–128 bytes,
 not blank, no control characters. The Starmap rule that
 `RuntimeMigration` uses is not exported, and the CLI applies no other rule.
+I chose the existing Starport rule so that the package adds no second rule.
 
 ## Resume rules
 
@@ -66,8 +76,9 @@ not blank, no control characters. The Starmap rule that
 7. `Rollback` refuses after the commit step (journal record or inspection).
    It runs the path's rollback, then records the terminal `rolled_back`
    status. A resume of that operation refuses with "Start the upgrade again
-   with a new operation ID". The message names no command, because the
-   command name waits for Q4.
+   with a new operation ID", with any flags. The runner reads the terminal
+   status before it compares flags. The message names no command, because
+   the command name waits for Q4.
 
 ## Fence rules
 
@@ -78,7 +89,13 @@ not blank, no control characters. The Starmap rule that
   tool. Replica links are not exempt.
 - PostgreSQL: one query on the tool's session. The `application_name` must
   be `starport-upgrade`. Any other `client backend` session on the same
-  database refuses.
+  database refuses. A role without `pg_read_all_stats` reads a NULL
+  `backend_type` and `application_name` for another role's session, so a
+  NULL `backend_type` also refuses. A background worker of another role on
+  the database then refuses too. That error is in the safe direction.
+  `TestFenceRefusesPostgresSessionOfAnotherRole` runs the tool as a plain
+  role. With the earlier predicate (`backend_type = 'client backend'` only),
+  that test failed: the fence passed with the other role's session open.
 - The keyspace digest is order-independent, counts a repeated identical
   record once, and refuses a key with two values. It covers the expiry time.
 - Both client checks run before and after the digest.
@@ -87,8 +104,8 @@ not blank, no control characters. The Starmap rule that
 
 | Command | Result |
 |---|---|
-| `TEST_POSTGRES_URL=… TEST_VALKEY_URL=… go test -race -count=1 -v -timeout 10m ./internal/upgrade ./internal/architecture` | pass, 37 top-level tests (29 upgrade, 8 architecture), 0 skipped |
-| `go test -count=1 -v ./internal/upgrade` with no service URLs | pass, 22 pass, 7 skip as `UNVERIFIED` (fence service tests) |
+| `TEST_POSTGRES_URL=… TEST_VALKEY_URL=… go test -race -count=1 -v -timeout 10m ./internal/upgrade ./internal/architecture` | pass, 38 top-level tests (30 upgrade, 8 architecture), 58 with subtests, 0 skipped |
+| `go test -count=1 -v ./internal/upgrade` with no service URLs | pass, 22 pass, 8 skip as `UNVERIFIED` (fence service tests) |
 | `go vet ./internal/upgrade ./internal/architecture` | pass |
 | `make lint` | pass, 0 issues |
 | `bash scripts/verify-package-layout.sh` | pass |
@@ -104,12 +121,12 @@ kill test failed at `applied:fence`, `applied:convert`, and
 | Criterion | Result | Evidence |
 |---|---|---|
 | A runner killed after each step resumes to the same end state | Met | `TestRunnerResumesAfterKillAtEachStep`: a child process exits at six points (after Apply and Verify, and after the journal record, of each step). The resume equals an uninterrupted run, with no repeated Apply. |
-| A changed fingerprint or flag on resume refuses | Met | `TestRunnerRefusesChangedFingerprintBeforeFirstStep`, `TestRunnerRefusesChangedFlagsOnResume`, `TestRunnerRefusesStoreThatDivergesFromJournal` |
+| A changed fingerprint or flag on resume refuses | Met, with a scope | `TestRunnerRefusesChangedFingerprintBeforeFirstStep`, `TestRunnerRefusesChangedFlagsOnResume`, `TestRunnerRefusesStoreThatDivergesFromJournal`. Scope: before the first done step, the runner compares the whole fingerprint. After it, an outside fingerprint change refuses only when a done step's `Inspect` sees it. |
 | An unknown fingerprint refuses with no store change | Met | `TestRunnerRefusesUnknownFingerprintWithoutWrites`: store bytes equal, no journal root |
 | A second connected Valkey client refuses the fence | Met | `TestFenceRefusesSecondValkeyClient` on a real Valkey, including a client with the name `starport-upgrade` |
 | Rolled-back resume names a new operation ID | Met | `TestRollbackClosesOperation` |
 | A path accepts more than one fingerprint | Met | `TestPathAcceptsEachDeclaredFingerprint` |
-| Another PostgreSQL session refuses the fence | Met | `TestFenceRefusesOtherPostgresSession` on a real PostgreSQL |
+| Another PostgreSQL session refuses the fence | Met | `TestFenceRefusesOtherPostgresSession` and `TestFenceRefusesPostgresSessionOfAnotherRole` on a real PostgreSQL |
 | The production registry is empty | Met | `TestProductionRegistryIsEmpty` |
 
 ## Findings for later tasks
@@ -130,4 +147,16 @@ kill test failed at `applied:fence`, `applied:convert`, and
   A client on another index can select the database later. Only the
   credential rotation (Q6) closes that risk.
 - CI does not run `internal/upgrade` with `TEST_VALKEY_URL` and
-  `TEST_POSTGRES_URL` set. The fence tests skip there (SU11).
+  `TEST_POSTGRES_URL` set. The fence tests skip there (SU11). The CI Valkey
+  health check runs `valkey-cli ping`. Each ping is a short client on
+  database 0, so a fence test on database 0 can refuse during a health
+  check. These tests use database 5.
+- SU5: the first step of a path must change no fingerprint field. Until the
+  journal records that step, a resume compares the source fingerprint, so a
+  process exit after a first step that changes the fingerprint blocks every
+  resume. The v1.2 `fence` step meets this rule.
+- SU5: there is no `register` function. A path file appends its `Path` to
+  `registered` in an `init` function, and `Registered` validates the table.
+- The journal key has no deployment identity (see "Journal rules"). If the
+  plan requires it, a later task adds a deployment identity to `Request`, the
+  key, and `operation.json`.

@@ -172,11 +172,17 @@ func checkValkeyClients(ctx context.Context, connection ValkeyConnection) (int, 
 	return database, nil
 }
 
+// sqlSessionQuery counts the other sessions on the tool's database. A role
+// without pg_read_all_stats reads a NULL backend_type and application_name
+// for a session of another role, so a NULL backend_type counts as a client.
+// A background worker of another role on the database then refuses too,
+// which keeps the fence closed in the safe direction.
 const sqlSessionQuery = `SELECT current_database(), current_setting('application_name'),
-	count(other.pid), coalesce(string_agg(other.pid::text || ' ' || quote_literal(other.application_name), ', ' ORDER BY other.pid), '')
+	count(other.pid), coalesce(string_agg(other.pid::text || ' ' || quote_nullable(other.application_name), ', ' ORDER BY other.pid), '')
 FROM (SELECT 1) AS self
 LEFT JOIN pg_stat_activity AS other
-	ON other.datname = current_database() AND other.pid <> pg_backend_pid() AND other.backend_type = 'client backend'`
+	ON other.datname = current_database() AND other.pid <> pg_backend_pid()
+	AND (other.backend_type IS NULL OR other.backend_type = 'client backend')`
 
 // checkSQLSessions returns the database name of the tool's session.
 func checkSQLSessions(ctx context.Context, session SQLSession) (string, error) {

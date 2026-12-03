@@ -478,12 +478,11 @@ func TestRollbackClosesOperation(t *testing.T) {
 	if again, err := store.runner().Rollback(t.Context(), request); err != nil || again.Status != StatusRolledBack {
 		t.Fatalf("second rollback = %+v, %v", again, err)
 	}
-	_, err = store.runner().Run(t.Context(), request)
-	if !errors.Is(err, ErrRolledBack) || !strings.Contains(err.Error(), "new operation ID") {
-		t.Fatalf("resume of a rolled-back operation = %v, want ErrRolledBack that names a new operation ID", err)
-	}
-	if _, err := store.runner().Run(t.Context(), store.request(dir, testOperation, nil)); !errors.Is(err, ErrRolledBack) && !errors.Is(err, ErrFlagsChanged) {
-		t.Fatalf("resume with other flags = %v", err)
+	for _, resume := range []Request{request, store.request(dir, testOperation, nil)} {
+		_, err = store.runner().Run(t.Context(), resume)
+		if !errors.Is(err, ErrRolledBack) || !strings.Contains(err.Error(), "new operation ID") {
+			t.Fatalf("resume of a rolled-back operation with flags %v = %v, want ErrRolledBack that names a new operation ID", resume.Flags, err)
+		}
 	}
 }
 

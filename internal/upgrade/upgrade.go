@@ -221,10 +221,7 @@ func (r *Runner) Run(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	switch operation.journal.progress.Status {
-	case StatusRolledBack:
-		return operation.result(), fmt.Errorf("%w: operation %q is closed. Start the upgrade again with a new operation ID", ErrRolledBack, request.OperationID)
-	case StatusCompleted:
+	if operation.journal.progress.Status == StatusCompleted {
 		return operation.result(), nil
 	}
 	for index, step := range operation.path.Steps {
@@ -264,6 +261,10 @@ func (r *Runner) open(ctx context.Context, request Request) (*Operation, error) 
 		if err != nil {
 			return nil, err
 		}
+	}
+	// The terminal state comes first, so any flags get the same guidance.
+	if journal.progress.Status == StatusRolledBack {
+		return nil, fmt.Errorf("%w: operation %q is closed. Start the upgrade again with a new operation ID", ErrRolledBack, request.OperationID)
 	}
 	bound := journal.binding
 	if !maps.Equal(bound.Flags, cloneFlags(request.Flags)) {
