@@ -66,6 +66,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 ### Site
 
 - Cmd+K and Ctrl+K open the docs search on the splash page (#559).
+- The docs use the brand type, a 720 px reading column, labelled code blocks, and tables that fit at desktop width. Build facts and an "Edit this page" link close each page (#579).
 
 ### Security
 
