@@ -54,6 +54,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
 - The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
+- The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
 
 ### Catalog
 
