@@ -26,6 +26,33 @@ export function pinnedRepositoryUrl(repositoryPath: string): string {
   return `https://github.com/agentstation/starport/blob/${TEST_FACTS.release}/${repositoryPath}`;
 }
 
+// A page that only the tests build. It holds two things that the shipped
+// pages do not: a link to a repository file, which proves that a pinned
+// repository link renders, and an h4 under an h3, which proves the section
+// rule of the table of contents.
+export const FIXTURE_FILE: SourceFile = {
+  path: "docs/site/troubleshoot/test-fixture.md",
+  text: `---
+title: Test fixture
+area: troubleshoot
+order: 999
+summary: A page that only the tests build.
+---
+
+The rules are in [Coordinated deployment recovery](../../RECOVERY.md#activation-and-exact-retries) in the source repository.
+
+## Fixture section
+
+### Fixture part
+
+#### Fixture detail
+
+The detail belongs to the part above it.
+`,
+};
+
+export const FIXTURE_PAGE = "troubleshoot/test-fixture/index.html";
+
 export function buildTestSite(files: readonly SourceFile[] = SITE_FILES): SiteOutput {
   return buildSite({ files, facts: TEST_FACTS, assets: TEST_ASSETS, repositoryUrl: pinnedRepositoryUrl });
 }

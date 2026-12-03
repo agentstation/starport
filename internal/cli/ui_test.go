@@ -26,7 +26,7 @@ func uiDependencies(t *testing.T) (Dependencies, *bytes.Buffer, config.Paths) {
 	t.Helper()
 	deps, stdout, _ := testDependencies()
 	paths := config.PathsForConfigDir(t.TempDir())
-	deps.ResolvePaths = func() (config.Paths, error) { return paths, nil }
+	deps.ResolvePaths = func(context.Context) (config.Paths, error) { return paths, nil }
 	// A gateway that starts greets at its place in the startup sequence.
 	deps.RunServer = func(_ context.Context, _ GatewayOptions, output ServerOutput) error {
 		output.Greet()

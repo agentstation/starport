@@ -136,6 +136,12 @@ func commitAppliedConfiguration(ctx context.Context, cfg *config.Config, store *
 	case !found && request.Resume:
 		return configrevision.Revision{}, fmt.Errorf("operation %q committed no shared configuration revision", request.OperationID)
 	}
+	if found && !request.Resume {
+		// The checksum omits credentials. Only equal values make a retry.
+		if err := store.CheckOperationValues(ctx, request.OperationID, seed); err != nil {
+			return configrevision.Revision{}, err
+		}
+	}
 	head, err := store.Head(ctx)
 	if err != nil {
 		return configrevision.Revision{}, err

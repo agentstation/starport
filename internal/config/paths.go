@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -57,6 +58,31 @@ func PlatformPaths() (Paths, error) {
 		paths.legacyLocations, err = paths.legacyCandidates()
 	}
 	return paths, err
+}
+
+// ConfiguredPaths resolves the product roots from the process environment and
+// the selected configuration file, the same layers that a serving gateway
+// reads. It decodes and validates no other setting, so a command that needs
+// only a path, such as local admin token recovery, still works when an
+// unrelated setting is invalid.
+func ConfiguredPaths(ctx context.Context) (Paths, error) {
+	return NewLoader().configuredPaths(ctx)
+}
+
+func (l *Loader) configuredPaths(ctx context.Context) (Paths, error) {
+	paths, err := l.bootstrapPaths()
+	if err != nil {
+		return Paths{}, newLoadFailure("configuration paths could not be resolved", err)
+	}
+	sources, err := l.readSources(ctx, &paths)
+	if err != nil {
+		return Paths{}, newLoadFailure("configuration sources could not be read", err)
+	}
+	paths, err = l.managedPaths(paths, envconfig.MultiLookuper(sources.lookupers...), sources.layers)
+	if err != nil {
+		return Paths{}, newLoadFailure("configuration paths could not be resolved", err)
+	}
+	return paths, nil
 }
 
 // environmentPaths resolves the product roots from the loader environment

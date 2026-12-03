@@ -24,13 +24,39 @@ var recipeTargets = []string{
 	"T7 ephemeral development",
 }
 
-var recipeSections = []string{
-	"Durable owner per role",
-	"Memory-serving state",
-	"Strict admission operations",
-	"Latency targets",
-	"Runnable checks",
+// recipeParts are the bold labels that open the parts of a gateway recipe,
+// in order. T1 has no Starport store and sends no inference request, so it has
+// only its checks and its recovery.
+var recipeParts = []string{
+	"Durable owners",
+	"Memory state",
+	"Budget admission",
+	"Checks",
 	"Recovery",
+}
+
+var starmapRecipeParts = []string{"Checks", "Recovery"}
+
+var recipePartLabel = regexp.MustCompile(`^\*\*([A-Z][^*]*):\*\*`)
+
+// recipePartTexts returns the bold labels of a recipe after its status line,
+// in order, and the text of each part up to the next label.
+func recipePartTexts(section markdowntest.Section) ([]string, map[string]string) {
+	var labels []string
+	texts := map[string]string{}
+	current := ""
+	for _, line := range section.Body {
+		if match := recipePartLabel.FindStringSubmatch(line); match != nil && match[1] != "Status" {
+			current = match[1]
+			labels = append(labels, current)
+			texts[current] = strings.TrimSpace(strings.TrimPrefix(line, match[0]))
+			continue
+		}
+		if current != "" {
+			texts[current] += "\n" + line
+		}
+	}
+	return labels, texts
 }
 
 // recipeStatus returns the status line that opens a recipe, or false when the
@@ -45,8 +71,8 @@ func recipeStatus(section markdowntest.Section) (string, bool) {
 }
 
 // TestDeclaredRecipePages proves that each declared target T1 to T7 has one
-// recipe with the six required sections, and that each recipe status matches
-// the target table.
+// recipe with its required parts, and that each recipe status matches the
+// target table.
 func TestDeclaredRecipePages(t *testing.T) {
 	t.Parallel()
 
@@ -78,20 +104,23 @@ func TestDeclaredRecipePages(t *testing.T) {
 		require.Equal(t, tableStatus[id], status, "%s status differs from the target table", id)
 		require.Equal(t, id == "T2" || id == "T7", status == "Supported", "%s status %q", id, status)
 
-		subheadings := make([]string, 0, len(target.Subsections))
-		for _, section := range target.Subsections {
-			subheadings = append(subheadings, section.Heading)
-			require.NotEmpty(t, strings.TrimSpace(section.Text()), "%s %s is empty", id, section.Heading)
+		labels, texts := recipePartTexts(target)
+		want := recipeParts
+		if id == "T1" {
+			want = starmapRecipeParts
 		}
-		require.Equal(t, recipeSections, subheadings, "%s sections", id)
+		require.Equal(t, want, labels, "%s parts", id)
+		for _, label := range labels {
+			require.NotEmpty(t, strings.TrimSpace(texts[label]), "%s %s is empty", id, label)
+		}
 	}
 
 	require.Contains(t, tableStatus["T3"], "Single-process recovery tested")
 	require.Contains(t, tableStatus["T4"], "Valkey 7.2.14")
 	require.Contains(t, tableStatus["T4"], "PostgreSQL 16.15")
-	recovery, _ := targets[3].Subsection("Recovery")
-	require.Contains(t, recovery.Text(), "`master_replid`")
-	require.Contains(t, recovery.Text(), "A replica promotion can lose each write that only the old primary acknowledged.")
+	_, t4 := recipePartTexts(targets[3])
+	require.Contains(t, t4["Recovery"], "`master_replid`")
+	require.Contains(t, t4["Recovery"], "A replica promotion can lose each write that only the old primary acknowledged.")
 	require.Contains(t, targets[0].Text(), "(../operate-starmap/central-server.md)")
 
 	updates := markdowntest.ReadFile(t, "docs/site/operate-starport/catalog-updates.md")
@@ -124,8 +153,8 @@ func TestRecipeSingleRegionBoundary(t *testing.T) {
 }
 
 // TestRecipeLatencyProfiles proves that the recipe latency profiles state the
-// engineering targets exactly, keep the UNVERIFIED label, and state that dedicated
-// runners have not yet qualified them.
+// engineering targets exactly, say that no run has measured them, and map
+// each target to its profile.
 func TestRecipeLatencyProfiles(t *testing.T) {
 	t.Parallel()
 
@@ -151,9 +180,8 @@ func TestRecipeLatencyProfiles(t *testing.T) {
 	require.NotEmpty(t, sections)
 	profileSection := sections[0]
 	require.Equal(t, "Latency profiles", profileSection.Heading)
-	require.Contains(t, profileSection.Text(), "UNVERIFIED")
-	require.Contains(t, profileSection.Text(), "Dedicated runners have not yet qualified these targets.")
-	require.Contains(t, profileSection.Text(), "`docs/performance-targets-v1.json`")
+	require.Contains(t, profileSection.Text(), "The values are not yet measured.")
+	require.Contains(t, profileSection.Text(), "No run in this release satisfies or qualifies them.")
 
 	rows := map[string][]string{}
 	for _, line := range profileSection.Body {
@@ -206,29 +234,21 @@ func TestRecipeLatencyProfiles(t *testing.T) {
 		require.Len(t, recipe.LatencyMillisec, len(latencyRows), "%s latency keys", name)
 	}
 
-	expected := map[string][]string{
-		"T1": nil,
-		"T2": {"`local` profile"},
-		"T3": {"`local` profile"},
-		"T4": {"`fleet` profile"},
-		"T5": {"`local` profile", "`fleet` profile"},
-		"T6": {"`local` profile", "`fleet` profile"},
-		"T7": nil,
+	expected := map[string]string{
+		"T1":        "None. T1 sends no inference request.",
+		"T2 and T3": "`local`",
+		"T4":        "`fleet`",
+		"T5 and T6": "`local` for one gateway process, `fleet` for a fleet",
+		"T7":        "None. The profiles do not cover development mode.",
 	}
-	profileName := regexp.MustCompile("`(local|fleet)` profile")
-	for _, target := range sections[1:] {
-		id := strings.Fields(target.Heading)[0]
-		latency, found := target.Subsection("Latency targets")
-		require.True(t, found, "%s has no latency section", id)
-		text := latency.Text()
-		require.Contains(t, text, "UNVERIFIED", id)
-		require.Contains(t, text, "Dedicated runners have not yet qualified these targets.", id)
-		require.Contains(t, text, "[Latency profiles](#latency-profiles)", id)
-		if expected[id] == nil {
-			require.NotRegexp(t, "uses the `(local|fleet)` profile", text, id)
-			continue
+	mapping := map[string]string{}
+	for _, line := range profileSection.Body {
+		if cells := markdowntest.TableCells(line); strings.HasPrefix(line, "| T") && len(cells) == 2 && cells[0] != "Target" {
+			mapping[cells[0]] = cells[1]
 		}
-		require.Equal(t, expected[id], profileName.FindAllString(text, -1), id)
-		require.Contains(t, text, "This release has no measured value for this recipe.", id)
+	}
+	require.Equal(t, expected, mapping)
+	for _, target := range sections[1:] {
+		require.NotRegexp(t, "uses the `(local|fleet)` profile", target.Text(), target.Heading)
 	}
 }

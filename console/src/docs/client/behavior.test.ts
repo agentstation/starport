@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { buildTestSite, loadPage } from "@/test/docsSite";
+import { buildTestSite, FIXTURE_FILE, FIXTURE_PAGE, loadPage, SITE_FILES } from "@/test/docsSite";
 
 import {
   fixFileLinks,
@@ -16,9 +16,11 @@ import {
 // tests load a built page into the test document and run each feature
 // against it.
 const site = buildTestSite();
+// The fixture page holds a repository link and an h4, which no shipped page has.
+const fixtureSite = buildTestSite([...SITE_FILES, FIXTURE_FILE]);
 
-function pageHtml(path: string): string {
-  const page = site.pages.find((entry) => entry.path === path);
+function pageHtml(path: string, from = site): string {
+  const page = from.pages.find((entry) => entry.path === path);
   if (!page) throw new Error(`no page ${path}`);
   return page.html;
 }
@@ -63,11 +65,12 @@ test("the table of contents marks the section of the fragment on load", () => {
 });
 
 test("a fragment that names an h4 marks the h2 or h3 above it", () => {
-  history.replaceState(null, "", "/docs/troubleshoot/recovery/#steps");
-  loadPage(pageHtml(RECOVERY));
+  history.replaceState(null, "", "/docs/troubleshoot/test-fixture/#fixture-detail");
+  loadPage(pageHtml(FIXTURE_PAGE, fixtureSite));
   initTableOfContents(document, window);
-  expect(document.getElementById("steps")?.tagName).toBe("H3");
-  expect(currentEntries()).toEqual(["#steps"]);
+  expect(document.getElementById("fixture-detail")?.tagName).toBe("H4");
+  expect(document.getElementById("fixture-part")?.tagName).toBe("H3");
+  expect(currentEntries()).toEqual(["#fixture-part"]);
 });
 
 test("the marker follows fragment links, back, and forward", async () => {
@@ -164,9 +167,14 @@ test("a page read from disk links to index files", () => {
   expect(document.querySelector(".site-brand")?.getAttribute("href")).toBe("../../index.html");
   expect(document.querySelector(".site-search")?.getAttribute("action")).toBe("../../search/index.html");
   expect(document.querySelector('[data-toc] a')?.getAttribute("href")).toBe("#health-checks");
+
+  // A repository link leaves the docs tree, so it gets no index file.
+  loadPage(pageHtml(FIXTURE_PAGE, fixtureSite));
+  fixFileLinks(document, { location: { protocol: "file:" } } as unknown as Window);
   const repository = Array.from(document.querySelectorAll("a")).find((link) =>
     link.getAttribute("href")?.startsWith("https://"),
   );
+  expect(repository).toBeDefined();
   expect(repository?.getAttribute("href")).not.toContain("index.html");
 });
 
@@ -189,7 +197,7 @@ test("the search page reads the query from the address and lists results", async
   expect(fetchIndex).toHaveBeenCalledWith("../search-index.json");
   expect(document.querySelector<HTMLInputElement>("#search-page-input")?.value).toBe("STARPORT_SERVER_PORT");
   const hrefs = Array.from(document.querySelectorAll("#search-results a")).map((link) => link.getAttribute("href"));
-  expect(hrefs).toContain("../troubleshoot/recovery/#related-settings");
+  expect(hrefs).toContain("../troubleshoot/recovery/#recover-a-gateway");
 
   // A new query replaces the address, so a reload shows the same results.
   const input = document.querySelector<HTMLInputElement>("#search-page-input");

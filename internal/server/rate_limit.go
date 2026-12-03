@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/agentstation/starport/internal/authorization"
 	"github.com/agentstation/starport/internal/limits"
 	"github.com/agentstation/starport/internal/ratelimit"
 	"github.com/agentstation/starport/internal/server/requestctx"
@@ -40,6 +41,12 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 		accountID := requestctx.AccountIDOrDefault(r.Context())
 		binding, err := s.consumeRequestRules(r.Context(), rules, accountID, keyID)
 		if err != nil {
+			// A recovery fence that refused the counter write also withdrew
+			// admission. Answer as the admission policy answers every later request.
+			if s.admissionWithdrawn() {
+				writeAuthorizationRefusal(w, r, authorization.ErrUnavailable)
+				return
+			}
 			writeProtocolError(w, r, http.StatusInternalServerError, "server_error", "Rate limit error")
 			return
 		}
@@ -53,6 +60,12 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// admissionWithdrawn reports whether recovery withdrew admission. A rate-limit
+// store error after a withdrawal is the recovery fence, not a store fault.
+func (s *Server) admissionWithdrawn() bool {
+	return s.auth != nil && s.auth.recoveryAdmission != nil && s.auth.recoveryAdmission() != nil
 }
 
 // consumeRequestRules spends one request from each meter and returns the

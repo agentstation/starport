@@ -189,7 +189,9 @@
 
   --text-1: #1a1204;
   --text-2: color-mix(in srgb, #1a1204 82%, #f0b23e);
-  --text-3: color-mix(in srgb, #1a1204 60%, #f0b23e);
+  /* 70% keeps the small captions and the chapter labels at AA: 5.0:1 on the
+     gold and 4.6:1 on the panel tints. 60% gave 3.8:1 on the gold. */
+  --text-3: color-mix(in srgb, #1a1204 70%, #f0b23e);
   --text-4: color-mix(in srgb, #1a1204 40%, #f0b23e);
 
   --accent: #f0b23e;
@@ -253,7 +255,12 @@
   outline-offset: 2px;
 }
 
-.splash main:focus {
+/* The skip link targets, and the Console heading that a keyboard travel
+   lands on, take focus only so that the next Tab starts there. They are not
+   controls, so they draw no ring. */
+.splash main:focus,
+.splash .afterword:focus,
+.splash .beat h2:focus {
   outline: none;
 }
 

@@ -82,20 +82,29 @@ brew upgrade --cask agentstation/tap/starport
 The current public release also contains checksummed archives for macOS,
 Linux, and Windows. Download an archive from
 [GitHub Releases](https://github.com/agentstation/starport/releases).
+The commands in this README use Bash. For Windows, refer to
+[Run the gateway from Windows PowerShell](docs/site/start/local-persistent.md#run-the-gateway-from-windows-powershell).
 
 The macOS release binary is not yet notarized. After you extract a macOS
-archive, remove the quarantine attribute before the first run. The Homebrew
-cask does this step for you.
+archive, remove the quarantine attribute, if present, before the first run.
+The Homebrew cask does this step for you.
 
 ```bash
-xattr -d com.apple.quarantine ./starport
+if xattr -p com.apple.quarantine ./starport >/dev/null 2>&1; then
+  xattr -d com.apple.quarantine ./starport
+fi
 ```
 
-CI tests each candidate archive on a native runner for each supported target.
+The other commands call `starport`. After you extract an archive, copy the
+binary to a directory on your `PATH`, for example
+`sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also type
+`./starport` in place of `starport`.
+
+CI tests each release archive on a native runner for each supported target.
 The job checks the checksum and the version and runs the two catalog commands below.
 It also starts a temporary gateway and stops it.
 
-To build from source, install Go 1.27.4 and pnpm 11.22.0.
+To build from source, install Go 1.27.4, Node.js 24, and pnpm 11.22.0.
 
 Starport and Starmap use the same exact Go version for development, CI, and releases.
 Qualify future upgrades across both repositories and update their pins together.
@@ -107,6 +116,10 @@ cd starport
 make build
 ./starport --version
 ```
+
+`make build` writes the binary to `./starport` in the repository. Copy it to a
+directory on your `PATH` as for an archive, or type `./starport` in place of
+`starport`.
 
 ## Quick start
 
@@ -159,7 +172,8 @@ key, the first gateway identity, and the local admin token. Initialization
 does not select a provider or persist provider inference credentials. The
 first run prints the gateway API key once. Then the command opens the console.
 
-On a default macOS installation, the first run prints this output:
+On a default macOS installation, the first run prints this output on standard
+output. The gateway writes its JSON log lines to standard error.
 
 ```text
 Initialized Starport.
@@ -204,11 +218,12 @@ names each refused setting.
 
 Keep this terminal open.
 
-### Terminal 2: send a request with the gateway key
+### Terminal 2: send a request with the gateway API key
 
-Set the gateway key from the first run in a second terminal. This key
+Set the gateway API key from the first run in a second terminal. This key
 authenticates the client to Starport. It is not the provider inference
-credential.
+credential. The commands in this README use `http://127.0.0.1:7827`. When
+`dev` printed another URL, use that URL in its place.
 
 ```bash
 export STARPORT_API_KEY="replace-with-generated-gateway-key"
@@ -235,8 +250,18 @@ curl --no-buffer --fail-with-body \
   http://127.0.0.1:7827/api/v1/chat/completions
 ```
 
-Starport streams the answer as server-sent events. Each `data:` line carries a
-chat completion chunk with part of the answer. The last line is `data: [DONE]`.
+Starport streams the answer as server-sent events. The `data:` lines carry chat
+completion chunks with parts of the answer. A successful stream ends with
+`data: [DONE]`. If the provider fails after the stream starts, the status stays
+`200` and `curl` exits `0`. The last chunk then has an `error` object and
+`"finish_reason":"error"`, and no `data: [DONE]` line follows. Treat that
+response as a failed request.
+
+If the request fails with `401` and the message
+`Provider credentials are not configured.`, the gateway has no OpenAI provider
+credential. Stop the gateway in Terminal 1, export `OPENAI_API_KEY` there, and
+start the gateway again. The messages `Missing API key` and `Invalid API key` are
+about the gateway API key in `STARPORT_API_KEY`.
 
 The first provider request proves whether the provider accepts the resolved
 credential and whether the account can use the selected offering. Starport
@@ -267,14 +292,16 @@ The error names `starport auth bootstrap --recover`, which retries the
 interrupted setup.
 
 `starport serve` uses the same root, configuration, and keys. It keeps its
-configured port, and it opens no browser. Use `starport serve` for a gateway
+configured port, and it opens no browser. When another process holds that
+port, `serve` stops with an error. Use `starport serve` for a gateway
 that clients reach at one fixed port.
 [Run a persistent local gateway](docs/site/start/local-persistent.md) gives the
 complete procedure.
 
 ### Where the gateway keeps its data
 
-`starport config paths` prints each managed location on one labeled line:
+`starport config paths` prints each managed location on one labeled line. The
+first lines are:
 
 ```text
 Configuration directory: /Users/<user>/Library/Application Support/starport/config
@@ -401,7 +428,7 @@ docker compose run --rm starport auth rotate
 docker compose up -d starport
 ```
 
-Save the gateway key from the bootstrap and the local admin token from rotation.
+Save the gateway API key from the bootstrap and the local admin token from rotation.
 Keep both values private. Do not initialize the same identity repository again.
 The API is available at `http://127.0.0.1:7827`. The three named volumes retain
 configuration, application data, and catalog state through container replacement.
@@ -432,7 +459,10 @@ Starport listens on port 7827 by default. Earlier releases used port 8080. Set
 `STARPORT_PORT=8080` instead. That value changes the host port, and the
 container keeps port 7827.
 
-`starport config show` prints the effective schema and hides secret values.
+`starport config show` prints the configuration that the local loader reads and
+hides secret values. `starport config validate` checks the same local input.
+In shared management, `starport config effective` reads the shared catalog
+revision.
 `starport doctor` runs passive checks. Add `--probe` for read-only storage and
 identity checks.
 
@@ -479,7 +509,7 @@ the single egress to GitHub and pushes each publication to the replicas.
 
 ```mermaid
 flowchart LR
-  GH[("GitHub catalog/v1")]
+  GH[("GitHub catalog/v2")]
   SM[Central Starmap server]
   subgraph FLEET[Starport fleet]
     S1[Starport 1]
@@ -495,13 +525,21 @@ export STARPORT_CATALOG_SOURCE_URL="https://catalog.example.com/api/v1"
 export STARPORT_CATALOG_SOURCE_API_KEY="replace-if-the-server-requires-one"
 ```
 
+These settings have deployment scope. Under shared management, a replica
+ignores its local values. Write them to the shared revision with
+`starport config apply`, as
+[Change shared catalog settings](docs/site/configure/precedence.md#change-shared-catalog-settings)
+shows.
+
 `STARPORT_CATALOG_SOURCE_API_KEY` is a catalog-acquisition credential. It never
 pays a provider. Each gateway keeps its last accepted generation for restart
-and recovery. [Deployment topologies](docs/DEPLOYMENT-TOPOLOGIES.md) gives the
-five topologies, their request budgets, and the thresholds that move a fleet to
-a central Starmap server.
+and recovery. [Catalog source topologies](docs/site/architecture/topologies.md)
+selects a topology and gives its settings.
+[Deployment topologies](docs/DEPLOYMENT-TOPOLOGIES.md) gives a summary that
+links to that page.
 
-See the [configuration reference](.env.example) and
+See the [settings reference](docs/site/generated/settings.md), the
+[example environment file](.env.example), and the
 [operator guide](docs/OPERATOR-GUIDE.md) for production settings.
 
 ### Cloud credentials
@@ -548,7 +586,8 @@ Version 1 includes:
   `/api/v1/activity`.
 - Prometheus metrics at `/metrics`, optional OTLP trace export, and NDJSON
   usage export.
-- An admin audit log. Every admin mutation writes an actor-attributed
+- An admin audit log. Audited admin operations, such as key, account,
+  member, preset, and provider credential edits, write an actor-attributed
   record, and the console renders the log.
 - Signed webhooks for budget, job, and provider-health transitions.
 - An agent surface: the catalog verbs answer offline with `--json`, and
@@ -560,9 +599,9 @@ Version 1 includes:
   It writes to a local filesystem or an S3-compatible bucket.
 - A `file-parser` plugin that reads an attached document before the chat model
   sees it. The `native` engine reads a text layer in process and charges
-  nothing. The `recognition` engine sends a scanned page to a catalog model
-  that serves `documents-recognition`, and the record reports what the pages
-  cost.
+  nothing. If one page or more has no text layer, the `recognition` engine
+  sends the full document to a catalog model that serves
+  `documents-recognition`, and the record reports what the pages cost.
 - Reranking at `/v1/rerank` and `/api/v1/rerank`, which scores a document list
   against one query. It needs the `rerank:write` scope, and Starmap owns the
   offerings, the billing basis, and the price.
@@ -597,6 +636,7 @@ See the [development guide](DEVELOPMENT.md) and
 
 ## Documentation
 
+- [Documentation home](docs/site/index.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Operator guide](docs/OPERATOR-GUIDE.md)
 - [Deployment topologies](docs/DEPLOYMENT-TOPOLOGIES.md)
@@ -610,7 +650,8 @@ See the [development guide](DEVELOPMENT.md) and
 
 Copyright 2025-2026 AgentStation, AGPL-3.0-only. See [LICENSE](LICENSE).
 
-Starport sends no telemetry. The default `public` catalog source polls the
+By default, Starport sends no telemetry. An operator can configure OTLP trace
+export and an HTTP usage export sink. The default `public` catalog source polls the
 Starmap catalog channel on GitHub each hour. Set
 `STARPORT_CATALOG_SOURCE=embedded` to use the catalog in the binary instead.
 The [security posture](docs/SECURITY-POSTURE.md#data-flows) lists every

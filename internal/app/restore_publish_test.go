@@ -177,7 +177,7 @@ func TestRestorePublishFilesCommandPreservesOwnerPolicyAndBarriers(t *testing.T)
 		t.Fatal("publication initialized a gateway")
 		return starportcli.InitResult{}, nil
 	}
-	deps.ResolvePaths = func() (config.Paths, error) { return cfg.EffectivePaths(), nil }
+	deps.ResolvePaths = func(context.Context) (config.Paths, error) { return cfg.EffectivePaths(), nil }
 	deps.Diagnose = func(context.Context, diagnosis.Options) diagnosis.Report {
 		t.Fatal("publication started diagnostics")
 		return diagnosis.Report{}

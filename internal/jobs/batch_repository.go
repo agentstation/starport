@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,8 +118,14 @@ func (r *batchRepository) Get(ctx context.Context, account, id string) (Batch, e
 	return decodeBatch(data)
 }
 
-// List answers newest first, the way the job listing does and for the same
-// reason: a caller polling a batch it just submitted looks at the top.
+// List answers the newest limit batches first, the way the job listing does
+// and for the same reason: a caller polling a batch it just submitted looks at
+// the top.
+//
+// A batch key encodes a random identifier, so no backend scans an account in
+// creation order. List therefore reads the whole account set and sorts it
+// before it truncates. A scan bounded to limit keys would drop an arbitrary
+// subset, which can hold the newest batch.
 func (r *batchRepository) List(ctx context.Context, account string, limit int) ([]Batch, error) {
 	if strings.TrimSpace(account) == "" {
 		return nil, nil
@@ -127,20 +133,22 @@ func (r *batchRepository) List(ctx context.Context, account string, limit int) (
 	if limit <= 0 {
 		limit = defaultListLimit
 	}
-	records, err := readRecordsUnder(ctx, r.store, batchAccountPrefix(account), limit, decodeBatch, "batch")
+	records, err := readRecordsUnder(ctx, r.store, batchAccountPrefix(account), 0, decodeBatch, "batch")
 	if err != nil {
 		return nil, err
 	}
 	sortBatchesNewestFirst(records)
-	return records, nil
+	// A Valkey scan can return one key twice. The sort puts copies side by side.
+	records = slices.CompactFunc(records, func(a, b Batch) bool { return a.ID == b.ID })
+	return records[:min(limit, len(records))], nil
 }
 
 func sortBatchesNewestFirst(records []Batch) {
-	sort.Slice(records, func(i, j int) bool {
-		if !records[i].CreatedAt.Equal(records[j].CreatedAt) {
-			return records[i].CreatedAt.After(records[j].CreatedAt)
+	slices.SortFunc(records, func(a, b Batch) int {
+		if order := b.CreatedAt.Compare(a.CreatedAt); order != 0 {
+			return order
 		}
-		return records[i].ID < records[j].ID
+		return strings.Compare(a.ID, b.ID)
 	})
 }
 

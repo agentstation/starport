@@ -31,11 +31,11 @@ One gateway process uses Badger for records, SQLite for relational data, and a l
 
 ## T3 one production server
 
-T3 uses the T2 storage recipe on durable volumes with explicit service paths. It runs one active gateway. Tests prove a backup and a restore from one local process to a fresh local process. The recipe image test also restores a cold backup into fresh volumes. The [production status](../../PRODUCTION-STATUS.md) states the open qualification work. Back up each store before you depend on this target.
+T3 uses the T2 storage recipe on durable volumes with explicit service paths. It runs one active gateway. Tests prove a backup and a restore from one local process to a fresh local process. The recipe image test also restores a cold backup into fresh volumes. The open qualification work covers catalog authority, recovery after a real fault, and the complete request latency. Back up each store before you depend on this target. Refer to [Back up and restore](../storage/backup-and-restore.md).
 
 ## T4 replicated Starport
 
-Several gateway replicas share one Valkey service, one PostgreSQL database, and one object store. One replica at a time owns provider acquisition. The other replicas follow the shared accepted head.
+Several gateway replicas share one Valkey service, one PostgreSQL database, and one object store. One replica at a time owns provider acquisition, which is the collection of provider observations for a new catalog generation. The other replicas follow the shared accepted head. The accepted head is the newest catalog generation that passed the route, connector, and credential checks of Starport.
 
 Each fleet runs in one region with one PostgreSQL primary, one Valkey authority, and one object-store bucket. Cross-region replication and multi-region failover are out of scope.
 
@@ -57,16 +57,16 @@ Each fleet runs in one region with one PostgreSQL primary, one Valkey authority,
 
 Each replica keeps its own catalog state directory. The fleet tests qualify Valkey 7.2.14 with PostgreSQL 16.15.
 
-The first replica attachment to a Valkey primary without a replication backlog changes `master_replid`. A restart or a promotion also changes it. A bound owner then fails closed until a new admission. A promotion can lose a write that only the old primary acknowledged. The [T4 recipe](recipes.md#t4-replicated-starport) states each limit.
+A restart or a promotion of the Valkey primary stops admission until an operator adopts the deployment again. A promotion can lose a write that only the old primary acknowledged. The [T4 recipe](recipes.md#t4-replicated-starport) states each limit.
 
-The operator guide says: "Do not upgrade an existing shared deployment to this candidate." Refer to [Initialize and run a fleet](../operate-starport/fleet.md).
+Before you upgrade a shared deployment, read [Shared deployments of earlier releases](../storage/migration.md#shared-deployments-of-earlier-releases). Refer to [Initialize and run a fleet](../operate-starport/fleet.md).
 
 ## T5 internal Starmap server
 
-One internal Starmap server defines catalog membership for one or more Starport deployments. Each gateway sets `STARPORT_CATALOG_SOURCE=starmap` and reads the server.
+One internal Starmap server defines catalog membership for one or more Starport deployments. Each gateway uses `STARPORT_CATALOG_SOURCE=starmap` and reads the server.
 
 ```text
- GitHub catalog/v1 ---> +----------------+
+ GitHub catalog/v2 ---> +----------------+
                         | Starmap server |
                         +-------+--------+
                                 | server-sent events
@@ -78,11 +78,11 @@ One internal Starmap server defines catalog membership for one or more Starport 
         +-----------+     +-----------+     +-----------+
 ```
 
-A gateway keeps its accepted catalog when the server stops. Refer to [Catalog source topologies](topologies.md).
+A gateway keeps its accepted catalog and continues to route when the server stops. With the `require_authority` startup policy, the gateway keeps the catalog but refuses new requests after the authority permission expires. Refer to [Authority](../catalog-lifecycle/observations-and-authority.md#authority) and [Catalog source topologies](topologies.md).
 
 ## T6 restricted or air-gapped installation
 
-No host inside the boundary reaches GitHub. An operator moves a verified catalog file across the boundary. Each gateway sets `STARPORT_CATALOG_SOURCE=file` and `STARPORT_CATALOG_ACQUISITION_ENABLED=false`.
+No host inside the boundary reaches GitHub. An operator moves a verified catalog file across the boundary. Each gateway uses `STARPORT_CATALOG_SOURCE=file` and `STARPORT_CATALOG_ACQUISITION_ENABLED=false`.
 
 ```text
  outside            | boundary
@@ -96,6 +96,13 @@ Refer to [Imports and the air-gapped mirror](../operate-starmap/imports-and-mirr
 
 `starport dev --ephemeral` uses in-memory Badger and SQLite with isolated scratch files. It loses all data at shutdown. Persistent storage selectors fail before storage access. Refer to [Run a scratch development gateway](../start/temporary-development.md).
 
-## Specification targets
+## Target status
 
-The seven targets come from the engineering specification for the catalog lifecycle. Some targets describe production goals. Treat only a target that the [target table](#target-table) marks as supported as a complete recipe. [Deployment recipes](recipes.md) gives the checks and the limits of each target. For the other targets, read [Select storage](storage-selection.md) and the production status before you deploy.
+The seven targets come from the specification for the catalog lifecycle. The [target table](#target-table) gives the status of each target in this release:
+
+- T2 and T7 are supported.
+- T4 is fleet qualified on the service releases in the table. Its failover limits apply.
+- T3 is available. Its production qualification is open.
+- T1 and the server of T5 are Starmap products. T6 uses the file source of Starport.
+
+[Deployment recipes](recipes.md) gives the checks and the limits of each target. [Select storage](storage-selection.md) gives the storage recipe of each target.

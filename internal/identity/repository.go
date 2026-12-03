@@ -281,6 +281,7 @@ func (r *userRepository) ListDirectory(ctx context.Context, query DirectoryUserQ
 		return nil, 0, fmt.Errorf("list directory users: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
+	// codeql[go/uncontrolled-allocation-size] Capacity is at most limit, which min caps at defaultListLimit (1000) above.
 	records := make([]UserRecord, 0, min(limit, total-offset))
 	for rows.Next() {
 		var data sql.NullString

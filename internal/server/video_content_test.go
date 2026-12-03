@@ -128,6 +128,38 @@ func TestAnExpiredVideoAssetAnswersGone(t *testing.T) {
 	require.Contains(t, listed.Body.String(), job.ID)
 }
 
+// TestAnUncollectedVideoPastItsRetrievalWindowAnswersGone covers a completed
+// job whose bytes never reached storage. Its retrieval window ends at the
+// terminal time plus the retention, and after that the job reads an expired
+// asset and the content route answers gone with the window it applied.
+func TestAnUncollectedVideoPastItsRetrievalWindowAnswersGone(t *testing.T) {
+	store := storage.NewMockStore()
+	byteStore, err := blob.NewFilesystem(t.TempDir())
+	require.NoError(t, err)
+	server := newTestServer(t, &Config{MaxRequestSize: 1 << 20},
+		withTestStore(store), withTestBlobStore(byteStore))
+
+	records, err := jobs.OpenRepository(store)
+	require.NoError(t, err)
+	ended := time.Now().Add(-jobs.DefaultAssetRetention - time.Minute)
+	job, err := jobs.New("job-never-collected", "acme", "mock", "mock/video-1",
+		routing.OperationVideosGenerations, ended)
+	require.NoError(t, err)
+	require.NoError(t, job.AdoptProviderJob("provider-side-identifier"))
+	require.NoError(t, job.Transition(jobs.JobStateCompleted, ended))
+	require.NoError(t, records.Create(t.Context(), job))
+
+	key := storeFileTestKeyForAccount(t, server, "video-uncollected-owner", "acme", "videos:write")
+	read := decodeVideoJob(t, videoRequest(server, http.MethodGet, "/v1/videos/"+job.ID, key))
+	require.Equal(t, "completed", read["status"])
+	require.Equal(t, "expired", read["asset_status"])
+	require.NotContains(t, read, "expires_at")
+
+	recorder := videoRequest(server, http.MethodGet, "/v1/videos/"+job.ID+"/content", key)
+	require.Equal(t, http.StatusGone, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), "24h after the job completes")
+}
+
 // TestAListedJobStatesWhetherItsBytesAreStillThere puts the retention window
 // on the answer a caller already reads.
 //

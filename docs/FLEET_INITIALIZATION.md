@@ -3,7 +3,7 @@
 `starport fleet init` creates catalog recovery approval for a fresh Valkey and PostgreSQL deployment.
 It starts no gateway, provider acquisition, or source refresh.
 The command does not migrate existing data or approve a restored backend.
-Complete fleet storage qualification remains part of the production catalog plan.
+[Production status](PRODUCTION-STATUS.md) gives the fleet storage limits that remain.
 
 `starport backup adopt` reopens a closed populated deployment after a Valkey restart or promotion.
 Read [Populated adoption in place](RECOVERY.md#populated-adoption-in-place) before that command.
@@ -58,7 +58,14 @@ starport auth bootstrap --name primary-admin
 ```
 
 6. Protect the returned key with the deployment's credential controls.
-7. Start Starport with the same configuration:
+7. On each replica that binds a non-loopback address, rotate the local admin token before its first start.
+   A first-boot token refuses a non-loopback bind, and startup tells you to rotate it:
+
+```bash
+starport auth rotate
+```
+
+8. Start Starport with the same configuration:
 
 ```bash
 starport serve
@@ -67,7 +74,8 @@ starport serve
 The initialization result identifies the deployment, recovery epoch, backend identity, and audit reference.
 Approval binds to the observed Valkey process and replication history.
 Normal startup reads approval and cannot create it.
-A changed backend requires controlled recovery. This build cannot recover that backend.
+A changed backend requires controlled recovery. `starport fleet init` refuses that backend.
+After a Valkey restart or promotion, use [populated adoption](RECOVERY.md#populated-adoption-in-place) instead.
 
 ## Failure and retry
 
@@ -99,7 +107,7 @@ If a crash occurs before consumption, an unused deployment can retry its first p
 After consumption, a missing head requires controlled recovery, including when the initial publication never completed.
 An uncertain SQL response stops publication. Do not clear SQL approval or catalog keys to force a retry.
 A completed native publication retains its exact retry receipt even if its response was lost.
-CSP13 owns the recovery procedure for an interrupted first publication and populated deployments.
+The [recovery guide](RECOVERY.md) gives the coordinated recovery and populated adoption procedures.
 
 The independent permission survives complete catalog KV loss while the same Valkey process remains live.
 Schema migration treats existing approval rows as consumed. An empty catalog under such approval requires recovery.
@@ -111,7 +119,8 @@ These checks run during startup and catalog operations, outside inference reques
 It does not create those services. Prepare a dedicated empty Valkey database,
 an empty PostgreSQL schema, and an object-store bucket first. Use TLS with
 server identity verification for remote services. Use a controlled single-primary
-Valkey service. Redis, MySQL, and Valkey Cluster qualification remain separate.
+Valkey service. Startup refuses MySQL and Valkey cluster mode with shared
+storage. Redis is not yet measured.
 
 The container has a read-only root file system, and `/tmp` uses tmpfs. The only
 writable mount is the node state volume at `/var/lib/starport`. A deployment

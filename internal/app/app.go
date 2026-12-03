@@ -482,7 +482,13 @@ func (b *runtimeBuilder) openConcepts() error {
 	if err != nil {
 		return fmt.Errorf("open provider credential repository: %w", err)
 	}
-	b.rateLimits, err = ratelimit.Open(b.application.store, nil)
+	// A shared deployment fences counters with the budget recovery authority,
+	// so a promoted Valkey node cannot admit again what only the old primary counted.
+	if b.application.budget != nil && b.application.budget.shared != nil {
+		b.rateLimits, err = ratelimit.OpenFenced(b.application.budget.shared, nil)
+	} else {
+		b.rateLimits, err = ratelimit.Open(b.application.store, nil)
+	}
 	if err != nil {
 		return fmt.Errorf("open rate-limit repository: %w", err)
 	}
@@ -574,7 +580,15 @@ func (b *runtimeBuilder) openAccountAccess() error {
 	if err := requireAPIKey(context.Background(), b.apiKeys, b.auth.setting.Mode); err != nil {
 		return err
 	}
-	return b.resolveLocalToken(context.Background())
+	if err := b.resolveLocalToken(context.Background()); err != nil {
+		return err
+	}
+	// The identity callback base is the one public origin an operator
+	// configures. Console session cookies follow its scheme on requests that
+	// name its host, so a TLS proxy without a forwarded scheme still gets
+	// Secure cookies.
+	b.gate.UsePublicOrigin(b.config.Identity.CallbackBaseURL)
+	return nil
 }
 
 // openFileService joins the two stores one stored file needs: the record
@@ -840,7 +854,9 @@ func (b *runtimeBuilder) buildGateway() error {
 	// The tracer builds only when an OTLP endpoint is configured, so an
 	// unconfigured deployment dials nothing and every span call is a no-op.
 	if b.config.Telemetry.TracesEndpoint != "" {
-		tracing, err := telemetry.NewTracing(context.Background())
+		tracing, err := telemetry.NewTracing(context.Background(), telemetry.TraceEndpoint{
+			URL: b.config.Telemetry.TracesEndpoint, Base: b.config.Telemetry.TracesEndpointIsBase,
+		})
 		if err != nil {
 			return fmt.Errorf("open trace exporter: %w", err)
 		}

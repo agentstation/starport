@@ -531,10 +531,11 @@
   }
 
   /* The still keeps its text at a screen-pixel floor, so a narrow frame
-     needs height for the host and the parts on it. */
+     needs height for the host and the parts on it: from the console to the
+     machine row, at the zoom its labels need. */
   .splash .hero-scene {
     aspect-ratio: auto;
-    height: clamp(300px, 92vw, 420px);
+    height: clamp(440px, 116vw, 460px);
   }
 
   .splash .hero-scroll {
@@ -559,6 +560,13 @@
     display: grid;
     grid-template-columns: max-content max-content;
     justify-items: start;
+  }
+
+  /* The still bleeds to both screen edges, as it bleeds into the right
+     gutter on a wide screen: the gutters are the width its labels need. */
+  .splash .hero-scene {
+    width: auto;
+    margin-inline: calc(-1 * var(--gutter));
   }
 }
 

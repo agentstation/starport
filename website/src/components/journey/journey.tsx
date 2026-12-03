@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, type MouseEvent as ReactMouseEvent, useEffect, useRef, useState } from 'react';
 
 import { Mascot } from '@/components/mascot';
 import { Code, Table } from '@/components/splash/code-block';
@@ -232,6 +232,10 @@ function mountJourney(handles: JourneyHandles) {
   let lastProgress = -1;
   let lastProgressAt = 0;
   let gust = 0;
+  // The element that takes focus when a travel arrives, or null. It waits
+  // until the travel ends and its chapter is live, since an inert element
+  // cannot take focus.
+  let arrival: HTMLElement | null = null;
 
   const readScroll = () => {
     target = clamp((window.scrollY - sectionTop) / distance);
@@ -323,6 +327,15 @@ function mountJourney(handles: JourneyHandles) {
         }
       }
     });
+    settleArrival();
+  };
+
+  // The stage is sticky and on screen, so the focus moves without a scroll.
+  const settleArrival = () => {
+    if (!arrival || driving || arrival.closest('[inert]')) return;
+    const node = arrival;
+    arrival = null;
+    node.focus({ preventScroll: true });
   };
 
   // Each beat is placed in its band and, when its copy and code are taller
@@ -671,13 +684,39 @@ function mountJourney(handles: JourneyHandles) {
     restTimer = window.setTimeout(carry, REST_DEBOUNCE);
   };
 
+  // A jump lands on a scroll position in one step. A jump is not a travel,
+  // so the next key the reader presses cannot cancel it half way. The frame
+  // draws before the focus moves, so the chapter is live and not inert when
+  // its element takes focus.
+  const jump = (to: number, focus?: HTMLElement) => {
+    interrupt();
+    locked = false;
+    setScroll(Math.min(limit(), to));
+    progress = target;
+    draw(performance.now());
+    start();
+    focus?.focus({ preventScroll: true });
+  };
+
   // Chapter travel from the nav: it lands on the chapter's own stop, and takes
-  // longer the further it goes.
-  const travel = (index: number) => {
+  // longer the further it goes. A keyboard activation jumps: a travel would
+  // end at the reader's next key, before it arrives.
+  const travel = (index: number, focus?: HTMLElement, keyboard = false) => {
     const to = scrollFor(chapterStop(index));
+    if (keyboard) {
+      jump(to, focus);
+      return;
+    }
     const duration = clamp(480 + (Math.abs(to - window.scrollY) / distance) * 1500, 520, 1400);
     locked = false;
     drive(to, duration);
+    arrival = focus ?? null;
+    settleArrival();
+  };
+
+  // The skip link lands on the end, and its afterword, in one jump.
+  const skipToEnd = (focus: HTMLElement) => {
+    jump(scrollFor(chapterStop(finalIndex)), focus);
   };
 
   // The brand leaves the journey for the hero above it, with the same glide,
@@ -762,9 +801,10 @@ function mountJourney(handles: JourneyHandles) {
     else if (stepBy !== undefined) index = clamp(chapter + stepBy, 0, last);
     else return;
     event.preventDefault();
-    // The window's keydown ends a travel; this one starts it.
+    // The window's keydown ends a travel; this one jumps, so a held or a
+    // repeated key steps from chapter to chapter.
     event.stopPropagation();
-    travel(index);
+    travel(index, undefined, true);
   };
 
   const stopTravel = () => {
@@ -776,6 +816,7 @@ function mountJourney(handles: JourneyHandles) {
   // Any other input from the reader ends a glide or a travel in flight.
   const interrupt = () => {
     gliding = false;
+    arrival = null;
     stopTravel();
   };
 
@@ -816,6 +857,7 @@ function mountJourney(handles: JourneyHandles) {
   start();
   travelRegistry.current = travel;
   homeRegistry.current = travelHome;
+  skipRegistry.current = skipToEnd;
 
   return () => {
     mounted = false;
@@ -853,6 +895,7 @@ function mountJourney(handles: JourneyHandles) {
     page.style.removeProperty('--stage-background');
     travelRegistry.current = travelStatic;
     homeRegistry.current = travelHomeStatic;
+    skipRegistry.current = skipToEndStatic;
   };
 }
 
@@ -913,15 +956,21 @@ function mountStoryboard(section: HTMLElement) {
   };
 }
 
-function travelStatic(index: number) {
+function travelStatic(index: number, focus?: HTMLElement) {
   const node = document.getElementById(`chapter-${chapters[index].id}`);
   if (!node) return;
   // The chapter nav is sticky above the storyboard.
   const top = node.getBoundingClientRect().top + window.scrollY - 88;
   window.scrollTo({ top, behavior: 'auto' });
+  focus?.focus({ preventScroll: true });
 }
 
-const travelRegistry: { current: (index: number) => void } = { current: travelStatic };
+// Chapter travel takes an optional element to focus on arrival, so a
+// keyboard reader continues from where the travel ends, and a keyboard flag
+// that makes the travel a jump.
+type Travel = (index: number, focus?: HTMLElement, keyboard?: boolean) => void;
+
+const travelRegistry: { current: Travel } = { current: travelStatic };
 
 // The way back to the hero at the top of the page, where the journey began.
 function travelHomeStatic() {
@@ -930,6 +979,26 @@ function travelHomeStatic() {
 
 const homeRegistry: { current: () => void } = { current: travelHomeStatic };
 
+// The storyboard ends with the afterword below the last card. The skip
+// scrolls it into view and focuses it in one step.
+function skipToEndStatic(focus: HTMLElement) {
+  focus.focus({ preventScroll: true });
+  focus.scrollIntoView({ block: 'end', behavior: 'auto' });
+}
+
+const skipRegistry: { current: (focus: HTMLElement) => void } = { current: skipToEndStatic };
+
+// The chapter whose stage carries the Console tour. A keyboard reader who
+// travels to it lands on its heading, so the next Tab reaches the tour and
+// not the next chapter button. A pointer click keeps the focus where it is.
+const TOUR_CHAPTER = 'console';
+
+function travelFrom(event: ReactMouseEvent, index: number) {
+  const keyboard = event.detail === 0;
+  const heading = keyboard && chapters[index].id === TOUR_CHAPTER ? document.getElementById(`chapter-${TOUR_CHAPTER}-title`) : null;
+  travelRegistry.current(index, heading ?? undefined, keyboard);
+}
+
 // Chapter travel for the page around the journey: the hero's scroll prompt
 // lands on the first chapter through the same drive the nav uses.
 export function travelTo(index: number) {
@@ -937,16 +1006,19 @@ export function travelTo(index: number) {
 }
 
 // The second skip link: the afterword sits on the sticky stage, so an anchor
-// jump would land at the top of the stage. The link travels to the end card
-// instead.
+// jump would land at the top of the stage. The link moves to the end card and
+// focuses the afterword in one step, so the next Tab reaches the footer
+// links and not the top of the page.
 export function SkipToEnd() {
   return (
     <a
       className="skip skip-end"
       href="#afterword"
       onClick={(event) => {
+        const afterword = document.getElementById('afterword');
+        if (!afterword) return;
         event.preventDefault();
-        travelRegistry.current(chapters.length - 1);
+        skipRegistry.current(afterword);
       }}
     >
       Skip to the end
@@ -997,7 +1069,9 @@ function Beat({ beat, index, final, poster }: { beat: Chapter; index: number; fi
         </span>
         {facts.status ? <em>{facts.status.badge}</em> : null}
       </p>
-      <h2 id={`chapter-${beat.id}-title`}>{facts.claim}</h2>
+      <h2 id={`chapter-${beat.id}-title`} tabIndex={beat.id === TOUR_CHAPTER ? -1 : undefined}>
+        {facts.claim}
+      </h2>
       <p className="beat-body">
         <Inline text={facts.body} />
       </p>
@@ -1094,8 +1168,6 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
       <div className="journey-stage" ref={stageRef} data-console={chapters[activeChapter].id === 'console' ? 'true' : undefined}>
         <canvas className="world" ref={canvasRef} aria-hidden="true" />
 
-        {chapters[activeChapter].id === 'console' ? <div className="console-scene"><ConsoleDemo /></div> : null}
-
         <header className="nav-shell">
           <button type="button" className="brand" onClick={() => homeRegistry.current()} aria-label="Starport. Back to the top of the page.">
             {/* The mark is decoration beside the name, so it carries no title. */}
@@ -1108,14 +1180,14 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
               const current = activeAct?.id === act.id;
               return (
                 <div key={act.id} className="act-group" data-current={current ? 'true' : undefined} style={{ '--act-start': start, '--act-end': end } as CSSProperties}>
-                  <button type="button" className="act-button" onClick={() => travelRegistry.current(members[0].index)} aria-current={current ? 'step' : undefined}>
+                  <button type="button" className="act-button" onClick={(event) => travelFrom(event, members[0].index)} aria-current={current ? 'step' : undefined}>
                     {act.label}
                   </button>
                   {members.length > 1 ? (
                     <div className="act-chapters">
                       <div className="act-chapters-row">
                         {members.map(({ beat, index }) => (
-                          <button key={beat.id} type="button" onClick={() => travelRegistry.current(index)} aria-current={index === activeChapter ? 'step' : undefined}>
+                          <button key={beat.id} type="button" onClick={(event) => travelFrom(event, index)} aria-current={index === activeChapter ? 'step' : undefined}>
                             {beat.facts.eyebrow}
                           </button>
                         ))}
@@ -1138,6 +1210,11 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
           ))}
         </div>
 
+        {/* The tour follows the Console chapter's copy in the tab order: a
+            keyboard reader who lands on the chapter heading reaches the
+            tour's controls next, before the rail. */}
+        {chapters[activeChapter].id === 'console' ? <div className="console-scene"><ConsoleDemo /></div> : null}
+
         <div className="journey-status">
           <nav className="progress-track" aria-label="Progress" ref={trackRef}>
             <span className="played" aria-hidden="true" />
@@ -1156,7 +1233,7 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
                 key={beat.id}
                 type="button"
                 style={{ left: `${(beat.start * 100).toFixed(2)}%` }}
-                onClick={() => travelRegistry.current(index)}
+                onClick={(event) => travelFrom(event, index)}
                 aria-current={index === activeChapter ? 'step' : undefined}
                 aria-label={`Chapter ${index + 1}: ${beat.facts.eyebrow}`}
               />
@@ -1197,7 +1274,7 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
         </div>
 
         {nudge >= 0 ? (
-          <button type="button" className="scroll-prompt is-next" onClick={() => travelRegistry.current(nudge)}>
+          <button type="button" className="scroll-prompt is-next" onClick={(event) => travelFrom(event, nudge)}>
             <span>Next · {chapters[nudge].facts.eyebrow}</span>
             <i aria-hidden="true">
               <svg viewBox="0 0 16 16" width="14" height="14">
@@ -1216,7 +1293,7 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
             to make room for a footer below it. The driver fades it with the
             final beat; in the storyboard it is an ordinary footer after the
             last card. */}
-        <footer className="afterword" id="afterword">
+        <footer className="afterword" id="afterword" tabIndex={-1}>
           <nav aria-label="Footer">
             <Link href="/docs">Docs</Link>
             <a href={GITHUB_URL}>GitHub</a>

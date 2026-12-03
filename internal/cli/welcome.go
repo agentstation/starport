@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -38,11 +39,11 @@ console. Create one in the console under Keys.
 // printed by then, and the worst a lost stamp can do is print it again on the
 // next run — a far smaller harm than refusing to start a gateway because a
 // cosmetic file could not be created.
-func greetOnce(writer io.Writer, deps Dependencies) {
+func greetOnce(ctx context.Context, writer io.Writer, deps Dependencies) {
 	if deps.ResolvePaths == nil {
 		return
 	}
-	paths, err := deps.ResolvePaths()
+	paths, err := deps.ResolvePaths(ctx)
 	if err != nil || paths.WelcomeStampFile == "" {
 		return
 	}

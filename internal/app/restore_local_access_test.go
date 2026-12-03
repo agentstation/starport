@@ -60,7 +60,7 @@ func TestRestoreLocalAccessRenewsCredentialWithoutOpeningAdmission(t *testing.T)
 	var output, stderr bytes.Buffer
 	deps := starportcli.Dependencies{
 		Stdin: strings.NewReader(""), Stdout: &output, Stderr: &stderr,
-		ResolvePaths: func() (config.Paths, error) { return cfg.EffectivePaths(), nil },
+		ResolvePaths: func(context.Context) (config.Paths, error) { return cfg.EffectivePaths(), nil },
 		RunServer: func(context.Context, starportcli.GatewayOptions, starportcli.ServerOutput) error {
 			t.Fatal("rotation started gateway")
 			return nil

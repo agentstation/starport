@@ -136,6 +136,15 @@ func (Planner) Plan(request Request, snapshot Snapshot) (*Plan, error) {
 				ErrNoCandidate, ErrModalityUnsupported, rejection.Route.ID(), rejection.Detail,
 			)
 		}
+		// The price check is the last one, so a price rejection belongs to a
+		// route that met every other condition: the cap alone refused it. The
+		// message names no route, because the caller may not be permitted to
+		// see the offering the cap refused.
+		if request.Providers.capped() {
+			if rejection, found := firstRejection(rejections, RejectionPriceExceeded); found {
+				return plan, fmt.Errorf("%w: %w: %s", ErrNoCandidate, ErrPriceExceeded, rejection.Detail)
+			}
+		}
 		return plan, fmt.Errorf("%w: %d route(s) rejected", ErrNoCandidate, len(rejections))
 	}
 	return plan, nil
@@ -357,7 +366,7 @@ func rejectPrice(
 	_, zeroByModel := zeroPriceModels[candidate.Route.ModelID]
 	_, zeroByRoute := zeroPriceModels[candidate.Route.ID()]
 	requireZero := zeroByModel || zeroByRoute
-	capped := policy.MaxPromptPricePerToken > 0 || policy.MaxCompletionPricePerToken > 0
+	capped := policy.capped()
 	if !requireZero && !capped {
 		return "", "", false
 	}
@@ -374,6 +383,11 @@ func rejectPrice(
 		return RejectionPriceExceeded, "completion price exceeds the request max_price", true
 	}
 	return "", "", false
+}
+
+// capped reports whether the request sets a prompt or completion price cap.
+func (policy ProviderPolicy) capped() bool {
+	return policy.MaxPromptPricePerToken > 0 || policy.MaxCompletionPricePerToken > 0
 }
 
 func modelAllowed(route Route, allowed map[string]struct{}) bool {

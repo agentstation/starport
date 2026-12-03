@@ -4,6 +4,87 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 ## Unreleased
 
+### API compatibility
+
+- `encoding_format: "base64"` embeddings return a base64 string from each provider. Starport asks the provider for floats and encodes the vector at the response boundary, for fresh, cached, and batch results (#556).
+- A `/v1/responses` stream that fails after it starts ends with a `response.failed` event. A failure before the stream starts sends an `error` event (#556).
+
+### Identity and access
+
+- Identity users get one of three roles: member, auditor, or admin. An auditor gets the new `admin:read` scope, which allows only GET and HEAD on admin routes. Map groups and verified emails to roles with `STARPORT_IDENTITY_ROLES_{ADMIN,AUDITOR}_{GROUPS,EMAILS}`. An admin can set the role of an unmapped user (#539).
+- Starport signs people in through any OpenID Connect issuer, for example Okta, Entra ID, or Keycloak. It verifies the ID token signature, the issuer, the audience, and the expiry, and it keeps an email only when the issuer verified it. Configure it with `STARPORT_IDENTITY_OIDC_*` (#543).
+- `/scim/v2` provisions users and groups from a directory over SCIM 2.0. The SCIM token is a gateway key with only the `scim` scope. `active: false` ends a live session at its next request and keeps the grants dormant (#544).
+- The store enforces a unique SCIM `userName` without regard to case. A duplicate gets 409 `uniqueness`. User filters run in SQL. `STARPORT_IDENTITY_SCIM_REQUESTS_PER_MINUTE` limits SCIM requests, 600 a minute by default (#549).
+- The console session cookie is Secure behind a TLS proxy that sends no `X-Forwarded-Proto`, when the request host is the host of a configured https public origin (#548).
+
+### Configuration
+
+- `serve` and `dev` apply `STARPORT_LOGGING_LEVEL`, `FORMAT`, `OUTPUT`, and `FILE_PATH`. Before, each line went to stderr at the info level. The default output is stderr. If the log file does not open, Starport logs a warning and uses stderr (#557).
+- Tracing exports to the OTLP endpoint in `config.env`. A general endpoint gets the `/v1/traces` path (#557).
+- The `auth` commands read the data root from `config.env`, so they use the same local admin token file as `serve` (#557).
+
+### Audit
+
+- Each audit record is in a SHA-256 hash chain. `starport audit verify` and `GET /api/v1/admin/audit/verify` report the first broken record. A prune keeps an anchor, and it runs at most once an hour (#542).
+- `GET /api/v1/admin/audit/export` streams the records of a time window as NDJSON with the chain fields. Each record also goes out as an `audit.recorded` webhook event (#542).
+- Each record stores the TCP peer address and the User-Agent (#542).
+- Upgrade all replicas together. An older replica writes records that break the chain (#542).
+
+### Configuration authority
+
+- A reused operation ID with a changed source credential gets `ErrOperationConflict`, and nothing is written. Before, the retry could look the same as the first request, because the public checksum leaves secrets out (#560).
+- The error for the removed `STARPORT_CATALOG_REFRESH_ON_START` names `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` and `STARPORT_CATALOG_SOURCE_REFRESH_MODE` (#560).
+- The fleet retention capacity error no longer names a "run collection" action, because no such action exists (#560).
+- `config show` and `config validate` help says that they read the local configuration input (#560).
+
+### Shared storage
+
+- A Valkey failover test measures budgets and rate limits across a primary promotion. Budgets had no overspend. A rate limit of 20 admitted 28 (#540).
+- Rate-limit counter writes are fenced across a Valkey promotion. After a promotion, a request that a rate limit meters gets 503 with `Retry-After: 1` until an operator approves the promoted node (#550).
+
+### Jobs
+
+- A provider-polled video job whose asset fetch does not succeed stops the fetch at the retention deadline. After the deadline, `asset_status` is `expired` and the content route answers 410 (#558).
+- The batch list returns the newest batches. Before, it could omit the newest batch of an account with more than 100 batches (#558).
+- The docs do not claim a backoff between provider polls. The caller sets the poll cadence, and the job lifetime limits automatic polls (#558).
+- The video job list returns the newest jobs. Before, it could omit the newest job of an account with more than 100 video jobs (#561).
+
+### Console
+
+- A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
+- Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
+- The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
+
+### Catalog
+
+- Source selection, the tokenizer hint, and response evidence read Starmap facts through `internal/catalog` (#541).
+- The release workflow refuses a Starmap pin that is not a tag, unless the change after the nearest tag is only catalog data (#541).
+- A catalog sync that pins a Starmap commit with code changes gets the `starmap-code-change` label and does not auto-merge (#541).
+- A catalog sync updates the bundled Starmap catalog (#533).
+- A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
+
+### Site
+
+- Cmd+K and Ctrl+K open the docs search on the splash page (#559).
+
+### Security
+
+- An advanced CodeQL workflow replaces the default setup. A `codeql[<query-id>]` comment above a line removes that result before upload. Each run lists the removed results in its step summary (#547).
+- Reviewed comments close eight CodeQL false positives (#552).
+- The security posture document matches the code. A budget storage error refuses the request (#536).
+
+### Routing and billing
+
+- A chat request that routing refuses does not pay for document recognition first (#555).
+- When a `max_price` cap refuses each route, the API answers 400 `invalid_request_error` with `param=provider.max_price`. Before, it answered 503 (#555).
+- `X-Cache-Write-Cost` and `X-Cache-Read-Cost` use the cache rates of the offering and the measured cache tokens. A header whose input is unknown is not sent (#555).
+- `GET /v1/models/{id}` resolves an exact provider offering name that the disclosure policy permits (#555).
+
+### Build and CI
+
+- The Compose probe deadline is 90 seconds, and the macOS artifact upload retries one time (#537).
+- Each native test group gets a timeout inside the step deadline, so a hung test fails with output before the job limit. On windows-2025, CI logs runner resources each minute (#545).
+
 ## v1.4.2
 
 ### Catalog

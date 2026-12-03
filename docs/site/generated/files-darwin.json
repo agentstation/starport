@@ -402,7 +402,9 @@
       "creation": "The connected catalog runtime saves private identity and acquisition evidence.",
       "recovery": "Preserve runtime identity, layer evidence, replay floors, migration records, and locks. Accepted generations live in the selected KV backend.",
       "policy": {
-        "selectors": [],
+        "selectors": [
+          "STARPORT_CATALOG_STATE_DIR"
+        ],
         "applicability": "The selected backend and operation control file creation.",
         "access": "owner-only",
         "retention": "Preserve until the owning storage or recovery procedure permits removal.",
@@ -531,7 +533,9 @@
       "creation": "The operator supplies TLS material.",
       "recovery": "Renew through the deployment certificate procedure.",
       "policy": {
-        "selectors": [],
+        "selectors": [
+          "STARPORT_SECURITY_TLS_CERT_PATH"
+        ],
         "applicability": "The selected backend and operation control file creation.",
         "access": "deployment-controlled",
         "retention": "Preserve until the owning storage or recovery procedure permits removal.",
@@ -549,7 +553,9 @@
       "creation": "The operator supplies TLS material.",
       "recovery": "Renew through the deployment certificate procedure.",
       "policy": {
-        "selectors": [],
+        "selectors": [
+          "STARPORT_SECURITY_TLS_KEY_PATH"
+        ],
         "applicability": "The selected backend and operation control file creation.",
         "access": "owner-only",
         "retention": "Preserve until the owning storage or recovery procedure permits removal.",
@@ -603,9 +609,9 @@
         "origin": "default"
       },
       "kind": "file",
-      "availability": "planned",
-      "creation": "File logging has no implemented application writer.",
-      "recovery": "Current application logging uses streams.",
+      "availability": "disabled",
+      "creation": "The gateway appends log lines when STARPORT_LOGGING_OUTPUT is file.",
+      "recovery": "The gateway does not rotate the file. Rotate or truncate it outside Starport.",
       "policy": {
         "selectors": [
           "STARPORT_LOGGING_FILE_PATH"

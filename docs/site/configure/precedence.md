@@ -16,7 +16,7 @@ For each setting, Starport uses the first source in this list that defines a val
 3. The configuration file.
 4. The built-in default.
 
-`starport dev` reads the same sources as `starport serve`. It then binds to loopback, writes logs to standard output, and turns TLS off. `starport dev --ephemeral` reads the process environment and the defaults. It reads no configuration file.
+`starport dev` reads the same sources as `starport serve`. It then binds to loopback and turns TLS off. The gateway writes its log as JSON lines to standard error. `starport dev --ephemeral` reads the process environment and the defaults. It reads no configuration file.
 
 ## The configuration file
 
@@ -83,7 +83,70 @@ These values always use the normal order of precedence:
 - Bootstrap values: the management mode, storage coordinates, deployment and instance identity, listeners, trust roots, and the master key.
 - Node-scope catalog values, such as the workspace and state directories.
 
-Refer to [Initialize and run a fleet](../operate-starport/fleet.md) for the shared revision commands.
+Refer to [Initialize and run a fleet](../operate-starport/fleet.md) to write the first shared revision.
+
+## Change shared catalog settings
+
+Under shared management, `starport config apply` writes the local catalog values as the next shared revision. It does not merge them with the current revision. A deployment-scope value that the local configuration does not set goes back to its default. This includes a source API key or source token that a console save wrote.
+
+When the runtime storage has a shared catalog lease (Valkey), the command then writes a fleet policy that names that revision. A replica that serves another revision cannot take or renew the catalog lease. Other storage has no fleet policy: each process applies the revision when it restarts.
+
+**Audience:** An operator of a deployment with `STARPORT_CONFIG_MANAGEMENT=shared`.
+
+**Before you start:**
+
+- Write revision 1 with `starport config init --shared --yes`. Run `starport config init --shared` without `--yes` to preview the namespace and the checksum first.
+- Run the commands with the same environment and configuration file as the gateway.
+- Set each deployment-scope catalog value that the deployment needs in the local configuration file or the process environment, not only the changed values. Include the source API key or source token if the catalog source uses one.
+
+**Steps:**
+
+1. Commit the values as the next shared revision:
+
+   ```bash
+   starport config apply
+   ```
+
+   The output names the revision, the namespace, the checksum, and the operation ID. Record the operation ID.
+
+2. With Valkey storage, the command can report that the revision is committed but the fleet policy is not applied. Then repeat only the fleet phase. Use the operation ID from the message:
+
+   ```bash
+   export OPERATION_ID="<operation-id-from-the-message>"
+   starport config apply --resume "$OPERATION_ID"
+   ```
+
+3. Restart each gateway.
+
+4. Read the stored shared revision and the authority of each catalog setting. This command reads the stored configuration, not a running gateway:
+
+   ```bash
+   starport config effective
+   ```
+
+5. Read the configuration that each restarted gateway serves. Set `REPLICA_URL` to the address of one gateway, and do this step again for each gateway. The request needs an admin gateway API key in `$STARPORT_ADMIN_KEY`. Refer to [Keys and roles](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
+
+   ```bash
+   curl --fail-with-body -sS -o effective.json \
+     -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$REPLICA_URL/api/v1/admin/config/effective" \
+     && jq '{management, revision: .revision.applied, settings: [.settings[] | select(.scope == "deployment") | {name, authority, applied_revision}]}' effective.json
+   ```
+
+**Expected result:**
+
+- Step 4: the report starts with `Management: shared`. The revision line shows the same number for `desired` and `applied`. Each catalog setting with deployment scope shows `authority=shared`.
+- Step 5, for each gateway: `"management": "shared"`, and `revision` is the revision that step 1 wrote. Each setting shows `"authority": "shared"` and the same revision in `applied_revision`.
+
+**If it fails:**
+
+- A gateway shows an older revision in step 5: the gateway did not restart after step 1. Restart it and read it again.
+- A replica cannot take the catalog lease: the replica serves another revision. Restart it.
+- A local value has no effect: `config effective` lists it as ignored with the reason `shared-authority`. Remove the local value, or write it to the shared revision with `config apply`.
+
+**Related settings:** `STARPORT_CONFIG_MANAGEMENT`.
+
+`starport config migrate --to shared` and `starport config migrate --to local --yes` switch the authority. Refer to [Move between storage modes](../storage/migration.md).
 
 ## Aliases and special names
 
@@ -114,19 +177,19 @@ A removed setting name stops startup. The error names the setting. Remove it fro
 
 **Steps:**
 
-1. Validate the configuration:
+1. Check the local input. This command loads the environment and the configuration file of this process. It does not read the shared revision:
 
    ```bash
    starport config validate
    ```
 
-2. Show each catalog setting with its origin:
+2. Show each catalog setting with its origin. Under shared management, this command also reads the shared revision:
 
    ```bash
    starport config effective --json
    ```
 
-**Expected result:** The validate command exits with status 0. The effective report names the winning authority and the origin of each setting.
+**Expected result:** The validate command exits with status 0. The effective report names the winning authority and the origin of each catalog setting. The report does not list the permission clock settings.
 
 **Verification:** Find the changed setting in the report. Its origin names the source that you edited.
 

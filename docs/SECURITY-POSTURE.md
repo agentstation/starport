@@ -18,8 +18,8 @@ Starport separates three credential ideas. A gateway API key
 authenticates a caller. A provider credential pays a provider. A local
 admin token admits the operator's own browser. The
 `verify-auth-onboarding.sh` gate holds the separation across 26
-conditions, including AON-V08: no controller derives a credential scope
-from an API key ID.
+conditions. One of them makes sure that no controller derives a credential
+scope from an API key ID.
 
 ### Gateway API keys
 
@@ -60,8 +60,10 @@ from an API key ID.
   `internal/providers/keyring`.
 - A credential can instead reference an external secret manager.
   Supported: HashiCorp Vault, OpenBao, AWS Secrets Manager, Azure Key
-  Vault, and GCP Secret Manager. Starport then holds the reference,
-  not the material. Evidence: the `internal/credentials` secret-source tests,
+  Vault, and GCP Secret Manager. Starport then stores the reference,
+  not the material. The gateway process keeps the resolved material in
+  memory between refreshes.
+  Evidence: the `internal/credentials` secret-source tests,
   including `TestDirectSecretSourceErrorsDoNotExposeReferences`.
 
 ### Local admin token
@@ -119,8 +121,10 @@ suite holds the Postgres and MySQL peers. Evidence:
   fails the test until it is named. `TestAuditorReachesNoCredentialPlane`
   keeps the shared provider credentials closed to an auditor.
 - Console sessions are HMAC-SHA256 signed cookies with a 12 hour TTL,
-  `HttpOnly`, and `SameSite=Lax`. Rotating the local token invalidates
-  every outstanding session and launch ticket at once. Evidence:
+  `HttpOnly`, and `SameSite=Lax`. The gateway reads the local token at
+  startup. After `starport auth rotate`, restart the gateway. The
+  restarted gateway refuses every earlier session and launch ticket.
+  Evidence:
   `TestRotatingTheTokenInvalidatesEverySession` and
   `TestSessionCookiesKeepTheSecretAwayFromScripts`.
 - The `verify-console-session-grants.sh` gate holds the session grants
@@ -278,14 +282,21 @@ suite holds the Postgres and MySQL peers. Evidence:
 
 ## Data flows
 
-Starport sends no telemetry and phones no home. With the default
-configuration, Starport makes two kinds of outbound connection before a
+By default, Starport sends no telemetry and phones no home. With the default
+configuration, Starport makes three kinds of outbound connection before a
 client sends a request:
 
 - The default `public` catalog source polls the public Starmap catalog
   channel on GitHub each hour. Set `STARPORT_CATALOG_SOURCE=embedded` to
   use the catalog in the binary, or `file` to read a local catalog file.
-  Both kinds make no catalog connection.
+  Both kinds make no source connection. They do not stop catalog
+  acquisition.
+- Catalog acquisition runs at startup and every four hours. It is separate
+  from the source. It observes the catalog providers and reads the
+  models.dev metadata over HTTPS. To stop it, set
+  `STARPORT_CATALOG_ACQUISITION_ENABLED=false`, which stops the scheduled
+  runs, and set `STARPORT_CATALOG_ACQUISITION_SOURCES=` to an empty value,
+  which permits no source to an explicit refresh.
 - The status-page poller reads the status page of each routable
   provider whose catalog record declares one, once each minute. No
   separate setting turns it off.
@@ -302,8 +313,11 @@ The outbound surfaces are:
    `STARPORT_EVENTS_WEBHOOK_URLS`. HMAC-SHA256 signs each delivery
    with `STARPORT_EVENTS_WEBHOOK_SECRET` under `X-Starport-Signature`.
    An empty secret authenticates nothing, so set the secret with each
-   endpoint. A payload carries
-   identifiers and states only, never key material or prompt content.
+   endpoint. A payload carries identifiers and states, never key
+   material or prompt content. One event is an exception: an
+   `audit.recorded` payload carries the complete audit record. That
+   record includes the `source_ip` and `user_agent` of the request and the
+   chain fields `seq`, `prev_hash`, `hash`, and `chain_version`.
    Evidence: `TestDispatcherDeliversSignedEvents` and
    `TestKeyLifecycleEmitsNamedEvents`.
 3. Provider status-page polling, on by default for providers whose
@@ -350,7 +364,8 @@ secret. Evidence: `TestRedactedNeverReturnsSecrets` and
 - Enable TLS with `STARPORT_SECURITY_ENABLE_TLS` and the certificate
   and key paths, or terminate TLS at a trusted proxy.
 - Run `starport auth rotate` before exposing the console on a
-  reachable address. Rotation invalidates every session and ticket.
+  reachable address, then restart the gateway. The restart invalidates
+  every session and ticket that the old token issued.
 - Leave authentication required. If a lab needs `--no-auth`, keep the
   bind on loopback so the tripwire holds.
 - Keep CORS off (`STARPORT_SECURITY_ENABLE_CORS=false`) unless a

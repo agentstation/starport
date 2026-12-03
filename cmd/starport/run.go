@@ -68,7 +68,7 @@ func runContext(
 		LoadConfig: func(loadCtx context.Context) (*config.Config, error) {
 			return config.LoadWithDefaults(loadCtx)
 		},
-		ResolvePaths:                  config.PlatformPaths,
+		ResolvePaths:                  config.ConfiguredPaths,
 		Diagnose:                      diagnosis.Run,
 		MigrateRuntime:                app.MigrateRuntime,
 		InitializeFleet:               app.InitializeFleet,
