@@ -57,6 +57,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
 - The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
 - The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
+- The shell and page header paint at once, and a hung read stops after 15 s. The catalog chip and panel show one state and name their sources. The phone sheet scrolls to Settings, chat puts no focus in a control at load, and the shell, home, catalog panel, and chat use one error view with a retry (#585).
 
 ### Catalog
 
