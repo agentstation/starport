@@ -92,7 +92,7 @@ func (c *Config) ConfigureDevelopmentRuntime() error {
 	c.Security.EnableCORS = false
 	c.Security.AllowedOrigins = ""
 	c.Security.JWTSecret = ""
-	c.Logging.Output = logOutputStdout
+	c.Logging.Output = logOutputStderr
 	c.Logging.FilePath = ""
 	return nil
 }

@@ -18,6 +18,23 @@ func TestConfigAuthorityCommandsAreDiscoverable(t *testing.T) {
 	}
 }
 
+// TestConfigInspectionHelpNamesLocalInput proves that show, validate, and the
+// parent help name the local input, not the values a shared gateway runs with.
+func TestConfigInspectionHelpNamesLocalInput(t *testing.T) {
+	for _, args := range [][]string{{"show"}, {"validate"}, {}} {
+		deps, output, _ := testDependencies()
+		require.NoError(t, Run(t.Context(), append(append([]string{"starport", "config"}, args...), "--help"), deps))
+		require.Contains(t, output.String(), "local configuration input", args)
+		if len(args) > 0 {
+			// The parent help also lists paths, which shows resolved paths.
+			require.NotContains(t, output.String(), "effective configuration", args)
+		}
+	}
+	deps, output, _ := testDependencies()
+	require.NoError(t, Run(t.Context(), []string{"starport", "config", "show", "--help"}, deps))
+	require.Contains(t, output.String(), "config effective")
+}
+
 func TestConfigInitSharedPreviewsUntilConfirmed(t *testing.T) {
 	for _, mode := range []string{"preview", "write", "missing-shared", "unavailable"} {
 		t.Run(mode, func(t *testing.T) {

@@ -82,6 +82,8 @@ func startPersistentDevelopment(
 	if err != nil {
 		return starportcli.DevelopmentSession{}, fmt.Errorf("load configuration: %w", err)
 	}
+	// The development profile selects a stream, so the logger holds no file.
+	configureLogging(cfg.Logging, processLogStreams())
 	listener, busy, err := bindDevelopment(ctx, cfg, ports)
 	if err != nil {
 		return starportcli.DevelopmentSession{}, err
@@ -114,6 +116,8 @@ func startEphemeralDevelopment(
 	if err != nil {
 		return starportcli.DevelopmentSession{}, fmt.Errorf("load development configuration: %w", err)
 	}
+	// The development profile selects a stream, so the logger holds no file.
+	configureLogging(cfg.Logging, processLogStreams())
 	listener, busy, err := bindDevelopment(ctx, cfg, ports)
 	if err != nil {
 		return starportcli.DevelopmentSession{}, err

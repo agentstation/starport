@@ -38,7 +38,9 @@ func seedRelationalTransfer(t *testing.T, db *DB) {
 	statements := []string{
 		"INSERT INTO sqlstore_meta VALUES('transfer-proof','世界')",
 		"INSERT INTO account_templates VALUES('template',9223372036854775807,'{\"defaults\":true}')",
-		"INSERT INTO users VALUES('user','provider:subject',9,'{\"name\":\"example\"}')",
+		// The directory user name key holds a value and the external ID key
+		// holds NULL, so the transfer proves both forms of an optional column.
+		"INSERT INTO users(id,subject,revision,record,directory_user_key) VALUES('user','provider:subject',9,'{\"name\":\"example\"}','user-name-key')",
 		"INSERT INTO teams VALUES('team',5,'{}')",
 		"INSERT INTO team_memberships VALUES('user','team','2026-09-28T00:00:00.123456789Z')",
 		"INSERT INTO account_grants VALUES('account','user','','2026-09-28T00:00:00Z')",
@@ -90,8 +92,8 @@ func TestRelationalTransferAllBackendPairs(t *testing.T) {
 						expectedRows := relationalFixtureRows(t, source, table)
 						if table.name == "catalog_recovery" {
 							for _, row := range expectedRows {
-								row[2] = "0"
-								row[5] = "0"
+								row[2] = sql.NullString{String: "0", Valid: true}
+								row[5] = sql.NullString{String: "0", Valid: true}
 							}
 						}
 						require.Equal(t, expectedRows, relationalFixtureRows(t, target, table), table.name)
@@ -223,14 +225,16 @@ func TestRelationalTransferMySQLPendingIntent(t *testing.T) {
 	require.False(t, result.Published)
 }
 
-func relationalFixtureRows(t *testing.T, db *DB, table relationalTable) [][]string {
+// relationalFixtureRows reads every row of a table. A NULL reads as an
+// invalid sql.NullString, so it never equals an empty string.
+func relationalFixtureRows(t *testing.T, db *DB, table relationalTable) [][]sql.NullString {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(), "SELECT "+table.columnNames()+" FROM "+table.name+" ORDER BY "+table.columnNames())
 	require.NoError(t, err)
 	defer rows.Close()
-	result := [][]string{}
+	result := [][]sql.NullString{}
 	for rows.Next() {
-		values := make([]string, len(table.columns))
+		values := make([]sql.NullString, len(table.columns))
 		pointers := make([]any, len(values))
 		for i := range pointers {
 			pointers[i] = &values[i]
@@ -246,7 +250,7 @@ func TestRelationalTransferPreservesOneSnapshotDuringWrites(t *testing.T) {
 	for name, config := range contractConfigs(t) {
 		t.Run(name, func(t *testing.T) {
 			db := transferDB(t, config)
-			_, err := db.ExecContext(t.Context(), "INSERT INTO users VALUES('user','subject',0,'{}'); INSERT INTO teams VALUES('team',0,'{}')")
+			_, err := db.ExecContext(t.Context(), "INSERT INTO users(id,subject,revision,record) VALUES('user','subject',0,'{}'); INSERT INTO teams VALUES('team',0,'{}')")
 			require.NoError(t, err)
 			writer, err := Open(config)
 			require.NoError(t, err)
@@ -304,7 +308,7 @@ func TestRelationalTransferMySQLIncompatibleKeysRollBack(t *testing.T) {
 	}
 	source, parent := sqliteSnapshotFixture(t)
 	// MySQL's default collation cannot represent these two distinct SQLite keys.
-	_, err := source.ExecContext(t.Context(), "INSERT INTO users VALUES('a','first',1,'{}'),('A','second',1,'{}')")
+	_, err := source.ExecContext(t.Context(), "INSERT INTO users(id,subject,revision,record) VALUES('a','first',1,'{}'),('A','second',1,'{}')")
 	require.NoError(t, err)
 	snapshot, err := source.SnapshotRelational(t.Context(), filepath.Join(parent, "snapshot"))
 	require.NoError(t, err)

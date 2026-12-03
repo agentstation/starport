@@ -76,6 +76,8 @@ func scanRelationalRow(rows *sql.Rows, table relationalTable, targetDialect stri
 			pointers[i] = new(string)
 		case relationalTime:
 			pointers[i] = new(time.Time)
+		case relationalOptionalText:
+			pointers[i] = new(sql.NullString)
 		default:
 			return nil, errors.New("unknown relational column kind")
 		}
@@ -90,6 +92,11 @@ func scanRelationalRow(rows *sql.Rows, table relationalTable, targetDialect stri
 			values[i] = *v
 		case *string:
 			values[i] = *v
+		case *sql.NullString:
+			values[i] = nil
+			if v.Valid {
+				values[i] = v.String
+			}
 		case *time.Time:
 			if (targetDialect == TypeMySQL || targetDialect == TypePostgres) && v.Nanosecond()%1000 != 0 {
 				return nil, errors.New("network SQL timestamps cannot preserve sub-microsecond migration evidence")

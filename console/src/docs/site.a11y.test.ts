@@ -417,7 +417,7 @@ test("a link to a heading fragment resolves on every page, and the client brings
 
   // A page that is still loading waits for the load event, and the full
   // client start sends no request.
-  history.replaceState(null, "", "/docs/troubleshoot/recovery/#steps");
+  history.replaceState(null, "", "/docs/troubleshoot/recovery/#recover-a-gateway");
   loadPage(site.pages.find((page) => page.path === "troubleshoot/recovery/index.html")?.html ?? "");
   vi.stubGlobal("fetch", vi.fn());
   vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
@@ -425,7 +425,7 @@ test("a link to a heading fragment resolves on every page, and the client brings
   initDocs(document, window);
   expect(scrolled).not.toHaveBeenCalled();
   window.dispatchEvent(new Event("load"));
-  expect(scrolled.mock.contexts).toEqual([document.getElementById("steps")]);
+  expect(scrolled.mock.contexts).toEqual([document.getElementById("recover-a-gateway")]);
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -487,7 +487,7 @@ test("the scroll padding and the sticky columns follow the measured height of th
   // The header can grow before the observer reports it. The fragment
   // restore measures it again before it scrolls.
   height.mockReturnValue({ height: 114 } as DOMRect);
-  history.replaceState(null, "", "/docs/troubleshoot/recovery/#steps");
+  history.replaceState(null, "", "/docs/troubleshoot/recovery/#recover-a-gateway");
   let offsetAtScroll = "";
   vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
     offsetAtScroll = offset();

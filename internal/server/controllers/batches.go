@@ -394,7 +394,7 @@ func (r *batchLineRunner) execute(
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(openai.EncodeEmbedding(response.Response))
+		return json.Marshal(openai.EncodeEmbedding(response.Response, decoded.EncodingFormat))
 
 	case "/v1/responses":
 		decoded, err := openai.DecodeResponses(bytes.NewReader(body))

@@ -18,7 +18,7 @@ func newConfigCommand(deps Dependencies, usageError usageErrorHandler) *urfavecl
 		}
 	}
 	show := &urfavecli.Command{
-		Name: "show", Usage: "Show effective configuration with secrets redacted",
+		Name: "show", Usage: "Show the local configuration input with secrets redacted; config effective shows shared catalog values",
 		OnUsageError: usageError, Flags: []urfavecli.Flag{jsonFlag()},
 		Action: func(ctx context.Context, cmd *urfavecli.Command) error {
 			if err := rejectArguments(cmd); err != nil {
@@ -92,7 +92,7 @@ func newConfigCommand(deps Dependencies, usageError usageErrorHandler) *urfavecl
 		},
 	}
 	validate := &urfavecli.Command{
-		Name: "validate", Usage: "Validate effective configuration",
+		Name: "validate", Usage: "Validate the local configuration input that serve loads; it does not read the shared revision",
 		OnUsageError: usageError, Flags: []urfavecli.Flag{jsonFlag()},
 		Action: func(ctx context.Context, cmd *urfavecli.Command) error {
 			if err := rejectArguments(cmd); err != nil {
@@ -114,7 +114,7 @@ func newConfigCommand(deps Dependencies, usageError usageErrorHandler) *urfavecl
 		},
 	}
 	return &urfavecli.Command{
-		Name: "config", Usage: "Inspect and validate effective configuration; init, migrate, apply, and effective manage the shared revision",
+		Name: "config", Usage: "Inspect and validate local configuration input; init, migrate, and apply manage the shared revision, and effective shows the catalog values a shared gateway runs with",
 		OnUsageError: usageError, Commands: append([]*urfavecli.Command{show, paths, validate}, newConfigurationAuthorityCommands(deps, usageError)...),
 		Action: func(ctx context.Context, cmd *urfavecli.Command) error {
 			if cmd.NArg() == 0 {

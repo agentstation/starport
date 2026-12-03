@@ -236,6 +236,43 @@ func TestDesiredAndAppliedRevisionDrift(t *testing.T) {
 	require.Equal(t, int64(2), replicaB.cfg.AppliedRevision().Desired)
 }
 
+// TestApplyRetryWithChangedCredentialConflicts proves that a plain apply
+// retry with a reused operation ID and only a changed source credential is a
+// conflict. The policy checksum omits credentials, so it cannot tell the
+// retry from a new change. Resume still repeats only the fleet phase.
+func TestApplyRetryWithChangedCredentialConflicts(t *testing.T) {
+	deployment := newSharedConfigurationDeployment(t)
+	deployment.initialize(t)
+	deployment.environment["STARPORT_CATALOG_SOURCE"] = config.CatalogSourceGitHub
+	deployment.environment["STARPORT_CATALOG_SOURCE_TOKEN"] = "token-one"
+	operator, _ := deployment.load(t, "")
+	first, err := ApplyConfiguration(t.Context(), operator, configrevision.ApplyRequest{OperationID: "apply-token"})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), first.Revision.Sequence)
+
+	deployment.environment["STARPORT_CATALOG_SOURCE_TOKEN"] = "token-two"
+	edited, _ := deployment.load(t, "")
+	_, err = ApplyConfiguration(t.Context(), edited, configrevision.ApplyRequest{OperationID: "apply-token"})
+	require.ErrorIs(t, err, configrevision.ErrOperationConflict)
+	require.NotContains(t, err.Error(), "token-")
+
+	retried, err := ApplyConfiguration(t.Context(), operator, configrevision.ApplyRequest{OperationID: "apply-token"})
+	require.NoError(t, err, "an exact retry returns the committed revision")
+	require.Equal(t, first.Revision.Head, retried.Revision.Head)
+	resumed, err := ApplyConfiguration(t.Context(), edited, configrevision.ApplyRequest{OperationID: "apply-token", Resume: true})
+	require.NoError(t, err, "resume repeats only the fleet phase of the committed revision")
+	require.Equal(t, first.Revision.Head, resumed.Revision.Head)
+	require.False(t, resumed.Written)
+
+	store, closeStore, err := openConfigurationForRead(operator)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, closeStore()) }()
+	head, err := store.Current(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, first.Revision.Head, head.Head)
+	require.Equal(t, "token-one", head.Values[catalogconfig.SourceToken])
+}
+
 func TestStoreOutageRetainsAppliedRevision(t *testing.T) {
 	deployment := newSharedConfigurationDeployment(t)
 	deployment.initialize(t)

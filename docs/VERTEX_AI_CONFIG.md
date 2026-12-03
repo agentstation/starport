@@ -14,8 +14,9 @@ export GOOGLE_CLOUD_PROJECT=your-project-id
 export GOOGLE_CLOUD_LOCATION=us-central1
 ```
 
-Starport checks the ordered conventional names before the derived
-`STARPORT_GOOGLE_VERTEX_PROJECT` and `STARPORT_GOOGLE_VERTEX_LOCATION` names.
+Starport checks the derived `STARPORT_GOOGLE_VERTEX_PROJECT` and
+`STARPORT_GOOGLE_VERTEX_LOCATION` names first, then the ordered conventional
+names.
 It binds the selected values to the endpoint template from Starmap.
 
 Configure Google Application Default Credentials for a renewable token. For
@@ -27,9 +28,7 @@ gcloud auth application-default login
 
 Default mode supports local Application Default Credentials, Google managed
 identity, and workload identity federation. Starport requests the Google Cloud
-platform scope. It preserves the quota project from the detected credentials
-and sends it with each request. It refreshes the bearer token two minutes
-before expiry.
+platform scope. It refreshes the bearer token two minutes before expiry.
 
 The current Starmap Vertex AI inference profile uses the compiled
 `google-default` authentication primitive. It does not declare a static token

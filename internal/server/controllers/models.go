@@ -1,11 +1,13 @@
 package controllers
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/agentstation/starport/internal/catalog/disclosure"
 	"github.com/agentstation/starport/internal/protocol/openai"
 	"github.com/agentstation/starport/internal/protocol/openrouter"
 	"github.com/agentstation/starport/internal/providers/connectors"
@@ -90,18 +92,44 @@ func (h *ModelsController) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Find the requested model
-	for _, model := range resp.Data {
-		if model.ID == modelID {
-			if err := h.writeModel(w, model); err != nil {
-				h.logError(ctx, err, "failed to write response")
+	// Find the requested model. A canonical ID wins; an exact provider
+	// offering name renders the canonical model that the offering serves.
+	names := []string{modelID}
+	if definition, found := exactOfferingDefinition(ctx, modelID); found {
+		names = append(names, definition)
+	}
+	for _, name := range names {
+		for _, model := range resp.Data {
+			if model.ID == name {
+				if err := h.writeModel(w, model); err != nil {
+					h.logError(ctx, err, "failed to write response")
+				}
+				return
 			}
-			return
 		}
 	}
 
 	// Model not found
 	h.writeError(w, &proxy.ProviderError{Code: errorCodeNotFound, Message: "Model not found"})
+}
+
+// exactOfferingDefinition resolves an exact provider offering name, such as
+// "acme/opaque/model@002", to the canonical definition the offering serves.
+// It refuses an offering that the viewer's disclosure policy does not permit,
+// so a hidden offering name still reads as an unknown model.
+func exactOfferingDefinition(ctx context.Context, name string) (string, bool) {
+	lease := connectors.RuntimeLeaseFromContext(ctx)
+	if lease == nil {
+		return "", false
+	}
+	route, found := lease.Snapshot().ResolveRoute(name)
+	if !found || route.ID() != name {
+		return "", false
+	}
+	if policy, scoped := disclosure.FromContext(ctx); scoped && !policy.AllowsOffering(route.Key()) {
+		return "", false
+	}
+	return string(route.DefinitionID), true
 }
 
 // GetEndpoints handles GET /api/v1/models/{model}/endpoints

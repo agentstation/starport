@@ -203,7 +203,7 @@ func newTestOIDC(t *testing.T, cfg OIDCConfig, roles RoleMapping) *Authenticator
 		CallbackBaseURL: fakeGatewayBase,
 		OIDC:            cfg,
 		Roles:           roles,
-	}, newTestRepositories(t).Users)
+	}, newTestRepositories(t))
 	require.NoError(t, err)
 	return authenticator
 }

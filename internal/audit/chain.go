@@ -93,6 +93,7 @@ func (f chainFields) hash() string {
 		b.WriteString(field)
 		b.WriteByte(',')
 	}
+	// codeql[go/weak-sensitive-data-hashing] Integrity hash over audit record fields for the tamper-evident chain; the key name and ID are identifiers, not passwords.
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }

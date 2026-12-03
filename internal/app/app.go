@@ -238,6 +238,10 @@ type runtimeBuilder struct {
 	// when this deployment configured no identity. The HTTP server receives
 	// it either way and degrades the members surface to 503 when zero.
 	identityRepos identity.Repositories
+	// directory applies SCIM provisioning to identityRepos, or is nil when
+	// identity is not configured. scimBaseURL is the base it serves.
+	directory   *identity.Directory
+	scimBaseURL string
 }
 
 // authRuntime is the resolved authentication mode and the store that keeps a
@@ -478,7 +482,13 @@ func (b *runtimeBuilder) openConcepts() error {
 	if err != nil {
 		return fmt.Errorf("open provider credential repository: %w", err)
 	}
-	b.rateLimits, err = ratelimit.Open(b.application.store, nil)
+	// A shared deployment fences counters with the budget recovery authority,
+	// so a promoted Valkey node cannot admit again what only the old primary counted.
+	if b.application.budget != nil && b.application.budget.shared != nil {
+		b.rateLimits, err = ratelimit.OpenFenced(b.application.budget.shared, nil)
+	} else {
+		b.rateLimits, err = ratelimit.Open(b.application.store, nil)
+	}
 	if err != nil {
 		return fmt.Errorf("open rate-limit repository: %w", err)
 	}
@@ -570,7 +580,15 @@ func (b *runtimeBuilder) openAccountAccess() error {
 	if err := requireAPIKey(context.Background(), b.apiKeys, b.auth.setting.Mode); err != nil {
 		return err
 	}
-	return b.resolveLocalToken(context.Background())
+	if err := b.resolveLocalToken(context.Background()); err != nil {
+		return err
+	}
+	// The identity callback base is the one public origin an operator
+	// configures. Console session cookies follow its scheme on requests that
+	// name its host, so a TLS proxy without a forwarded scheme still gets
+	// Secure cookies.
+	b.gate.UsePublicOrigin(b.config.Identity.CallbackBaseURL)
+	return nil
 }
 
 // openFileService joins the two stores one stored file needs: the record
@@ -836,7 +854,9 @@ func (b *runtimeBuilder) buildGateway() error {
 	// The tracer builds only when an OTLP endpoint is configured, so an
 	// unconfigured deployment dials nothing and every span call is a no-op.
 	if b.config.Telemetry.TracesEndpoint != "" {
-		tracing, err := telemetry.NewTracing(context.Background())
+		tracing, err := telemetry.NewTracing(context.Background(), telemetry.TraceEndpoint{
+			URL: b.config.Telemetry.TracesEndpoint, Base: b.config.Telemetry.TracesEndpointIsBase,
+		})
 		if err != nil {
 			return fmt.Errorf("open trace exporter: %w", err)
 		}
@@ -957,7 +977,7 @@ func (b *runtimeBuilder) openIdentity() error {
 		acquisition.CallbackBaseURL = fmt.Sprintf("http://%s:%d",
 			b.config.Server.Host, b.config.Server.Port)
 	}
-	authenticator, err := identity.NewAuthenticator(acquisition, repositories.Users)
+	authenticator, err := identity.NewAuthenticator(acquisition, repositories)
 	if err != nil {
 		return fmt.Errorf("open identity acquisition: %w", err)
 	}
@@ -967,8 +987,14 @@ func (b *runtimeBuilder) openIdentity() error {
 		return fmt.Errorf("open identity account resolver: %w", err)
 	}
 	b.gate.UseAccountResolver(resolver)
+	directory, err := identity.NewDirectory(repositories, acquisition.Roles)
+	if err != nil {
+		return fmt.Errorf("open identity directory: %w", err)
+	}
 	b.identityAuth = authenticator
 	b.identityRepos = repositories
+	b.directory = directory
+	b.scimBaseURL = strings.TrimRight(strings.TrimSpace(acquisition.CallbackBaseURL), "/") + server.SCIMBasePath
 	log.Info().
 		Strs("providers", authenticator.Providers()).
 		Msg("Identity acquisition ready")
@@ -1070,6 +1096,8 @@ func (b *runtimeBuilder) openHTTPServer() error {
 		LocalGate:         b.gate,
 		IdentityAuth:      b.identityAuthenticator(),
 		Identity:          b.identityRepos,
+		Directory:         b.directory,
+		SCIMBaseURL:       b.scimBaseURL,
 		Telemetry:         b.metrics,
 		Tracing:           b.tracing,
 		Audit:             b.audit,
@@ -1845,6 +1873,7 @@ func serverConfig(cfg *config.Config, auth authRuntime) *server.Config {
 		EnableRateLimiting:         cfg.Security.EnableRateLimiting,
 		RateLimitRequestsPerWindow: int64(cfg.RateLimiting.DefaultRequestsPerMinute),
 		RateLimitWindow:            cfg.RateLimiting.WindowSize,
+		SCIMRequestsPerMinute:      cfg.Identity.SCIM.RequestLimit(),
 		CORS: server.CORSConfig{
 			AllowedOrigins:   allowedOrigins,
 			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},

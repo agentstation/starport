@@ -283,3 +283,32 @@ func TestRepositorySourceRejectsClockFailure(t *testing.T) {
 		})
 	}
 }
+
+// TestRepositorySourceRefusesTheSCIMToken holds the token isolation: a
+// directory token reaches no route that an authorization bundle serves.
+func TestRepositorySourceRefusesTheSCIMToken(t *testing.T) {
+	now := time.Unix(1000, 0)
+	candidate := cacheCandidate(Identity{Subject: "hash"}, now)
+	candidate.Key.APIKey.Scopes = []string{apikey.ScopeSCIM}
+	stamp := func(name string) revisionFunc {
+		return func(context.Context) (revision.Stamp, error) {
+			return revision.Stamp{Epoch: name + "-epoch", Sequence: 1}, nil
+		}
+	}
+	source, err := NewRepositorySource(RepositorySources{
+		KV: stamp("kv"), SQL: stamp("sql"), KVAuthority: "kv", SQLAuthority: "sql",
+		Keys: keyFunc(func(context.Context, string) (apikey.Record, error) { return candidate.Key, nil }),
+		Accounts: accountFunc(func(context.Context, string) (account.Record, error) {
+			return candidate.Account, nil
+		}),
+		Teams: teamFunc(func(context.Context, string) (identity.TeamRecord, error) {
+			return identity.TeamRecord{}, identity.ErrTeamNotFound
+		}),
+	}, authorityPair(t), func() (time.Time, bool) { return now, true }, 5*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Load(t.Context(), Identity{Subject: "hash"}); !errors.Is(err, ErrDenied) {
+		t.Fatalf("Load = %v, want ErrDenied", err)
+	}
+}

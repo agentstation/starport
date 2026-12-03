@@ -149,13 +149,17 @@ func (s Strategy) Sources() []CredentialSource {
 // CanAdvance reports whether credential policy can try the next source after
 // the current failure. Not-configured resolution is represented separately by
 // the caller and always permits an available next source.
+//
+// The kinds match the ones the provider failure classifier gives credential
+// scope. A quota or rate-limit failure has offering scope, because no
+// provider contract shows that it applies to one credential alone, so it
+// never advances the source.
 func CanAdvance(providerFailure *failure.Failure) bool {
 	if providerFailure == nil || providerFailure.StateScope() != failure.ScopeCredential {
 		return false
 	}
 	switch providerFailure.Kind() {
-	case failure.Authentication, failure.Permission, failure.Quota,
-		failure.Billing, failure.RateLimit:
+	case failure.Authentication, failure.Permission, failure.Billing:
 		return true
 	default:
 		return false

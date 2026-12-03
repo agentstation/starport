@@ -37,7 +37,7 @@ func runProcessCommand(
 		LoadConfig: func(context.Context) (*config.Config, error) {
 			return nil, errors.New("configuration is not part of this test")
 		},
-		ResolvePaths: func() (config.Paths, error) { return config.Paths{}, nil },
+		ResolvePaths: func(context.Context) (config.Paths, error) { return config.Paths{}, nil },
 		Diagnose: func(context.Context, diagnosis.Options) diagnosis.Report {
 			return diagnosis.Report{}
 		},

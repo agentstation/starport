@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -178,6 +180,44 @@ func decodeSession(payload []byte, now time.Time) (Session, error) {
 	}, nil
 }
 
+// UsePublicOrigin records the configured public address of this gateway, such
+// as the identity callback base. Only the composition root calls it. An empty
+// or plain-HTTP origin records nothing, so the transport alone decides.
+func (g *Gate) UsePublicOrigin(origin string) {
+	if g == nil {
+		return
+	}
+	parsed, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || parsed.Scheme != schemeHTTPS || parsed.Host == "" {
+		g.publicHTTPSHost = ""
+		return
+	}
+	g.publicHTTPSHost = parsed.Host
+}
+
+// SecureCookies reports whether the session cookies for this request carry
+// Secure. It is the one rule for every route that sets or clears them.
+//
+// A Secure cookie set on a plain-HTTP loopback console is one the browser
+// discards without saying so, and an operator would see a launch that
+// reported success and a console that stayed signed out. So the flag is not a
+// constant. It is on when the browser reached this gateway over TLS, when a
+// proxy forwarded an https scheme, or when the request names the host of an
+// https public origin that the operator configured. The last case covers a
+// TLS proxy that sets no forwarded scheme. A loopback request on the same
+// gateway names another host and keeps a cookie the browser will hold.
+//
+// The forwarded header and the Host header are attacker-controllable where no
+// proxy sets them, and that is harmless in this direction: a forged value can
+// only mark the caller's own cookie Secure, which withholds it from the
+// caller's own plain-HTTP requests. No value of either header loosens a cookie.
+func (g *Gate) SecureCookies(r *http.Request) bool {
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == schemeHTTPS {
+		return true
+	}
+	return g != nil && g.publicHTTPSHost != "" && strings.EqualFold(r.Host, g.publicHTTPSHost)
+}
+
 // SessionCookies returns the pair a successful launch sets: the credential and
 // the marker the console reads.
 //
@@ -186,8 +226,8 @@ func decodeSession(payload []byte, now time.Time) (Session, error) {
 // navigation, so an operator would land on the console signed out and the
 // launch would appear to have failed.
 //
-// Secure is set from the scheme of the request that redeemed the ticket rather
-// than assumed. A gateway behind TLS should mark the cookie Secure; the
+// Secure comes from SecureCookies for the request that opened the session
+// rather than assumed. A gateway behind TLS should mark the cookie Secure; the
 // loopback console is plain HTTP, and a Secure cookie there is one a browser
 // silently discards.
 func SessionCookies(value string, session Session, secure bool) []*http.Cookie {

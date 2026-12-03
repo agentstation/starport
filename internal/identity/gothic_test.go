@@ -297,7 +297,7 @@ func TestNewAuthenticatorValidatesItsConfig(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := NewAuthenticator(testCase.cfg, repositories.Users)
+			_, err := NewAuthenticator(testCase.cfg, repositories)
 			require.ErrorIs(t, err, testCase.want)
 		})
 	}
@@ -317,7 +317,7 @@ func TestNewAuthenticatorRegistersConfiguredProviders(t *testing.T) {
 		WorkOS: WorkOSConfig{
 			APIKey: "sk_test", ClientID: "client", Organization: "org_01H",
 		},
-	}, repositories.Users)
+	}, repositories)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		delete(goth.GetProviders(), "google")

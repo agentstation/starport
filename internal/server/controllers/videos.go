@@ -236,6 +236,12 @@ func (h *VideosController) writeAssetError(
 				"The content for video "+job.ID+" expired under its original retention window.")
 			return
 		}
+		if job.AssetKey == "" {
+			h.writeVideoStatus(w, http.StatusGone, errorTypeInvalidRequest,
+				"The content for video "+job.ID+" expired. This gateway tries to download a finished video for "+
+					retentionWindowText(h.jobs.Retention())+" after the job completes.")
+			return
+		}
 		h.writeVideoStatus(w, http.StatusGone, errorTypeInvalidRequest,
 			"The content for video "+job.ID+" expired. This gateway keeps a finished video for "+
 				retentionWindowText(h.jobs.Retention())+" after it stores it.")
@@ -293,7 +299,7 @@ func (h *VideosController) runner(ctx context.Context) (jobs.Runner, error) {
 func (h *VideosController) canonicalVideoJob(job jobs.Job) inference.VideoJob {
 	answer := inference.VideoJob{
 		ID:                   job.ID,
-		AssetStatus:          job.AssetStatus(time.Now()),
+		AssetStatus:          h.jobs.AssetStatus(job),
 		ReconciliationStatus: job.ReconciliationStatus(),
 		Model:                job.Model,
 		Provider:             job.Provider,

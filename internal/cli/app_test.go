@@ -518,7 +518,7 @@ func testDependencies() (Dependencies, *bytes.Buffer, *bytes.Buffer) {
 		},
 		Initialize:   func(context.Context, InitOptions) (InitResult, error) { return InitResult{}, nil },
 		LoadConfig:   func(context.Context) (*config.Config, error) { return &config.Config{}, nil },
-		ResolvePaths: func() (config.Paths, error) { return config.PathsForConfigDir("/test"), nil },
+		ResolvePaths: func(context.Context) (config.Paths, error) { return config.PathsForConfigDir("/test"), nil },
 		Diagnose: func(context.Context, diagnosis.Options) diagnosis.Report {
 			return diagnosis.Report{OK: true, Checks: []diagnosis.Check{}}
 		},

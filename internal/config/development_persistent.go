@@ -37,7 +37,7 @@ func (l *Loader) LoadPersistentDevelopment(ctx context.Context, overrides ...Ove
 		cfg.Server.Host = loopbackHost
 		cfg.Security.EnableTLS = false
 		cfg.Security.TLSCertPath, cfg.Security.TLSKeyPath = "", ""
-		cfg.Logging.Output, cfg.Logging.FilePath = logOutputStdout, ""
+		cfg.Logging.Output, cfg.Logging.FilePath = logOutputStderr, ""
 		refusal = cfg.persistentDevelopmentConflicts(platform)
 	}
 	cfg, err := l.Load(ctx, append(slices.Clone(overrides), profile)...)
