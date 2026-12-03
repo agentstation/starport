@@ -18,6 +18,7 @@ import { ThreadList } from "@/components/chat/ThreadList";
 import { Empty } from "@/components/ui/Empty";
 import { IconButton } from "@/components/ui/IconButton";
 import { PrimaryLink } from "@/components/ui/Form";
+import { QueryError } from "@/components/ui/QueryError";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   ApiError,
@@ -585,37 +586,52 @@ function ChatPage() {
     setStartersDismissed(true);
   };
 
+  // A failed models read leaves the picker with nothing to choose. The page
+  // states the failure above the composer, so the reader sees it without
+  // opening the picker.
   const composer = (
-    <Composer
-      draft={draft}
-      onDraftChange={setDraft}
-      onSend={send}
-      streaming={
-        compare.active
-          ? compare.streaming
-          : streamingId !== null && streamingId === (activeId ?? streamingId)
-      }
-      onStop={compare.active ? compare.stopAll : stop}
-      compareActive={compare.active}
-      compareModels={compare.models}
-      onCompareToggle={() => {
-        if (streamingId) return;
-        setComposerFocus(true);
-        if (!compare.active) setActiveId(null);
-        compare.toggle(model);
-      }}
-      onCompareAdd={compare.add}
-      onCompareRemove={compare.remove}
-      model={model}
-      onModelChange={setModel}
-      favorites={favorites}
-      onToggleFavorite={toggleFavorite}
-      params={params}
-      onParamsChange={setParams}
-      pickerOpen={pickerOpen}
-      onPickerOpenChange={setPickerOpen}
-      autoFocus={composerFocus}
-    />
+    <>
+      {models.isError && (
+        <div className="mb-2">
+          <QueryError
+            variant="inline"
+            what="models"
+            error={models.error}
+            onRetry={() => void models.refetch()}
+          />
+        </div>
+      )}
+      <Composer
+        draft={draft}
+        onDraftChange={setDraft}
+        onSend={send}
+        streaming={
+          compare.active
+            ? compare.streaming
+            : streamingId !== null && streamingId === (activeId ?? streamingId)
+        }
+        onStop={compare.active ? compare.stopAll : stop}
+        compareActive={compare.active}
+        compareModels={compare.models}
+        onCompareToggle={() => {
+          if (streamingId) return;
+          setComposerFocus(true);
+          if (!compare.active) setActiveId(null);
+          compare.toggle(model);
+        }}
+        onCompareAdd={compare.add}
+        onCompareRemove={compare.remove}
+        model={model}
+        onModelChange={setModel}
+        favorites={favorites}
+        onToggleFavorite={toggleFavorite}
+        params={params}
+        onParamsChange={setParams}
+        pickerOpen={pickerOpen}
+        onPickerOpenChange={setPickerOpen}
+        autoFocus={composerFocus}
+      />
+    </>
   );
 
   const threadList = (
