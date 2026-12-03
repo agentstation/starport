@@ -8,6 +8,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - `encoding_format: "base64"` embeddings return a base64 string from each provider. Starport asks the provider for floats and encodes the vector at the response boundary, for fresh, cached, and batch results (#556).
 - A `/v1/responses` stream that fails after it starts ends with a `response.failed` event. A failure before the stream starts sends an `error` event (#556).
+- A `:free` model variant with no zero-price offering gets 400 `invalid_request_error` with `param=model`. Before, it got 503 "no models available". A model with no available route still gets 503 (#562).
 
 ### Identity and access
 
@@ -22,6 +23,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - `serve` and `dev` apply `STARPORT_LOGGING_LEVEL`, `FORMAT`, `OUTPUT`, and `FILE_PATH`. Before, each line went to stderr at the info level. The default output is stderr. If the log file does not open, Starport logs a warning and uses stderr (#557).
 - Tracing exports to the OTLP endpoint in `config.env`. A general endpoint gets the `/v1/traces` path (#557).
 - The `auth` commands read the data root from `config.env`, so they use the same local admin token file as `serve` (#557).
+- `starport diagnosis` names the `config.env` that `serve` reads. After a local upgrade on macOS, that is the file at the previous default location (#562).
 
 ### Audit
 
