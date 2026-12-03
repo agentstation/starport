@@ -270,7 +270,7 @@ function SidebarBody({
           className={cn(
             "flex",
             rowHeight,
-            "w-full items-center gap-2.5 rounded-sm border border-border-1 bg-bg-raised px-3 text-text-4 transition-colors duration-150 ease-standard hover:border-border-2 hover:text-text-2",
+            "w-full items-center gap-2.5 rounded-sm border border-border-1 bg-bg-raised px-3 text-text-3 transition-colors duration-150 ease-standard hover:border-border-2 hover:text-text-2",
             collapsed && "justify-center px-0",
           )}
         >
@@ -304,7 +304,7 @@ function SidebarBody({
               (collapsed ? (
                 <div aria-hidden="true" className="mx-2 my-2 border-t border-border-1" />
               ) : section.label ? (
-                <p className="px-3 pb-1 pt-4 text-2xs font-medium uppercase tracking-caps text-text-4">
+                <p className="px-3 pb-1 pt-4 text-2xs font-medium uppercase tracking-caps text-text-3">
                   {section.label}
                 </p>
               ) : (
