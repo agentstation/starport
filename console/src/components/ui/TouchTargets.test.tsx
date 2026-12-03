@@ -129,7 +129,7 @@ describe("touch targets below md", () => {
     expect(action.className).not.toMatch(/(^| )sm:h-7/);
   });
 
-  it("a tab is 44px tall", () => {
+  it("a tab is 44px square at least", () => {
     render(
       <Tabs defaultValue="jobs">
         <TabsList>
@@ -137,7 +137,9 @@ describe("touch targets below md", () => {
         </TabsList>
       </Tabs>,
     );
-    expect(screen.getByRole("tab", { name: "Jobs" }).className).toMatch(TALL);
+    const tab = screen.getByRole("tab", { name: "Jobs" });
+    expect(tab.className).toMatch(TALL);
+    expect(tab.className).toMatch(WIDE);
   });
 
   it("a facet trigger and its clear control are 44px", () => {

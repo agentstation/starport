@@ -55,7 +55,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex h-9 max-md:min-h-11 items-center gap-1.5 whitespace-nowrap px-3 text-sm transition-colors duration-150 ease-standard outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:pointer-events-none disabled:opacity-50",
+        "relative inline-flex h-9 max-md:min-h-11 max-md:min-w-11 items-center justify-center gap-1.5 whitespace-nowrap px-3 text-sm transition-colors duration-150 ease-standard outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:pointer-events-none disabled:opacity-50",
         "group-data-[variant=line]/tabs-list:rounded-t-xs group-data-[variant=line]/tabs-list:text-text-3 group-data-[variant=line]/tabs-list:hover:text-text-1 group-data-[variant=line]/tabs-list:data-active:text-text-1",
         "group-data-[variant=line]/tabs-list:after:absolute group-data-[variant=line]/tabs-list:after:inset-x-0 group-data-[variant=line]/tabs-list:after:-bottom-px group-data-[variant=line]/tabs-list:after:h-0.5 group-data-[variant=line]/tabs-list:after:bg-accent group-data-[variant=line]/tabs-list:after:opacity-0 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
         "group-data-[size=sm]/tabs-list:h-8 group-data-[size=sm]/tabs-list:px-2.5 group-data-[size=sm]/tabs-list:text-xs",
