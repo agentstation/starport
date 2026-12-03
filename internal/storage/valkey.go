@@ -25,11 +25,21 @@ type ValkeyStore struct {
 
 // OpenValkey creates a new Valkey-backed KVStore
 func OpenValkey(config ValkeyConfig) (KVStore, error) {
-	prefix, err := deployment.KeyPrefix(config.DeploymentID)
+	prefix, err := valkeyNamespace(config.DeploymentID)
 	if err != nil {
-		return nil, fmt.Errorf("durable KV deployment identity: %w", err)
+		return nil, err
 	}
-	return openValkey(config, "{"+prefix+"}kv:")
+	return openValkey(config, prefix)
+}
+
+// valkeyNamespace returns the physical key prefix of a deployment's durable
+// records. The import barrier of that deployment is inside it.
+func valkeyNamespace(deploymentID string) (string, error) {
+	prefix, err := deployment.KeyPrefix(deploymentID)
+	if err != nil {
+		return "", fmt.Errorf("durable KV deployment identity: %w", err)
+	}
+	return "{" + prefix + "}kv:", nil
 }
 
 func openValkey(config ValkeyConfig, prefix string) (KVStore, error) {

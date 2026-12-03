@@ -19,16 +19,21 @@ const upgradeValkeyClientName = "starport-upgrade"
 // database on that same connection, so the fence sees no other client of the
 // tool. It exposes no write. The caller must fence every source writer.
 type UpgradeValkey struct {
-	store    *ValkeyStore
-	keyspace SnapshotSource
+	store     *ValkeyStore
+	keyspace  *unprefixedSnapshotSource
+	namespace string
 }
 
 // OpenUpgradeValkey opens the upgrade tool's connection to a v1.2 source
 // database. It applies the gateway's connection checks, TLS, and credentials,
-// and refuses the same unsafe settings. It refuses a database that holds a
-// deployment namespace or an import barrier, as the unprefixed capture does.
+// and refuses the same unsafe settings. It refuses a database that holds an
+// unprefixed import barrier, as the unprefixed capture does.
 func OpenUpgradeValkey(ctx context.Context, config ValkeyConfig) (*UpgradeValkey, error) {
 	if err := checkUnprefixedSelection(ctx, config); err != nil {
+		return nil, err
+	}
+	namespace, err := valkeyNamespace(config.DeploymentID)
+	if err != nil {
 		return nil, err
 	}
 	options, err := upgradeValkeyOptions(config)
@@ -43,7 +48,7 @@ func OpenUpgradeValkey(ctx context.Context, config ValkeyConfig) (*UpgradeValkey
 	if err != nil {
 		return nil, err
 	}
-	return &UpgradeValkey{store: store, keyspace: keyspace}, nil
+	return &UpgradeValkey{store: store, keyspace: keyspace, namespace: namespace}, nil
 }
 
 // upgradeValkeyOptions changes the gateway options to one named connection.
@@ -93,6 +98,29 @@ func (u *UpgradeValkey) clientText(ctx context.Context, command valkey.Completed
 // connection. It refuses a key in a deployment namespace and an import barrier.
 func (u *UpgradeValkey) Enumerate(ctx context.Context, yield func(TransferRecord) error) error {
 	return u.keyspace.Enumerate(ctx, yield)
+}
+
+// EnumerateBesideNamespace reads the unprefixed keyspace of the database on
+// the tool's connection while the database also holds the configured
+// deployment's namespace. The upgrade's proof step uses it after the install,
+// to compare the source digest with the digest that the fence took. It skips
+// every key in that deployment's namespace, which holds its import barrier.
+// It refuses a key in any other deployment namespace and names the key. When
+// the database holds no namespaced key, it yields the records of Enumerate.
+// It reads the value of a skipped key before it skips the key.
+func (u *UpgradeValkey) EnumerateBesideNamespace(ctx context.Context, yield func(TransferRecord) error) error {
+	if yield == nil {
+		return ErrInvalidMutation
+	}
+	return u.keyspace.SnapshotSource.Enumerate(ctx, func(record TransferRecord) error {
+		if strings.HasPrefix(record.Key, u.namespace) {
+			return nil
+		}
+		if strings.HasPrefix(record.Key, "{starport:") {
+			return fmt.Errorf("upgrade source key %q: the database holds another deployment namespace", record.Key)
+		}
+		return yield(record)
+	})
 }
 
 // Close releases the connection.

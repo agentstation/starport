@@ -20,7 +20,11 @@ func OpenUnprefixedValkeySnapshotSource(ctx context.Context, config ValkeyConfig
 	if err != nil {
 		return nil, err
 	}
-	return unprefixedValkeySource(ctx, store)
+	source, err := unprefixedValkeySource(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	return source, nil
 }
 
 // checkUnprefixedSelection refuses a canceled open or an invalid deployment
@@ -34,7 +38,7 @@ func checkUnprefixedSelection(ctx context.Context, config ValkeyConfig) error {
 
 // unprefixedValkeySource reads the unprefixed keyspace through store. It closes
 // store when it refuses.
-func unprefixedValkeySource(ctx context.Context, store KVStore) (SnapshotSource, error) {
+func unprefixedValkeySource(ctx context.Context, store KVStore) (*unprefixedSnapshotSource, error) {
 	source, err := snapshotSourceForStore(ctx, store)
 	if err != nil {
 		return nil, err

@@ -259,3 +259,104 @@ func TestUpgradeValkeyOptionsHoldOneNamedConnection(t *testing.T) {
 	require.Equal(t, gateway.DisableCache, options.DisableCache)
 	require.Equal(t, gateway.DisableRetry, options.DisableRetry)
 }
+
+// installUpgradeNamespace writes records into the configured deployment's
+// namespace with the import target and leaves its import barrier set, as an
+// install that has not yet released the barrier does.
+func installUpgradeNamespace(t *testing.T, config ValkeyConfig, records []TransferRecord) {
+	t.Helper()
+	ctx := t.Context()
+	target, transfer, err := OpenImportTarget(ctx, Config{Type: StorageTypeValkey, Valkey: config})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, target.Close()) }()
+	claim := []byte("upgrade-proof-" + config.DeploymentID)
+	require.NoError(t, transfer.Claim(ctx, claim))
+	for _, record := range records {
+		require.NoError(t, transfer.Import(ctx, claim, record))
+	}
+	barrier, err := target.Exists(ctx, TransferBarrierKey)
+	require.NoError(t, err)
+	require.True(t, barrier, "the namespace import barrier must stay set")
+}
+
+func collectUpgradeRecords(t *testing.T, enumerate func(context.Context, func(TransferRecord) error) error) []TransferRecord {
+	t.Helper()
+	var records []TransferRecord
+	require.NoError(t, enumerate(t.Context(), func(record TransferRecord) error {
+		records = append(records, record)
+		return nil
+	}))
+	return sortedRecordSet(records)
+}
+
+func TestUpgradeValkeyProofSkipsTheInstalledNamespace(t *testing.T) {
+	f := newUpgradeValkeyFixture(t, 0)
+	conn, err := OpenUpgradeValkey(t.Context(), f.config)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	captured := collectUpgradeRecords(t, conn.Enumerate)
+	require.Equal(t, f.records, captured)
+
+	installUpgradeNamespace(t, f.config, captured)
+	size, err := f.raw.client.Do(t.Context(), f.raw.client.B().Dbsize().Build()).AsInt64()
+	require.NoError(t, err)
+	require.Equal(t, int64(2*len(captured)+1), size, "the database holds the source, its namespaced copy, and the barrier")
+	require.Error(t, conn.Enumerate(t.Context(), func(TransferRecord) error { return nil }),
+		"the capture enumeration refuses a namespaced key")
+
+	id := checkUpgradeClientView(t, f, conn)
+	var records []TransferRecord
+	require.NoError(t, conn.EnumerateBesideNamespace(t.Context(), func(record TransferRecord) error {
+		if n := len(records); n == 0 || n == upgradeValkeyRecords/2 || n == upgradeValkeyRecords+1 {
+			require.Equal(t, id, checkUpgradeClientView(t, f, conn))
+		}
+		records = append(records, record)
+		return nil
+	}))
+	require.Equal(t, id, checkUpgradeClientView(t, f, conn))
+	require.Equal(t, captured, sortedRecordSet(records))
+}
+
+func TestUpgradeValkeyProofRefusesAnotherDeployment(t *testing.T) {
+	f := newUpgradeValkeyFixture(t, 0)
+	conn, err := OpenUpgradeValkey(t.Context(), f.config)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	installUpgradeNamespace(t, f.config, f.records[:2])
+
+	// The other deployment ID extends this one, so a prefix match on the
+	// encoded identity alone would skip its keys.
+	other := f.config
+	other.DeploymentID += "x"
+	store, err := OpenValkey(other)
+	require.NoError(t, err)
+	require.NoError(t, store.Set(t.Context(), "account:v1:other", []byte("{}")))
+	physical := store.(*ValkeyStore).prefix + "account:v1:other"
+	require.NoError(t, store.Close())
+
+	err = conn.EnumerateBesideNamespace(t.Context(), func(TransferRecord) error { return nil })
+	require.Error(t, err)
+	require.Contains(t, err.Error(), fmt.Sprintf("%q", physical))
+}
+
+func TestUpgradeValkeyProofSeesAChangedSourceKey(t *testing.T) {
+	f := newUpgradeValkeyFixture(t, 0)
+	conn, err := OpenUpgradeValkey(t.Context(), f.config)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	captured := collectUpgradeRecords(t, conn.Enumerate)
+	installUpgradeNamespace(t, f.config, captured)
+
+	const changed = "account:v1:150"
+	require.NoError(t, f.raw.Set(t.Context(), changed, []byte(`{"id":"changed"}`)))
+	records := collectUpgradeRecords(t, conn.EnumerateBesideNamespace)
+	require.NotEqual(t, captured, records)
+	require.Len(t, records, len(captured))
+	for i := range records {
+		if records[i].Key == changed {
+			require.Equal(t, []byte(`{"id":"changed"}`), records[i].Value)
+			continue
+		}
+		require.Equal(t, captured[i], records[i])
+	}
+}
