@@ -181,19 +181,24 @@ test("a read the gateway never answers ends in a failed state after the read bou
 });
 
 // A read that answers inside the pending threshold swaps page for page with
-// no skeleton between them. The clock is fake while the read is in flight, so
-// the read answers at 50 ms on the router's clock however busy the machine
-// is, and the pending threshold is measured on that same clock. A busy
-// machine can schedule the read's timer after a single 50 ms step, so the
-// clock steps until the navigation settles. The steps stop at 500 ms, half
-// the router's default pending threshold of 1000 ms.
+// no skeleton between them. The router's clock is fake while the read is in
+// flight. setTimeout, Date, and performance all move together, so the
+// router's pending threshold (100 ms in router.tsx) and React's own timing
+// read one clock however busy the machine is. The clock stands still until
+// the read's timer exists, so a read issued late still answers 50 ms after
+// it starts. The clock then moves in 10 ms steps with a real turn after
+// each, so React can commit a skeleton the moment the router asks for one.
+// A read that answers at 110 ms fails this test.
 test("a fast read moves between pages without a skeleton", async () => {
+  let reads = 0;
   stubGateway({
     ...answers,
-    "/api/v1/models": () =>
-      new Promise<Response>((resolve) =>
+    "/api/v1/models": () => {
+      reads += 1;
+      return new Promise<Response>((resolve) =>
         setTimeout(() => resolve(json({ data: [MODEL] })), 50),
-      ),
+      );
+    },
   });
   const router = openConsole("/settings");
   await screen.findByRole("heading", { name: "Settings" });
@@ -204,16 +209,29 @@ test("a fast read moves between pages without a skeleton", async () => {
     if (document.querySelector('[role="status"][aria-busy="true"]')) skeleton = true;
   });
   watch.observe(document.body, { childList: true, subtree: true });
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  // setImmediate stays real, so each turn lets real work run while the fake
+  // clock does not move.
+  const turn = async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   try {
+    const before = reads;
     let settled = false;
     const navigation = router.navigate({ to: "/models" }).finally(() => {
       settled = true;
     });
-    for (let step = 0; !settled && step < 50; step++) await vi.advanceTimersByTimeAsync(10);
+    for (let step = 0; reads === before && step < 500; step++) await turn();
+    expect(reads).toBeGreaterThan(before);
+    for (let ms = 0; ms < 50; ms += 10) {
+      await vi.advanceTimersByTimeAsync(10);
+      await turn();
+    }
+    for (let step = 0; !settled && step < 500; step++) await turn();
+    expect(skeleton).toBe(false);
     expect(settled).toBe(true);
     await navigation;
-    await vi.advanceTimersByTimeAsync(0);
   } finally {
     vi.useRealTimers();
   }
