@@ -1733,11 +1733,21 @@
       <li><strong>Steps:</strong> 1. The account and key converters assign
         a deterministic history ID to each limit (see the contract). 2. The
         identity converter writes the history ID of each team budget into
-        <code>team_budget_origins</code> in one SQL transaction. 3. The
+        <code>team_budget_origins</code> and <code>teams.record</code> in one
+        SQL transaction. It takes the history IDs from a callback, because
+        <code>internal/identity</code> cannot import
+        <code>internal/limits/reservation</code>. 3. The
         reservation converter writes the history head and the current
         window for each scope through the <code>EstablishWindow</code>
         rules, with the Q2 opening balance, the journal conversion time,
-        and the proof <code>upgrade:&lt;operation&gt;</code>.</li>
+        and the proof <code>upgrade:&lt;operation&gt;</code>. It also writes
+        the <code>budget:v1:holder:</code> markers and the
+        <code>budget:v1:team-origin:</code> receipts, which
+        <code>InitializeTeamHistory</code> needs.<br><em>Census correction
+        (SU4b, 2026-12-03): account and identity records that hold a limit
+        convert, not copy. Only the history ID changes; the revision stays.
+        After a rollback, a new operation gives new account and key history
+        IDs, and a team keeps the history ID in its origin row.</em></li>
       <li><strong>Acceptance:</strong> the converted fixture reports
         <code>unknown_account_budget_histories: 0</code>, and the team and
         key history checks pass. A reservation on an upgraded account, key,
@@ -2100,6 +2110,7 @@ is merged, and every ledger row is terminal.</code></pre>
         <tr><td>2026-12-03</td><td>SU4a–SU4d, SU6, SU7b, SU8, SU10</td><td>started</td><td>Wave 2 lanes started. SU7b added from the SU2 finding. Converters are pure functions over <code>[]storage.TransferRecord</code>; data owned by another package arrives as a typed input.</td></tr>
         <tr><td>2026-12-03</td><td>SU6</td><td>decided</td><td>Gate: <code>backup create</code> and the populated restore claim refuse the receipt plus flat originals, so copy-only breaks the <code>proof</code> step (Invariant 1). SU6 now moves the objects with a persisted manifest and rolls back from the copies. No object-store work in <code>finish</code>.</td></tr>
         <tr><td>2026-12-03</td><td>SU7b</td><td>decided</td><td>SU7b finding: after <code>install-kv</code>, the record source refuses this deployment's namespaced keys, so the <code>proof</code> digest needs a second enumeration that skips them (option a). The <code>fence</code> step keeps the strict enumeration.</td></tr>
+        <tr><td>2026-12-03</td><td>SU4b</td><td>in review</td><td>Census correction: account and identity records with a limit convert (history ID only), and <code>teams.record</code> changes with <code>team_budget_origins</code>. Two new record kinds: <code>budget:v1:holder:</code> and <code>budget:v1:team-origin:</code>. The fixture team ID is <code>cbb37fe3-…</code>.</td></tr>
       </tbody>
     </table>
   </section>
