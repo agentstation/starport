@@ -247,16 +247,82 @@ func convertedDigest(p progress) string {
 	return bundle
 }
 
-// diffEnd names each field of two end states that differs.
-func diffEnd(got, want v12End) []string {
+// absoluteKeys moves each relative expiry of an end-state keyspace back to an
+// absolute expiry from base, the inverse of the move in end.
+func absoluteKeys(keys map[string]string, base time.Time) map[string]string {
+	absolute := make(map[string]string, len(keys))
+	for key, value := range keys {
+		digest, expiry, _ := strings.Cut(value, " ")
+		if millis, err := strconv.ParseInt(expiry, 10, 64); err == nil && millis > 0 {
+			expiry = strconv.FormatInt(millis+base.UnixMilli(), 10)
+		}
+		absolute[key] = digest + " " + expiry
+	}
+	return absolute
+}
+
+// diffEnd names each field of two end states that differs. Each field must be
+// equal, except that a key of want may be absent from got when its expiry,
+// relative to base (the fixture load of got), has passed at now. The keys
+// use the rule of keptKeys (lead decision on finding 15). A key that is
+// absent before its expiry, a changed value, and an extra key still differ.
+func diffEnd(got, want v12End, base, now time.Time) []string {
 	var fields []string
 	gotValue, wantValue := reflect.ValueOf(got), reflect.ValueOf(want)
 	for i := range gotValue.NumField() {
+		name := gotValue.Type().Field(i).Name
+		if name == "Store" {
+			lost := keptKeys(absoluteKeys(want.Store.Keys, base), absoluteKeys(got.Store.Keys, base), now)
+			if len(lost) > 0 || !maps.Equal(got.Store.SQL, want.Store.SQL) || !maps.Equal(got.Store.Objects, want.Store.Objects) {
+				fields = append(fields, name)
+			}
+			continue
+		}
 		if !reflect.DeepEqual(gotValue.Field(i).Interface(), wantValue.Field(i).Interface()) {
-			fields = append(fields, gotValue.Type().Field(i).Name)
+			fields = append(fields, name)
 		}
 	}
 	return fields
+}
+
+// TestDiffEndKeyExpiry checks the key rule of diffEnd with no store. Only a
+// reference key whose expiry passed may be absent. Each other key change and
+// each other field change differs.
+func TestDiffEndKeyExpiry(t *testing.T) {
+	base := time.UnixMilli(1_000_000)
+	reference := v12End{Status: StatusCompleted, Store: storeState{
+		Keys:    map[string]string{"kept": "d1 0", "short": "d2 60000", "long": "d3 600000"},
+		SQL:     map[string]int64{"teams": 2},
+		Objects: map[string]string{"retained-v1/a": "o1"},
+	}}
+	afterShort, beforeShort := base.Add(61*time.Second), base.Add(30*time.Second)
+	for _, row := range []struct {
+		name   string
+		change func(end *v12End)
+		now    time.Time
+		want   []string
+	}{
+		{name: "equal", change: func(*v12End) {}, now: afterShort},
+		{name: "absent after its expiry", change: func(end *v12End) { delete(end.Store.Keys, "short") }, now: afterShort},
+		{name: "absent before its expiry", change: func(end *v12End) { delete(end.Store.Keys, "short") }, now: beforeShort, want: []string{"Store"}},
+		{name: "absent with no expiry", change: func(end *v12End) { delete(end.Store.Keys, "kept") }, now: afterShort, want: []string{"Store"}},
+		{name: "longer expiry absent", change: func(end *v12End) { delete(end.Store.Keys, "long") }, now: afterShort, want: []string{"Store"}},
+		{name: "changed value", change: func(end *v12End) { end.Store.Keys["kept"] = "d9 0" }, now: afterShort, want: []string{"Store"}},
+		{name: "changed expiry", change: func(end *v12End) { end.Store.Keys["long"] = "d3 600001" }, now: afterShort, want: []string{"Store"}},
+		{name: "extra key", change: func(end *v12End) { end.Store.Keys["extra"] = "d4 0" }, now: afterShort, want: []string{"Store"}},
+		{name: "SQL count", change: func(end *v12End) { end.Store.SQL["teams"] = 3 }, now: afterShort, want: []string{"Store"}},
+		{name: "object", change: func(end *v12End) { end.Store.Objects["retained-v1/b"] = "o2" }, now: afterShort, want: []string{"Store"}},
+		{name: "other field", change: func(end *v12End) { end.Status = StatusRunning }, now: afterShort, want: []string{"Status"}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			got := reference
+			got.Store = storeState{Keys: maps.Clone(reference.Store.Keys), SQL: maps.Clone(reference.Store.SQL), Objects: maps.Clone(reference.Store.Objects)}
+			row.change(&got)
+			if fields := diffEnd(got, reference, base, row.now); !slices.Equal(fields, row.want) {
+				t.Errorf("diffEnd = %v, want %v", fields, row.want)
+			}
+		})
+	}
 }
 
 // TestRunV12ResumesAfterExitAtEachStep exits a child process after each step's
@@ -270,7 +336,8 @@ func diffEnd(got, want v12End) []string {
 // bundle digest.
 //
 // Both runs reach approve and the completed status. Each row loads its own
-// fixture and runs within the fixture-expiry limit (finding 11).
+// fixture and compares relative expiries (finding 11). A fixture key whose
+// expiry passed during the row may be absent (finding 15).
 func TestRunV12ResumesAfterExitAtEachStep(t *testing.T) {
 	const operationID = "su5-resume"
 	var reference v12End
@@ -298,7 +365,7 @@ func TestRunV12ResumesAfterExitAtEachStep(t *testing.T) {
 			}
 			result, err := h.run(t, operationID)
 			got := h.end(t, base, result, err)
-			for _, field := range diffEnd(got, reference) {
+			for _, field := range diffEnd(got, reference, base, time.Now()) {
 				t.Errorf("after an exit at %s, %s differs:\n got %+v\nwant %+v", point, field,
 					reflect.ValueOf(got).FieldByName(field), reflect.ValueOf(reference).FieldByName(field))
 			}
