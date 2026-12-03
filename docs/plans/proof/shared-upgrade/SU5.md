@@ -293,8 +293,12 @@ reached that check, so it is unproven.
 
 ## Verification
 
-Part 2 commands ran in the worktree on HEAD `e38dbce1` (code) with the
-store variables set, unless the row says otherwise.
+Part 2 commands ran in the worktree with the store variables set, unless
+the row says otherwise. The `-run V12` run, the identity run, the no-fixture
+run, vet, lint, and the scripts ran on `e38dbce1`. The full plain run and
+the full `-race` run started on an uncommitted tree. That tree had the same
+content as `e38dbce1`: the two commits added it with no edit between. The
+`-run V12` run on `e38dbce1` covers each store-backed test of this lane.
 
 | Command | Result |
 |---|---|
@@ -325,6 +329,11 @@ does not show the blocker.
 `applyProof` after the reference check of the proof bundle, and the rollback
 of the layout move (`RollbackUpgradeLayout` with a receipt) have never
 executed. Each needs the fix.
+
+In `restBoundary`, the branch that applies a partial schema (the
+sql-schema Inspect gives pending) and the branch that refuses (any other
+state) have not executed. The test stops after a complete schema Apply, so
+only the witness branch runs.
 
 ## Findings that change the plan
 
@@ -374,4 +383,12 @@ executed. Each needs the fix.
     and runs for minutes loses them. Each test row loads the fixture with
     its own base time and compares relative expiries. The rollback test lets
     a key whose absolute expiry passed be absent. The proof and approve rows
-    must keep each row under one minute or use the same rule.
+    must keep each row under one minute or use the same rule. Under
+    `-race`, the longest row took 27.3 s.
+12. `team-rows-before.json` holds the `teams.record` of each team, not only
+    the teams with a budget. It has the same 256 MiB journal file bound as
+    `team-rows.json`. The write does not check the bound, but each read
+    does. Thus a deployment whose team rows are more than 256 MiB converts
+    once and then cannot resume convert or roll back. This lane did not
+    change the bound. A smaller snapshot (only the teams that
+    `UpgradeTeamBudgets` changes) is possible if the lead wants it.
