@@ -207,7 +207,7 @@ export function ProviderCredentialCard({
                     <h3 className="text-xs font-medium text-text-3">
                       Shared
                     </h3>
-                    <p className="mt-1 text-xs text-text-4">
+                    <p className="mt-1 text-xs text-text-3">
                       The operator&rsquo;s credentials. Every account&rsquo;s
                       requests can use them.
                     </p>
@@ -225,7 +225,7 @@ export function ProviderCredentialCard({
                         />
                       )}
                       {!envUsable && <SourcePill label="Not set" tone="neutral" />}
-                      <span className="ml-auto text-xs text-text-4">
+                      <span className="ml-auto text-xs text-text-3">
                         read-only · set where the gateway runs
                       </span>
                     </div>
@@ -248,7 +248,7 @@ export function ProviderCredentialCard({
                     <h3 className="text-xs font-medium text-text-3">
                       Accounts
                     </h3>
-                    <p className="mt-1 text-xs text-text-4">
+                    <p className="mt-1 text-xs text-text-3">
                       A credential an account brings for itself. It pays that
                       account&rsquo;s requests only, billed to the account
                       directly.
@@ -263,7 +263,7 @@ export function ProviderCredentialCard({
               </div>
             </SheetBody>
             <SheetFooter>
-              <p className="text-xs text-text-4">
+              <p className="text-xs text-text-3">
                             Each request uses the first usable source: shared environment,
                             then shared stored, then the account&rsquo;s own. An
                             account&rsquo;s strategy can prefer its own credential or refuse

@@ -34,7 +34,7 @@ async function applyWith(validate: () => Promise<{ valid?: boolean }>): Promise<
       />
     </QueryClientProvider>,
   );
-  fireEvent.change(screen.getByLabelText("api_key"), {
+  fireEvent.change(screen.getByLabelText(/^API key/), {
     target: { value: "placeholder-value" },
   });
   fireEvent.click(screen.getByText("Apply credential"));
@@ -60,4 +60,45 @@ test("a check that could not run reports its error", async () => {
     throw new Error("network down");
   });
   expect(text).toContain("Validation could not run: network down");
+});
+
+// Each credential field has a visible label in words, a required marker
+// when the catalog requires it, and a placeholder that is an example (the
+// catalog default) or nothing, never the field id.
+test("each credential field has a visible label, not an id placeholder", () => {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <CredentialApplyModal
+        title="Groq credential"
+        fields={[
+          { id: "api_key", kind: "secret", required: true },
+          {
+            id: "base_url",
+            kind: "config",
+            default: "https://api.example.invalid",
+            description: "Override the provider endpoint.",
+          },
+        ]}
+        apply={async () => ({})}
+        validate={async () => ({})}
+        onClose={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>("[role=dialog] input"));
+  expect(inputs).toHaveLength(2);
+  for (const input of inputs) {
+    const label = input.closest("label");
+    expect(label).toBeTruthy();
+    expect(input.getAttribute("aria-label")).toBeNull();
+    expect(input.placeholder).not.toMatch(/_/);
+  }
+  const key = screen.getByLabelText(/^API key/) as HTMLInputElement;
+  expect(key.getAttribute("aria-required")).toBe("true");
+  expect(key.placeholder).toBe("");
+  const base = screen.getByLabelText(/^Base URL/) as HTMLInputElement;
+  expect(base.placeholder).toBe("https://api.example.invalid");
+  expect(screen.getByText("Override the provider endpoint.")).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/api_key|base_url/);
 });
