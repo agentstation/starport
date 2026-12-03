@@ -86,7 +86,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - The Compose probe deadline is 90 seconds, and the macOS artifact upload retries one time (#537).
 - Each native test group gets a timeout inside the step deadline, so a hung test fails with output before the job limit. On windows-2025, CI logs runner resources each minute (#545).
-- CI uses fewer runners. A pull request that changes only documentation runs no Go test job, and one that also changes the console runs the native suite on ubuntu-24.04 alone. A push to `main` runs no race detector in the native suite and its shards. The nightly run keeps race on every platform and runs the macOS catalog package in four shards. Each release tag runs the complete CI with race before publication. A new workflow reruns a failed CI run whose job got no hosted runner.
+- CI uses fewer runners. A pull request that changes only documentation runs no Go test job, and one that also changes the console runs only the ubuntu-24.04 native job, without the catalog and application packages. A push to `main` runs no race detector in the native suite and its shards. The nightly run keeps race on every platform and runs the macOS catalog package in four shards. Each release tag runs the complete CI with race before publication. A new workflow reruns a failed CI run whose job got no hosted runner.
 
 ## v1.4.2
 

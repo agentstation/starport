@@ -114,7 +114,11 @@ jobs:
   test:
     name: Test (${{ matrix.runner }})
     # A docs scope skips this job. A console scope keeps ubuntu-24.04 alone:
-    # Go tests read no console/ file, and Build checks the console.
+    # Go tests read no console/ source except the route list that
+    # internal/console checks, and Build checks the console. 8 of 22 queued
+    # pull requests changed no Go file. In a console scope this job keeps the
+    # pull request split, and the catalog and application shards are skipped,
+    # so those two packages do not run.
     needs: [changes]
     if: needs.changes.outputs.scope != 'docs'
     runs-on: ${{ matrix.runner }}
@@ -131,8 +135,8 @@ jobs:
       # request (windows-11-arm, which has no race, took 36 against 39).
       STARPORT_RACE: ${{ ((needs.changes.outputs.race_all == 'true' && matrix.runner != 'windows-11-arm') || (github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04')) && '-race' || '' }}
       STARPORT_SPLIT_LINUX_RACE: ${{ (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && matrix.runner == 'ubuntu-24.04') && '1' || '0' }}
-      # With race on macos-15, the catalog package alone measured 3,153 s,
-      # and the Free plan runs at most 5 macOS jobs at a time. The
+      # With race on macos-15, the catalog package alone took more than
+      # 3,153 s, and the Free plan runs at most 5 macOS jobs at a time. The
       # macos-catalog-test shards run that package instead.
       STARPORT_SKIP_NATIVE_GROUPS: ${{ (matrix.runner == 'macos-15' && needs.changes.outputs.race_all == 'true') && 'catalog' || '' }}
     strategy:
@@ -318,6 +322,7 @@ jobs:
 
   linux-catalog-test:
     name: Catalog race test (ubuntu-24.04, ${{ matrix.shard }})
+    # A docs or console scope skips these Go test shards; see the changes job.
     needs: [changes]
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && needs.changes.outputs.scope == 'full'
     timeout-minutes: 40
@@ -343,6 +348,7 @@ jobs:
 
   linux-app-test:
     name: App race test (ubuntu-24.04, ${{ matrix.shard }})
+    # A docs or console scope skips these Go test shards; see the changes job.
     needs: [changes]
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && needs.changes.outputs.scope == 'full'
     timeout-minutes: 40
@@ -368,12 +374,14 @@ jobs:
 
   # The nightly run, a manual run, and a release call run the macos-15
   # catalog package under race in four shards, and the macos-15 test job
-  # skips that package. Unsharded, the package measured 3,153 s under race on
-  # macos-15, which held one of the 5 macOS slots of the Free plan for most of
-  # an hour. The finished tests of run 47067887757 split into 60, 956, 757,
-  # and 1,380 s across the four hash shards, so each shard stays well inside
-  # the 35 min Go timeout of scripts/app_shards.py. max-parallel 2 keeps this
-  # job and the macos-15 test job at 3 of the 5 macOS slots.
+  # skips that package. In run 47067887757, the unsharded package used its
+  # full 60 min budget under race on macos-15 and held one of the 5 macOS
+  # slots of the Free plan for that time. Its finished tests took 3,153 s, and
+  # they split into 60, 956, 757, and 1,380 s across the four hash shards.
+  # The unfinished tests add to shards 0, 1, and 2: one ran for 377 s in
+  # shard 1, and three parallel tests were paused. The largest known shard is
+  # about 66% of the 35 min Go timeout of scripts/app_shards.py. max-parallel
+  # 2 keeps this job and the macos-15 test job at 3 of the 5 macOS slots.
   macos-catalog-test:
     name: Catalog race test (macos-15, ${{ matrix.shard }})
     needs: [changes]
@@ -410,6 +418,9 @@ jobs:
 
   app-test:
     name: App test (windows-2025, ${{ matrix.shard }})
+    # A pull request without full-ci never runs these shards, and every other
+    # run has the full scope. The scope test states the rule of the changes
+    # job here too: no Go test job runs in a docs or console scope.
     needs: [changes]
     if: (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.changes.outputs.scope == 'full'
     timeout-minutes: 45
@@ -469,6 +480,9 @@ jobs:
 
   recovery-test:
     name: Recovery test (${{ matrix.runner }}, ${{ matrix.shard }})
+    # A pull request without full-ci never runs these shards, and every other
+    # run has the full scope. The scope test states the rule of the changes
+    # job here too: no Go test job runs in a docs or console scope.
     needs: [changes]
     if: (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.changes.outputs.scope == 'full'
     timeout-minutes: 45

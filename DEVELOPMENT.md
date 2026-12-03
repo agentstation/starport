@@ -131,12 +131,15 @@ mode of each CI run. Build fails unless that job passes.
 - A pull request without the `full-ci` label that changes only documentation
   or website files runs no Go test job. A Markdown file that a Go test reads,
   such as `README.md` or a page under `docs/site/generated/`, selects the
-  full scope. If the pull request also changes files under `console/`, the
-  native suite runs on Ubuntu AMD64 alone. Any other file selects the full
-  scope. `scripts/test-ci-changes.py` fails when a Go file reads a
-  documentation path that the classifier calls docs-only.
-- A push to `main` runs every job without the race detector, except the
-  targeted contract jobs that set `-race` themselves.
+  full scope. If the pull request also changes files under `console/`, only
+  the Ubuntu AMD64 native job runs. That job keeps the pull request split, and
+  the catalog and application shards do not run, so those two packages are not
+  tested. Any other file selects the full scope. `scripts/test-ci-changes.py`
+  fails when a Go file reads a documentation path that the classifier calls
+  docs-only.
+- A push to `main` runs the native suite and its application and recovery
+  shards without the race detector. The targeted contract jobs that set
+  `-race` themselves keep it.
 - The nightly schedule, a manual run, and the `Race Gate` of each release tag
   run the race detector on every platform that supports it. On macOS, the
   catalog package then runs in four race shards outside the native job.
