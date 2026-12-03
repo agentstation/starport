@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { contentRevision, listFiles, repoRoot, siteDir } from '../scripts/release-facts.mjs';
-import { docsUrl } from '../src/lib/docs-routes';
+import { AREAS, docsUrl } from '../src/lib/docs-routes';
 import { DocsSearch, SEARCH_INDEX_URL, SEARCH_OPTIONS, type SearchIndex, type SearchPage, type SearchText, searchTextUrl } from '../src/lib/docs-search';
 import { SOCIAL_CARD } from '../src/lib/social-card';
 
@@ -226,6 +226,45 @@ describe('site build', () => {
       expect(fact('starmap'), file).toBe(manifest.starmap_module_version);
       expect(fact('content'), file).toBe(manifest.content_revision.slice(0, 12));
     }
+  });
+
+  // The layout added a "Documentation" link above the page tree, whose root
+  // page has the same name, so the sidebar showed it twice and marked both.
+  it('gives every docs page one sidebar link to the docs home and one active item', () => {
+    for (const file of pageUrls().map(outputFile)) {
+      const html = readFileSync(file, 'utf8');
+      expect(html.match(/<a[^>]*>Documentation<\/a>/g) ?? [], file).toHaveLength(1);
+      expect(html.match(/data-active="true"/g) ?? [], file).toHaveLength(1);
+    }
+  });
+
+  it('gives every docs page and the 404 page a footer with the source, releases, and license links', () => {
+    for (const file of pageUrls().map(outputFile).concat(path.join(outDir, '404.html'))) {
+      const footer = readFileSync(file, 'utf8').match(/<footer[\s>][\s\S]*?<\/footer>/)?.[0] ?? '';
+      expect(footer, file).toContain('href="https://github.com/agentstation/starport"');
+      expect(footer, file).toContain('href="https://github.com/agentstation/starport/releases"');
+      expect(footer, file).toContain('href="https://github.com/agentstation/starport/blob/main/LICENSE"');
+    }
+  });
+
+  // The GitHub icon of the layout was an svg role="img" with no name (axe
+  // svg-img-alt), and the home layout header of the 404 page put links and
+  // blocks directly in a list (axe list).
+  it('gives no docs page or 404 page an unnamed image svg or the home layout header', () => {
+    for (const file of pageUrls().map(outputFile).concat(path.join(outDir, '404.html'))) {
+      const html = readFileSync(file, 'utf8');
+      const unnamed = (html.match(/<svg[^>]*role="img"[^>]*>/g) ?? []).filter((svg) => !/aria-label=|aria-labelledby=/.test(svg));
+      expect(unnamed, file).toEqual([]);
+      expect(html, file).not.toContain('id="nd-nav"');
+    }
+  });
+
+  it('gives the 404 page a search control and a link to each documentation section', () => {
+    const html = readFileSync(path.join(outDir, '404.html'), 'utf8');
+    expect(html).toContain('data-search-full');
+    expect(html).toContain('href="/docs"');
+    for (const area of AREAS) expect(html).toContain(`href="/docs/${area.slug}"`);
+    expect(AREAS.length).toBeGreaterThanOrEqual(4);
   });
 
   it('leaves no Markdown link and resolves every documentation anchor', () => {
