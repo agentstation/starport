@@ -66,6 +66,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 ### Site
 
 - Cmd+K and Ctrl+K open the docs search on the splash page (#559).
+- The splash journey loads after the first paint or on the first input, and a carry between chapters takes less than a second. With reduced motion, the nav marks the chapter on screen. On a phone, diagrams name the neighbours they cut, and the splash controls are at least 44 px (#582).
 
 ### Security
 
