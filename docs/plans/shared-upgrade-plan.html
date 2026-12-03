@@ -1372,7 +1372,10 @@
         <code>--unprefixed-valkey</code>) against the live stores at the
         closed boundary. Require that its KV record set equals the converted
         bundle, that the normal reference check passes, and that the
-        unprefixed keyspace digest equals the digest from step 1.</li>
+        unprefixed keyspace digest equals the digest from step 1. The proof
+        digest reads through the SU7b connection with an enumeration that
+        skips this deployment's namespace and its import barrier and refuses
+        any other namespaced key.</li>
       <li><code>approve</code>: call <code>Witness.ApproveUpgrade</code>
         (SU8) with the evidence
         <code>upgrade:&lt;path&gt;:&lt;converted digest&gt;:&lt;proof
@@ -2096,6 +2099,7 @@ is merged, and every ledger row is terminal.</code></pre>
         <tr><td>2026-12-03</td><td>SU4e</td><td>no-action</td><td>Census H4. The catalog prefixes copy. SU8 grants the first publication.</td></tr>
         <tr><td>2026-12-03</td><td>SU4a–SU4d, SU6, SU7b, SU8, SU10</td><td>started</td><td>Wave 2 lanes started. SU7b added from the SU2 finding. Converters are pure functions over <code>[]storage.TransferRecord</code>; data owned by another package arrives as a typed input.</td></tr>
         <tr><td>2026-12-03</td><td>SU6</td><td>decided</td><td>Gate: <code>backup create</code> and the populated restore claim refuse the receipt plus flat originals, so copy-only breaks the <code>proof</code> step (Invariant 1). SU6 now moves the objects with a persisted manifest and rolls back from the copies. No object-store work in <code>finish</code>.</td></tr>
+        <tr><td>2026-12-03</td><td>SU7b</td><td>decided</td><td>SU7b finding: after <code>install-kv</code>, the record source refuses this deployment's namespaced keys, so the <code>proof</code> digest needs a second enumeration that skips them (option a). The <code>fence</code> step keeps the strict enumeration.</td></tr>
       </tbody>
     </table>
   </section>
