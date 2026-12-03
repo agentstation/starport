@@ -22,7 +22,7 @@ export function QueryError({
   fix,
   variant = "framed",
 }: {
-  // what names the missing resource: "models", "sign-in options".
+  // what names the missing resource: "models", "access options".
   what: string;
   error?: unknown;
   // onRetry refetches the failed read, usually the query's refetch.

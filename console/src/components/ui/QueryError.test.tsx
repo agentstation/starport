@@ -64,10 +64,10 @@ describe("QueryError", () => {
 
   it("keeps the LoadFailed name as the inline layout", async () => {
     const refetch = vi.fn();
-    const alert = await renderInRouter(<LoadFailed what="sign-in options" error="offline" onRetry={refetch} />);
+    const alert = await renderInRouter(<LoadFailed what="access options" error="offline" onRetry={refetch} />);
 
     expect(alert.getAttribute("data-slot")).toBe("query-error");
-    expect(alert.textContent).toContain("Could not load sign-in options");
+    expect(alert.textContent).toContain("Could not load access options");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
