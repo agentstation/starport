@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -76,6 +77,16 @@ func newUpgradeValkeyFixture(t *testing.T, timeout time.Duration) *upgradeValkey
 }
 
 func compareTransferRecordKeys(a, b TransferRecord) int { return cmp.Compare(a.Key, b.Key) }
+
+// sortedRecordSet sorts records by key and removes repeated identical records.
+// SCAN can return a key twice. A repeated key with a different value stays and
+// fails the comparison.
+func sortedRecordSet(records []TransferRecord) []TransferRecord {
+	slices.SortFunc(records, compareTransferRecordKeys)
+	return slices.CompactFunc(records, func(a, b TransferRecord) bool {
+		return a.Key == b.Key && bytes.Equal(a.Value, b.Value) && a.ExpiresAtMillis == b.ExpiresAtMillis
+	})
+}
 
 // upgradeClientIDs reads CLIENT LIST on the observer connection, which is not
 // the upgrade connection, and returns the IDs of the upgrade-named clients.
@@ -153,7 +164,7 @@ func TestUpgradeValkeyReadsTheKeyspaceOnOneNamedConnection(t *testing.T) {
 		return nil
 	}))
 	require.Equal(t, id, checkUpgradeClientView(t, f, conn))
-	slices.SortFunc(records, compareTransferRecordKeys)
+	records = sortedRecordSet(records)
 	require.Equal(t, f.records, records)
 
 	// The upgrade source returns the same records as the backup capture source.
@@ -165,8 +176,7 @@ func TestUpgradeValkeyReadsTheKeyspaceOnOneNamedConnection(t *testing.T) {
 		return nil
 	}))
 	require.NoError(t, source.Close())
-	slices.SortFunc(captured, compareTransferRecordKeys)
-	require.Equal(t, captured, records)
+	require.Equal(t, sortedRecordSet(captured), records)
 
 	require.NoError(t, conn.Close())
 	closed = true
