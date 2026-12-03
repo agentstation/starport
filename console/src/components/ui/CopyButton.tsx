@@ -50,7 +50,7 @@ export function CopyButton({
             onClick={copy}
             aria-label={name}
             className={cn(
-              "flex h-7 shrink-0 items-center gap-1.5 rounded-xs px-1.5 text-xs transition-colors duration-150 ease-standard hover:bg-bg-hover",
+              "flex h-7 max-md:min-h-11 shrink-0 items-center gap-1.5 rounded-xs px-1.5 text-xs transition-colors duration-150 ease-standard hover:bg-bg-hover",
               copied ? "text-success" : "text-text-3 hover:text-text-2",
               className,
             )}

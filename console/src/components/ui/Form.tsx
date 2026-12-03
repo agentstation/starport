@@ -8,7 +8,7 @@ import { cloneElement, isValidElement, useId, type ReactNode } from "react";
 // control contract.
 
 export const INPUT_CLASS =
-  "h-9 rounded-sm border border-border-2 bg-bg-raised px-3 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 focus-visible:border-accent aria-invalid:border-error";
+  "h-9 max-md:min-h-11 rounded-sm border border-border-2 bg-bg-raised px-3 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 focus-visible:border-accent aria-invalid:border-error";
 
 export const TEXTAREA_CLASS =
   "rounded-sm border border-border-2 bg-bg-raised px-3 py-2 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 focus-visible:border-accent aria-invalid:border-error";
@@ -89,7 +89,7 @@ export function GhostButton({
     <button
       type="button"
       {...props}
-      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover disabled:opacity-50"
+      className="flex h-9 max-md:min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover disabled:opacity-50"
     >
       {children}
     </button>
@@ -97,7 +97,7 @@ export function GhostButton({
 }
 
 const PRIMARY_CLASS =
-  "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50";
+  "flex h-9 max-md:min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50";
 
 export function PrimaryButton({
   children,
@@ -138,7 +138,7 @@ export function DestructiveButton({
     <button
       type="button"
       {...props}
-      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-error px-4 text-sm font-medium text-error-ink transition-opacity duration-150 ease-standard hover:opacity-90 disabled:opacity-50"
+      className="flex h-9 max-md:min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-error px-4 text-sm font-medium text-error-ink transition-opacity duration-150 ease-standard hover:opacity-90 disabled:opacity-50"
     >
       {children}
     </button>
@@ -153,7 +153,7 @@ export function RowAction({
     <button
       type="button"
       {...props}
-      className="flex h-11 items-center rounded-xs px-2 text-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-2 disabled:opacity-50 sm:h-7"
+      className="flex h-7 max-md:h-11 items-center rounded-xs px-2 text-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-2 disabled:opacity-50"
     >
       {children}
     </button>

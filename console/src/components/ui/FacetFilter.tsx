@@ -108,7 +108,7 @@ export function FacetFilter({
     >
       <div
         className={cn(
-          "flex h-8 max-w-56 items-center rounded-sm border text-xs transition-colors duration-150 ease-standard",
+          "flex h-8 max-md:h-11 max-w-56 items-center rounded-sm border text-xs transition-colors duration-150 ease-standard",
           selected.length > 0 ? "border-border-3 bg-bg-raised text-text-1" : "border-border-1 bg-bg-panel text-text-2 hover:border-border-2",
         )}
       >
@@ -123,7 +123,7 @@ export function FacetFilter({
             type="button"
             aria-label={`Clear ${label} filter`}
             onClick={() => onChange([])}
-            className="flex h-full shrink-0 items-center pr-2 pl-0.5 text-text-3 outline-none hover:text-text-2 focus-visible:text-text-2"
+            className="flex h-full shrink-0 items-center pr-2 pl-0.5 text-text-3 max-md:min-w-11 max-md:justify-center max-md:px-0 outline-none hover:text-text-2 focus-visible:text-text-2"
           >
             <X className="size-3" />
           </button>
@@ -153,7 +153,7 @@ export function FacetFilter({
               }}
               placeholder={`Filter ${label.toLowerCase()}…`}
               aria-label={`Search ${label}`}
-              className="h-8 w-full bg-transparent text-xs text-text-1 outline-none placeholder:text-text-3"
+              className="h-8 max-md:h-11 w-full bg-transparent text-xs text-text-1 outline-none placeholder:text-text-3"
             />
           </div>
         )}
@@ -180,7 +180,7 @@ export function FacetFilter({
                 tabIndex={index === focused ? 0 : -1}
                 onFocus={() => setFocused(index)}
                 onClick={() => toggle(option.value)}
-                className="flex h-8 w-full items-center gap-2 rounded-xs px-2 text-left text-xs text-text-2 outline-none hover:bg-bg-hover focus-visible:bg-bg-hover"
+                className="flex h-8 max-md:min-h-11 w-full items-center gap-2 rounded-xs px-2 text-left text-xs text-text-2 outline-none hover:bg-bg-hover focus-visible:bg-bg-hover"
               >
                 <span
                   aria-hidden="true"
@@ -206,7 +206,7 @@ export function FacetFilter({
             <button
               type="button"
               onClick={() => onChange([])}
-              className="flex h-7 w-full items-center justify-center rounded-xs text-xs text-text-3 hover:bg-bg-hover hover:text-text-2"
+              className="flex h-7 max-md:min-h-11 w-full items-center justify-center rounded-xs text-xs text-text-3 hover:bg-bg-hover hover:text-text-2"
             >
               Clear
             </button>
