@@ -5,7 +5,9 @@ import {
   ApiError,
   identityProviders,
   isCredentialRejected,
+  READ_TIMEOUT_MS,
   request,
+  RequestTimeout,
   setApiKey,
   streamChat,
 } from "./api";
@@ -277,4 +279,63 @@ test("identity providers carry the operator's labels", async () => {
 
   vi.stubGlobal("fetch", answer({ providers: ["github"] }));
   expect(await identityProviders()).toEqual([{ name: "github" }]);
+});
+
+// hang answers nothing until the request's signal aborts, the way a browser
+// fetch rejects with the abort reason.
+function hang() {
+  return vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      }),
+  );
+}
+
+// A gateway that never answers a read must not hold a page in its skeleton.
+// The read fails with its own error at the bound, and the silence says
+// nothing about the credential.
+test("a read the gateway never answers fails with RequestTimeout at the bound", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", hang());
+    const read = request("/api/v1/models");
+    const settled = expect(read).rejects.toBeInstanceOf(RequestTimeout);
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    await settled;
+    expect(isCredentialRejected()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// A query the router cancelled is not a timeout: the caller's abort reaches
+// the fetch with its own reason.
+test("a caller abort ends a read as an abort, not a timeout", async () => {
+  vi.stubGlobal("fetch", hang());
+  const controller = new AbortController();
+  const read = request("/api/v1/models", { signal: controller.signal });
+  controller.abort(new DOMException("route left", "AbortError"));
+  const error = await read.catch((caught: unknown) => caught);
+  expect(error).not.toBeInstanceOf(RequestTimeout);
+  expect((error as DOMException).name).toBe("AbortError");
+});
+
+// A write has no bound: the console cannot know whether an abandoned write
+// landed, so it waits for the gateway's answer.
+test("a write is not bounded by the read timeout", async () => {
+  vi.useFakeTimers();
+  try {
+    const fetch = hang();
+    vi.stubGlobal("fetch", fetch);
+    let done = false;
+    void request("/api/v1/keys", { method: "POST", body: {} }).finally(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 2);
+    expect(done).toBe(false);
+    expect(fetch.mock.calls[0]?.[1]?.signal).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -267,6 +267,50 @@ async function parseError(response: Response): Promise<ApiError> {
 // the abort signal a query passes so a route change ends the request.
 export type ReadOptions = { signal?: AbortSignal };
 
+// READ_TIMEOUT_MS bounds one read. A gateway that never answers would hold a
+// page in its skeleton for good, so a read that outlives this bound fails
+// with RequestTimeout and the page draws its failed state with a retry. A
+// write has no bound here: a write the console abandoned may still land, so
+// its caller waits for the real answer.
+export const READ_TIMEOUT_MS = 15_000;
+
+// RequestTimeout is a read the gateway did not answer in time. It is not an
+// answer, so it says nothing about the credential, and a second identical
+// read would wait the same way, so no policy retries it.
+export class RequestTimeout extends Error {
+  constructor(readonly path: string) {
+    super(`The gateway did not answer within ${READ_TIMEOUT_MS / 1000} seconds.`);
+    this.name = "RequestTimeout";
+  }
+}
+
+// readSignal joins the caller's abort signal with the read bound. The caller
+// abort keeps its own reason, so a query that a route change cancelled is
+// never reported as a timeout.
+function readSignal(signal: AbortSignal | undefined): {
+  signal: AbortSignal;
+  timedOut: () => boolean;
+  release: () => void;
+} {
+  const controller = new AbortController();
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort();
+  }, READ_TIMEOUT_MS);
+  const forward = () => controller.abort(signal?.reason);
+  if (signal?.aborted) forward();
+  else signal?.addEventListener("abort", forward, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    release: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forward);
+    },
+  };
+}
+
 export async function request<T>(
   path: string,
   {
@@ -274,6 +318,24 @@ export async function request<T>(
     body,
     signal,
   }: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
+  if (method !== "GET") return send<T>(path, method, body, signal);
+  const bound = readSignal(signal);
+  try {
+    return await send<T>(path, method, body, bound.signal);
+  } catch (error) {
+    if (bound.timedOut()) throw new RequestTimeout(path);
+    throw error;
+  } finally {
+    bound.release();
+  }
+}
+
+async function send<T>(
+  path: string,
+  method: string,
+  body: unknown,
+  signal: AbortSignal | undefined,
 ): Promise<T> {
   const held = credential();
   const response = await fetch(path, {
