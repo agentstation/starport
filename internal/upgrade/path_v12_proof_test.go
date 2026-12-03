@@ -1,6 +1,7 @@
 package upgrade
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -72,14 +73,18 @@ func TestRunV12ProofRefusesChangedStores(t *testing.T) {
 			want: "the installed keyspace differs from the conversion",
 		},
 		{
-			name:   "source keyspace",
-			change: func(t *testing.T, h *v12Harness) { h.f.setKey(t, "su5:after-fence", []byte("a write that the fence missed")) },
-			want:   "the source keyspace changed after the fence",
+			name: "source keyspace",
+			change: func(t *testing.T, h *v12Harness) {
+				h.f.setKey(t, "su5:after-fence", []byte("a write that the fence missed"))
+			},
+			want: "the source keyspace changed after the fence",
 		},
 		{
-			name:   "extra flat object",
-			change: func(t *testing.T, h *v12Harness) { h.f.putObject(t, "su5-after-install", "an object that the fence missed") },
-			want:   "capture the proof: blob: backup found an unsupported object address",
+			name: "extra flat object",
+			change: func(t *testing.T, h *v12Harness) {
+				h.f.putObject(t, "su5-after-install", "an object that the fence missed")
+			},
+			want: "capture the proof: blob: backup found an unsupported object address",
 		},
 		{
 			name: "extra publication",
@@ -159,17 +164,37 @@ func TestRunV12ResumeRefusesDamagedProofBundle(t *testing.T) {
 // TestApproveV12Refusals covers the approve refusals that a run can reach and
 // the error branches of the approve functions.
 //
-// An authority record that another writer put in the namespace after proof
-// makes ApproveUpgrade refuse, and the witness stays closed. Before approve,
+// Before proof, applyApprove refuses, because the journal has no proof to
+// approve. After proof, applyApprove returns the error of a KV store that does
+// not open and of an incarnation read that the context stops. Before approve,
 // verifyApprove refuses, because the witness is not open with this approval.
 // A witness with no record for the deployment makes inspectApprove and the
-// finish gate return the read error.
+// finish gate return the read error. An authority record that another writer
+// put in the namespace after proof makes ApproveUpgrade refuse. The witness
+// stays closed after each refusal.
 func TestApproveV12Refusals(t *testing.T) {
 	const operationID = "su5-approve"
 	h := newV12Harness(t)
+	path := &v12Path{stores: h.stores}
+	runUntil(t, h.runner, func() (Result, error) { return h.run(t, operationID) }, "recorded:"+stepInstallFiles)
+	if _, err := path.applyApprove(t.Context(), h.operation(t, operationID)); err == nil || !strings.Contains(err.Error(), "no conversion and proof to approve") {
+		t.Errorf("apply approve before proof = %v; want the refusal", err)
+	}
+	h.closedWitness(t)
+
 	runUntil(t, h.runner, func() (Result, error) { return h.run(t, operationID) }, "recorded:"+stepProof)
 	operation := h.operation(t, operationID)
-	path := &v12Path{stores: h.stores}
+	unopened := h.stores
+	unopened.KV.DeploymentID = ""
+	if _, err := (&v12Path{stores: unopened}).applyApprove(t.Context(), operation); err == nil || !strings.Contains(err.Error(), "durable KV deployment identity") {
+		t.Errorf("apply approve with a KV store that does not open = %v; want the open error", err)
+	}
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := path.applyApprove(stopped, operation); !errors.Is(err, context.Canceled) {
+		t.Errorf("apply approve with a stopped context = %v; want %v from the incarnation read", err, context.Canceled)
+	}
+	h.closedWitness(t)
 
 	if err := path.verifyApprove(t.Context(), operation, nil); err == nil || !strings.Contains(err.Error(), "not open with this approval") {
 		t.Errorf("verify approve before approve = %v; want the refusal", err)
