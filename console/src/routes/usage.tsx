@@ -1051,13 +1051,16 @@ function UsagePage() {
           ))}
         </Select>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <span className="text-xs tabular-nums text-text-3">
-            {loading
-              ? "loading…"
-              : `${formatCount(records.length)}${suffix} requests · ${scope.data === "admin" ? "all keys" : "your key"}`}
-          </span>
+          {/* With no listing there is no count: a failed read is not zero rows. */}
+          {(loading || activity.data) && (
+            <span className="text-xs tabular-nums text-text-3">
+              {loading
+                ? "loading…"
+                : `${formatCount(records.length)}${suffix} requests · ${scope.data === "admin" ? "all keys" : "your key"}`}
+            </span>
+          )}
         <GhostButton
-          disabled={exporting !== null || loading}
+          disabled={exporting !== null || !activity.data}
           onClick={() => void exportRows("ndjson")}
           title="Download the filtered rows as NDJSON, one JSON record per line"
         >
@@ -1065,7 +1068,7 @@ function UsagePage() {
           {exporting === "ndjson" ? "Exporting…" : "Export NDJSON"}
         </GhostButton>
         <GhostButton
-          disabled={exporting !== null || loading}
+          disabled={exporting !== null || !activity.data}
           onClick={() => void exportRows("csv")}
           title="Download the filtered rows as CSV"
         >

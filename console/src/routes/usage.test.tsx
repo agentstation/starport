@@ -131,6 +131,9 @@ describe("usage page", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Could not load usage");
     expect(alert.textContent).toContain("database is locked");
+    // A failed read is not an empty window: no count, and nothing to export.
+    expect(screen.queryByText(/requests ·/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Export CSV" }).hasAttribute("disabled")).toBe(true);
 
     up = true;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
