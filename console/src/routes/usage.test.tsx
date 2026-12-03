@@ -140,6 +140,14 @@ describe("usage page", () => {
     await screen.findByText(/requests · all keys/);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getAllByTestId("usage-row")).toHaveLength(1);
+    // While the scope is unknown the retry asks the probe alone. The admin
+    // caller's own-key log is never read in its place.
+    const ownReads = vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([input]) => new URL(String(input), "http://localhost").pathname === "/api/v1/activity",
+      );
+    expect(ownReads).toHaveLength(0);
   });
 
   // A listing that fails after the probe answered is a failed read with a

@@ -810,9 +810,11 @@ function UsagePage() {
   const unconfigured =
     scope.data === "unconfigured" ||
     (readError instanceof ApiError && readError.status === 503);
+  // A refetch ignores `enabled`, so while the scope is unknown the retry
+  // asks the probe alone. The listing starts when the probe answers.
   const retry = () => {
-    if (scope.error) void scope.refetch();
-    void activity.refetch();
+    if (scope.data === undefined) void scope.refetch();
+    else void activity.refetch();
   };
 
   // Eagerly page in up to AUTO_PAGES so charts cover the window. Placeholder
