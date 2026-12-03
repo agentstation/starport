@@ -63,7 +63,7 @@ This table shows the common gateway refusals. It is not a full list.
 | `405` | `invalid_request_error` | `Method not allowed` | The route does not accept the HTTP method. |
 | `409` | `account_selection_required` | `Select an account with X-Starport-Account-ID` | A console session can use more than one account. Send the `X-Starport-Account-ID` header. |
 | `413` | `invalid_request_error` | `Request body is <n> bytes, above the <limit> byte limit` or `Request body is above the <limit> byte limit` | The body is larger than the limit. Refer to [Request limits](#request-limits). |
-| `429` | `rate_limit_error` | `Rate limit exceeded: <account or key> request limit` | A gateway request limit is full. The response has a `Retry-After` header. |
+| `429` | `rate_limit_error` | `Rate limit exceeded: <holder> request limit`. The holder is `account`, `key`, `deployment default key`, or `console session`. | The request limit of that holder is full. Refer to [Rate limits](#rate-limits). The response has a `Retry-After` header. |
 | `429` | `rate_limit_error` | `outstanding job limit exceeded: <n> outstanding jobs reach the <bound> outstanding job bound` | The account has the maximum number of open video jobs and batches. The response has no `Retry-After` header. Send the request again after a job ends. |
 | `503` | `service_unavailable` | `routing error for model <model>: ...` | No route can serve the request now. |
 | `503` | `server_error` | `The catalog is not available.` or `Authorization is temporarily unavailable` | The gateway cannot read the catalog or its key store. The response has a `Retry-After` header. |
@@ -89,6 +89,17 @@ Starport changes each provider failure into one status. The message comes from t
 
 Starport counts requests for each account and each key that has a request limit. If a key has no request limit of its own, the deployment default applies to the key. A team has no request limit. A team limit applies only to budgets.
 
+A console session counts on its own meter in place of the deployment default. One console page reads several resources, so the deployment default of a key would refuse an ordinary console session. The console session meter is ten times the deployment default and at least 600 requests a minute. All console sessions that run as one key share the meter, and the API requests of that key do not use it. A request limit on the key or on the account still applies to a console session.
+
+The `429` message names the meter that refused the request:
+
+| Holder in the message | Meter |
+| --- | --- |
+| `account` | The request limit of the account |
+| `key` | The request limit set on the key |
+| `deployment default key` | The deployment default, for a key with no request limit of its own |
+| `console session` | The console session meter |
+
 The tightest limit sets these response headers:
 
 | Header | Meaning |
@@ -96,7 +107,7 @@ The tightest limit sets these response headers:
 | `X-RateLimit-Limit` | The request limit of the window |
 | `X-RateLimit-Remaining` | The requests that remain in the window |
 | `X-RateLimit-Reset` | The end of the window, in Unix seconds |
-| `X-RateLimit-Scope` | `account` or `key` |
+| `X-RateLimit-Scope` | `account` or `key`. The deployment default and the console session meter report `key`. |
 | `Retry-After` | Seconds to wait. A `429` refusal from the gateway request limit adds it. |
 
 | Setting | Default |
