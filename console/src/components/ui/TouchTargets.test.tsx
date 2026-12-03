@@ -117,6 +117,7 @@ describe("touch targets below md", () => {
     const action = screen.getByRole("button", { name: "Revoke" });
     expect(action.className).toMatch(/(^| )h-7( |$)/);
     expect(action.className).toMatch(TALL);
+    expect(action.className).toMatch(WIDE);
     expect(action.className).not.toMatch(/(^| )sm:h-7/);
   });
 
