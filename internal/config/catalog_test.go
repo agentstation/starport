@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentstation/starmap/pkg/catalogs/artifact"
 )
 
 // TestRemovedCatalogVariableFailsStartup proves that every removed catalog
@@ -19,12 +21,15 @@ func TestRemovedCatalogVariableFailsStartup(t *testing.T) {
 		variable        string
 		value           string
 		wantReplacement string
+		// wantNamed is another control that the error must name.
+		wantNamed string
 	}{
 		{
 			name:            "refresh on start",
 			variable:        "STARPORT_CATALOG_REFRESH_ON_START",
 			value:           "true",
-			wantReplacement: "STARPORT_CATALOG_ACQUISITION_ENABLED",
+			wantReplacement: "STARPORT_CATALOG_SOURCE_STARTUP_POLICY",
+			wantNamed:       "STARPORT_CATALOG_SOURCE_REFRESH_MODE",
 		},
 		{
 			name:            "refresh interval",
@@ -78,6 +83,9 @@ func TestRemovedCatalogVariableFailsStartup(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), test.wantReplacement) {
 				t.Fatalf("startup error does not name %q", test.wantReplacement)
+			}
+			if !strings.Contains(err.Error(), test.wantNamed) {
+				t.Fatalf("startup error does not name %q", test.wantNamed)
 			}
 		})
 	}
@@ -151,7 +159,7 @@ func TestCatalogConfigRefusesUnusableSettings(t *testing.T) {
 		return CatalogConfig{
 			Source:              CatalogSourcePublic,
 			SourceRepository:    DefaultCatalogSourceRepository,
-			SourceChannel:       DefaultCatalogSourceChannel,
+			SourceChannel:       artifact.PublicationChannelName,
 			SourcePollInterval:  time.Hour,
 			SourceStartupPolicy: CatalogStartupPreferSource,
 			SourceMaxAge:        6 * time.Hour,

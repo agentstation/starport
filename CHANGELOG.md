@@ -30,6 +30,13 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - Each record stores the TCP peer address and the User-Agent (#542).
 - Upgrade all replicas together. An older replica writes records that break the chain (#542).
 
+### Configuration authority
+
+- A reused operation ID with a changed source credential gets `ErrOperationConflict`, and nothing is written. Before, the retry could look the same as the first request, because the public checksum leaves secrets out (#560).
+- The error for the removed `STARPORT_CATALOG_REFRESH_ON_START` names `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` and `STARPORT_CATALOG_SOURCE_REFRESH_MODE` (#560).
+- The fleet retention capacity error no longer names a "run collection" action, because no such action exists (#560).
+- `config show` and `config validate` help says that they read the local configuration input (#560).
+
 ### Shared storage
 
 - A Valkey failover test measures budgets and rate limits across a primary promotion. Budgets had no overspend. A rate limit of 20 admitted 28 (#540).

@@ -615,11 +615,11 @@ starport config apply --resume "<operation-id>"
 ```
 
 Each command prints the operation ID, and generates one when `--operation` is
-absent. A reused operation ID with changed non-credential values refuses. The
-checksum excludes credentials, so a credential-only change under a reused
-operation ID commits nothing. It returns the earlier revision while that
-revision is the head, and it refuses after a later revision. Use a new
-operation ID for a credential change.
+absent. A reused operation ID with changed values refuses and commits nothing.
+This includes a change to a source credential only: the checksum excludes
+credentials, so the command compares the stored values. A retry with the same
+values returns the earlier revision while that revision is the head, and it
+refuses after a later revision. Use a new operation ID for each change.
 
 To roll back, apply the previous values. The rollback is a new revision.
 
@@ -1160,7 +1160,7 @@ name has no runtime alias. Startup fails and names the replacement.
 
 | Removed name | Replacement | Reason |
 | --- | --- | --- |
-| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_ACQUISITION_ENABLED` | The startup policy and the refresh mode decide the startup read. |
+| `STARPORT_CATALOG_REFRESH_ON_START` | `STARPORT_CATALOG_SOURCE_STARTUP_POLICY` | The source startup policy and `STARPORT_CATALOG_SOURCE_REFRESH_MODE` decide the startup source read. An offline network mode or a generation pin prevents it. |
 | `STARPORT_CATALOG_REFRESH_INTERVAL` | `STARPORT_CATALOG_ACQUISITION_INTERVAL` | Provider observation owns its own schedule. |
 | `STARPORT_CATALOG_REMOTE_URL` | `STARPORT_CATALOG_SOURCE_URL` | One source setting replaces the local and remote choice. |
 | `STARPORT_CATALOG_REMOTE_API_KEY` | `STARPORT_CATALOG_SOURCE_API_KEY` | One source setting replaces the local and remote choice. |
