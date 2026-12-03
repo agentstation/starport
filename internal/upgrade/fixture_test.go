@@ -66,6 +66,14 @@ type fixtureObject struct {
 // names. It skips as UNVERIFIED when the fixture or a store is not configured.
 func loadUpgradeFixture(t *testing.T) upgradeFixture {
 	t.Helper()
+	return loadUpgradeFixtureAt(t, time.Now())
+}
+
+// loadUpgradeFixtureAt loads the fixture with each expiry at base plus the
+// fixture's remaining time to live. Two loads with one base hold equal
+// absolute expiries, so their runs can compare.
+func loadUpgradeFixtureAt(t *testing.T, base time.Time) upgradeFixture {
+	t.Helper()
 	names := []string{"STARPORT_UPGRADE_FIXTURE", "TEST_POSTGRES_URL", "TEST_VALKEY_URL", "TEST_BLOB_S3_ENDPOINT", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"}
 	values := map[string]string{}
 	for _, name := range names {
@@ -86,7 +94,7 @@ func loadUpgradeFixture(t *testing.T) upgradeFixture {
 	f.masterKey = fixtureMasterKey(t, f.dir)
 	f.postgresURL = postgresDatabase(t, values["TEST_POSTGRES_URL"])
 	loadFixtureSQL(t, f.postgresURL, filepath.Join(f.dir, "sql", "dump.sql"))
-	f.keys = loadFixtureKV(t, f.valkeyURL, filepath.Join(f.dir, "kv.jsonl"))
+	f.keys = loadFixtureKV(t, f.valkeyURL, filepath.Join(f.dir, "kv.jsonl"), base)
 	f.objects = loadFixtureObjects(t, f, filepath.Join(f.dir, "objects"))
 	return f
 }
@@ -162,9 +170,10 @@ func loadFixtureSQL(t *testing.T, address, path string) {
 	}
 }
 
-// loadFixtureKV empties fixtureDatabase and writes each string record with its
-// remaining time to live. It returns the number of records.
-func loadFixtureKV(t *testing.T, address, path string) int {
+// loadFixtureKV empties fixtureDatabase and writes each string record. A record
+// with a time to live expires at base plus that time. It returns the number of
+// records.
+func loadFixtureKV(t *testing.T, address, path string, base time.Time) int {
 	t.Helper()
 	client := openValkey(t, address, "su5-fixture", fixtureDatabase)
 	defer client.Close()
@@ -196,7 +205,7 @@ func loadFixtureKV(t *testing.T, address, path string) int {
 		command := client.B().Set().Key(record.Key).Value(valkey.BinaryString(record.Value))
 		var err error
 		if record.PTTL > 0 {
-			err = client.Do(ctx, command.PxMilliseconds(record.PTTL).Build()).Error()
+			err = client.Do(ctx, command.Pxat(base.Add(time.Duration(record.PTTL)*time.Millisecond)).Build()).Error()
 		} else {
 			err = client.Do(ctx, command.Build()).Error()
 		}
@@ -467,4 +476,40 @@ func TestFixtureV12FileBytesReadableAfterLayout(t *testing.T) {
 			t.Errorf("ReadPublished %s after the layout move = %d bytes, %v", name, len(got), err)
 		}
 	}
+}
+
+// teamState is the team budget state that the convert step changes: each
+// team_budget_origins row and each teams record.
+type teamState struct {
+	Origins map[string]string
+	Records map[string]string
+}
+
+// teams returns the team budget state. Origins is nil when
+// team_budget_origins does not exist.
+func (f upgradeFixture) teams(t *testing.T) teamState {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), f.postgresURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	rows, err := conn.Query(t.Context(), `SELECT id, revision, record FROM teams`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := map[string]string{}
+	for rows.Next() {
+		var id string
+		var revision int64
+		var record []byte
+		if err := rows.Scan(&id, &revision, &record); err != nil {
+			t.Fatal(err)
+		}
+		records[id] = fmt.Sprintf("%d %s", revision, record)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return teamState{Origins: f.teamOrigins(t), Records: records}
 }

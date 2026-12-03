@@ -38,9 +38,29 @@ type v12Harness struct {
 
 func newV12Harness(t *testing.T) *v12Harness {
 	t.Helper()
-	f := loadUpgradeFixture(t)
-	h := &v12Harness{f: f, root: filepath.Join(t.TempDir(), "journal")}
-	h.stores = openV12Stores(t, f)
+	return newV12HarnessAt(t, time.Now())
+}
+
+// newV12HarnessAt loads the fixture with its expiries at base and opens the
+// tool's stores.
+func newV12HarnessAt(t *testing.T, base time.Time) *v12Harness {
+	t.Helper()
+	h := loadV12Harness(t, base)
+	h.open(t)
+	return h
+}
+
+// loadV12Harness loads the fixture and opens no store. A child process can
+// then run the tool alone, because the fence refuses a second tool client.
+func loadV12Harness(t *testing.T, base time.Time) *v12Harness {
+	t.Helper()
+	return &v12Harness{f: loadUpgradeFixtureAt(t, base), root: filepath.Join(t.TempDir(), "journal")}
+}
+
+// open opens the tool's stores and a runner over the production registry.
+func (h *v12Harness) open(t *testing.T) {
+	t.Helper()
+	h.stores = openV12Stores(t, h.f)
 	registry, err := Registered(h.stores)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +68,6 @@ func newV12Harness(t *testing.T) *v12Harness {
 	if h.runner, err = NewRunner(registry, h.stores.Observe); err != nil {
 		t.Fatal(err)
 	}
-	return h
 }
 
 // openV12Stores opens the tool's stores the way the command does: one SQL
