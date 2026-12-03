@@ -1363,9 +1363,11 @@
         Valkey database, verify them, then remove the barrier. A write
         creates a key or accepts an equal value. Unprefixed keys stay in
         place.</li>
-      <li><code>install-files</code>: verify that each object name is a
-        SHA-256 key and that each file record has its object. Then write
-        the layout receipt.</li>
+      <li><code>install-files</code>: verify that each file record has its
+        object. Plan the object move with <code>PlanUpgradeLayout</code>,
+        persist the manifest in the journal, then run
+        <code>UpgradeLayout</code> (SU6), which moves each flat object to
+        its portable address and writes the layout receipt.</li>
       <li><code>proof</code>: run the normal capture (namespaced, no
         <code>--unprefixed-valkey</code>) against the live stores at the
         closed boundary. Require that its KV record set equals the converted
@@ -1434,7 +1436,8 @@
       <li><strong>Rollback.</strong> <code>rollback</code> is permitted
         before <code>approve</code> only. It deletes the namespaced keys
         that the journal lists and the layout receipt that the upgrade
-        wrote. It keeps the forward SQL schema and the closed record, which
+        wrote, and moves the flat objects back from their copies with the
+        persisted manifest. It keeps the forward SQL schema and the closed record, which
         v1.2.1 ignores (facts 2 and 3, H3). After <code>approve</code>,
         rollback needs the operator's dumps from before the upgrade.
         Rollback also closes its operation in the journal. After a rollback,
@@ -1834,15 +1837,23 @@
       <li><strong>Steps:</strong> export <code>UpgradeLayout</code> for the
         object store only (census H5: the filesystem store needs nothing).
         It lists the prefix, maps each flat v1.2.1 object with the existing
-        <code>legacyBlobAddress</code>, copies it to its address (it does
-        not move it, so v1.2.1 can read it after a rollback), refuses any
-        other object name, and writes the receipt with
-        <code>IfNoneMatch</code>. Export <code>RemoveUpgradeLayout</code>
-        for rollback and <code>FinishUpgradeLayout</code>, which deletes
-        each flat original whose digest equals its copy, for
-        <code>finish</code>. First check that the store and
-        <code>backup create</code> accept the receipt plus the flat
-        objects.</li>
+        <code>legacyBlobAddress</code>, and refuses any other object name.
+        It moves each object: <code>PlanUpgradeLayout</code> returns a
+        manifest (name, address, size, SHA-256), the caller persists it in
+        the journal before the first delete, and
+        <code>UpgradeLayout</code> copies and verifies each object, writes
+        the receipt with <code>IfNoneMatch</code>, and then deletes each
+        flat original. <code>RollbackUpgradeLayout</code> copies each flat
+        original back from its copy and then deletes the copies and the
+        receipt. After <code>approve</code> the move is final, so
+        <code>finish</code> has nothing to do in the object store.<br><em>Lead
+        decision 2026-12-03 (SU6 gate): copy-only failed, because
+        <code>blob.Backup</code> and the populated restore claim refuse a
+        prefix that holds flat originals, and the <code>proof</code> step
+        runs that unchanged capture before <code>approve</code>. A sibling
+        rollback prefix is not general, because an empty configured prefix
+        is legal. <code>blobAddress</code> hashes the key, so the manifest
+        carries the flat names.</em></li>
       <li><strong>Acceptance:</strong> after <code>UpgradeLayout</code> on
         the fixture, <code>checkPopulatedLayout</code> returns nil. A
         foreign object refuses. A second call changes nothing.</li>
@@ -2084,6 +2095,7 @@ is merged, and every ledger row is terminal.</code></pre>
         <tr><td>2026-12-03</td><td>SU0, SU1, SU2, SU3, SU7</td><td>in review</td><td>PRs #564–#567. Pre-PR review clean on each. Lead service-test run for #565 and #567: 40 pass, 0 skip. Census: H3, H4, H6 confirmed; H1 refuted for files, jobs, and batches; H2 refuted; H5 refuted (object store only).</td></tr>
         <tr><td>2026-12-03</td><td>SU4e</td><td>no-action</td><td>Census H4. The catalog prefixes copy. SU8 grants the first publication.</td></tr>
         <tr><td>2026-12-03</td><td>SU4a–SU4d, SU6, SU7b, SU8, SU10</td><td>started</td><td>Wave 2 lanes started. SU7b added from the SU2 finding. Converters are pure functions over <code>[]storage.TransferRecord</code>; data owned by another package arrives as a typed input.</td></tr>
+        <tr><td>2026-12-03</td><td>SU6</td><td>decided</td><td>Gate: <code>backup create</code> and the populated restore claim refuse the receipt plus flat originals, so copy-only breaks the <code>proof</code> step (Invariant 1). SU6 now moves the objects with a persisted manifest and rolls back from the copies. No object-store work in <code>finish</code>.</td></tr>
       </tbody>
     </table>
   </section>
