@@ -1106,10 +1106,10 @@
     <table>
       <thead><tr><th>Field</th><th>Current state</th></tr></thead>
       <tbody>
-        <tr><td>Next action</td><td>The owner answers the questions in <a href="#owner-questions">Owner questions</a>. Then the lead promotes this plan to <code>active</code> and starts <a href="#SU0">SU0</a>.</td></tr>
-        <tr><td>In progress</td><td>None. This plan is <code>proposed</code>.</td></tr>
-        <tr><td>Worktree</td><td>Design only: <code>.worktrees/upgrade-design</code> on <code>codex/upgrade-design</code>. No implementation worktree exists.</td></tr>
-        <tr><td>Verification</td><td>None. No implementation started.</td></tr>
+        <tr><td>Next action</td><td>The owner answers the questions in <a href="#owner-questions">Owner questions</a>. Then the lead promotes this plan to <code>active</code>. Wave 1 runs now because no owner answer changes it. Wave 2 (<a href="#SU4a">SU4a</a>–<a href="#SU4e">SU4e</a>, <a href="#SU6">SU6</a>, <a href="#SU10">SU10</a>) starts after SU1 and SU3 report.</td></tr>
+        <tr><td>In progress</td><td>Wave 1, started 2026-12-02 by the lead: <a href="#SU1">SU1</a> with <a href="#SU0">SU0</a> folded in (<code>codex/su1-fixture</code>), <a href="#SU2">SU2</a> (<code>codex/su2-runner</code>), <a href="#SU3">SU3</a> (<code>codex/su3-sql-source</code>), and <a href="#SU7">SU7</a> (<code>codex/su7-namespace</code>). Each lane writes only its own files and its own proof file. The lead owns this ledger.</td></tr>
+        <tr><td>Worktree</td><td>Each lane uses <code>.worktrees/&lt;branch suffix&gt;</code>. The plan itself is on <code>codex/upgrade-design</code>.</td></tr>
+        <tr><td>Verification</td><td>None yet. SU1 tests H3 and H6 first, because the rollback claim and the <code>proof</code> step depend on them.</td></tr>
         <tr><td>Running processes</td><td>None.</td></tr>
         <tr><td>Required reads</td><td><a href="#design">Design</a>, <a href="#contract">Upgrade contract</a>, <a href="#invariants">Invariants</a>, and the task block of each task you start.</td></tr>
         <tr><td>Unresolved</td><td>Q1 to Q7 in <a href="#owner-questions">Owner questions</a>. Q1 blocks <a href="#SU8">SU8</a>. Q2 blocks <a href="#SU4b">SU4b</a>. Q4 blocks <a href="#SU9">SU9</a>.</td></tr>
@@ -1436,7 +1436,15 @@
         that the journal lists and the layout receipt that the upgrade
         wrote. It keeps the forward SQL schema and the closed record, which
         v1.2.1 ignores (facts 2 and 3, H3). After <code>approve</code>,
-        rollback needs the operator's dumps from before the upgrade.</li>
+        rollback needs the operator's dumps from before the upgrade.
+        Rollback also closes its operation in the journal. After a rollback,
+        v1.2.1 can write again, so a later upgrade must use a new operation
+        ID. It must not reuse the old capture. The rolled-back fingerprint
+        (migrations through 0015, a closed epoch-1 record, no
+        <code>{starport:</code> key, and no layout receipt) is a second
+        source fingerprint that the v1.2 path accepts. A resume of the
+        rolled-back operation refuses and names the new-operation
+        command.</li>
       <li><strong>Final proof.</strong> The <code>proof</code> step result
         is the evidence that <code>approve</code> binds.</li>
     </ul>
@@ -1546,10 +1554,10 @@
         <tr><th>ID</th><th>Task</th><th>Status</th><th>Evidence</th></tr>
       </thead>
       <tbody>
-        <tr id="SU0" data-status="todo"><td>SU0</td><td>Baseline: create the proof root and record fail-before evidence. No production change.</td><td><code>todo</code></td><td></td></tr>
-        <tr id="SU1" data-status="todo"><td>SU1</td><td>Fixture builder and census: build v1.2.1, seed through its API, classify each key prefix, and test H1–H6. Depends on SU0.</td><td><code>todo</code></td><td></td></tr>
-        <tr id="SU2" data-status="todo"><td>SU2</td><td>Contract and runner in <code>internal/upgrade</code>: fingerprint, path registry, step runner, journal, fence. Depends on SU0.</td><td><code>todo</code></td><td></td></tr>
-        <tr id="SU3" data-status="todo"><td>SU3</td><td>SQL source fingerprint and schema step in <code>internal/sqlstore</code>. Depends on SU0.</td><td><code>todo</code></td><td></td></tr>
+        <tr id="SU0" data-status="in_progress"><td>SU0</td><td>Baseline: create the proof root and record fail-before evidence. No production change.</td><td><code>in_progress</code></td><td>Lead delegate lane, branch <code>codex/su1-fixture (folded into SU1)</code>.</td></tr>
+        <tr id="SU1" data-status="in_progress"><td>SU1</td><td>Fixture builder and census: build v1.2.1, seed through its API, classify each key prefix, and test H1–H6. Depends on SU0.</td><td><code>in_progress</code></td><td>Lead delegate lane, branch <code>codex/su1-fixture</code>.</td></tr>
+        <tr id="SU2" data-status="in_progress"><td>SU2</td><td>Contract and runner in <code>internal/upgrade</code>: fingerprint, path registry, step runner, journal, fence. Depends on SU0.</td><td><code>in_progress</code></td><td>Lead delegate lane, branch <code>codex/su2-runner</code>.</td></tr>
+        <tr id="SU3" data-status="in_progress"><td>SU3</td><td>SQL source fingerprint and schema step in <code>internal/sqlstore</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>Lead delegate lane, branch <code>codex/su3-sql-source</code>.</td></tr>
         <tr id="SU4a" data-status="todo"><td>SU4a</td><td>Stored-byte converter in <code>internal/limits/storedbytes</code>. Depends on SU1.</td><td><code>todo</code></td><td></td></tr>
         <tr id="SU4b" data-status="blocked(Q2 opening balance)"><td>SU4b</td><td>Budget history converters for the account, key, and team scopes in <code>internal/limits/reservation</code>, <code>internal/account</code>, <code>internal/apikey</code>, and <code>internal/identity</code>. Depends on SU1 and Q2.</td><td><code>blocked(Q2 opening balance)</code></td><td>Waits on the owner answer to Q2.</td></tr>
         <tr id="SU4c" data-status="todo"><td>SU4c</td><td>Job, batch, and job-slot converters in <code>internal/jobs</code> and <code>internal/limits/jobslots</code>. May close <code>no-action</code> on SU1 evidence. Depends on SU1.</td><td><code>todo</code></td><td></td></tr>
@@ -1557,7 +1565,7 @@
         <tr id="SU4e" data-status="todo"><td>SU4e</td><td>Catalog record decision and converter in <code>internal/catalog</code>. Depends on SU1.</td><td><code>todo</code></td><td></td></tr>
         <tr id="SU5" data-status="todo"><td>SU5</td><td>The v1.2 path: step wiring, prefix table, convert, proof, and approve steps. Depends on SU2, SU3, SU4a–SU4e, SU6, SU7, SU8.</td><td><code>todo</code></td><td></td></tr>
         <tr id="SU6" data-status="todo"><td>SU6</td><td>File layout adoption in <code>internal/blob</code>. Depends on SU1.</td><td><code>todo</code></td><td></td></tr>
-        <tr id="SU7" data-status="todo"><td>SU7</td><td>Namespace install, rollback delete, and finish delete in <code>internal/storage</code>. Depends on SU0.</td><td><code>todo</code></td><td></td></tr>
+        <tr id="SU7" data-status="in_progress"><td>SU7</td><td>Namespace install, rollback delete, and finish delete in <code>internal/storage</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>Lead delegate lane, branch <code>codex/su7-namespace</code>.</td></tr>
         <tr id="SU8" data-status="blocked(Q1 first catalog grant)"><td>SU8</td><td>Upgrade approval with the first catalog grant in <code>internal/recovery</code>. Depends on Q1 and SU0. Closes <code>no-action</code> if SU4e yields a fleet head.</td><td><code>blocked(Q1 first catalog grant)</code></td><td>Waits on the owner answer to Q1.</td></tr>
         <tr id="SU9" data-status="blocked(Q4 command surface)"><td>SU9</td><td>CLI in <code>internal/cli/upgrade.go</code> and app composition in <code>internal/app/upgrade.go</code>. Depends on SU5, SU8, and Q4.</td><td><code>blocked(Q4 command surface)</code></td><td>Waits on the owner answer to Q4.</td></tr>
         <tr id="SU10" data-status="todo"><td>SU10</td><td>Startup refusal: a current gateway refuses a v1.2 schema, a partly upgraded schema, and a closed epoch-1 record before <code>Migrate</code>. Depends on SU3.</td><td><code>todo</code></td><td></td></tr>
@@ -1948,10 +1956,14 @@
         <code>backup create</code> and <code>backup verify</code>. 4. Start a
         current gateway. Check a key login, a file download, a credential
         decrypt, and a budget refusal. 5. In a second run, roll back before
-        <code>approve</code> and start v1.2.1 again.</li>
+        <code>approve</code> and start v1.2.1 again. Write one new record
+        through v1.2.1, stop it, and upgrade again with a new operation ID.</li>
       <li><strong>Acceptance:</strong> the CI step passes on PostgreSQL,
         Valkey, and MinIO. The rollback run serves the seeded records from
-        v1.2.1.</li>
+        v1.2.1. The second upgrade after the rollback reaches
+        <code>approve</code>, and the gateway serves the record that v1.2.1
+        wrote after the rollback. A resume of the rolled-back operation
+        refuses.</li>
       <li><strong>Fail-before:</strong> the test fails at baseline at
         <code>backup close</code>.</li>
       <li><strong>Verification:</strong> the CI job, and <code>bash
