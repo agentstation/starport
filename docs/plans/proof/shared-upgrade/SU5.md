@@ -409,7 +409,32 @@ status does not become `rolled-back`.
 
 ## Verification
 
-VERIFICATION_PENDING
+The commands ran on `942c49a5` in the worktree, with the store variables set
+unless the row says otherwise. The next commit changes only this record.
+The counts are `--- PASS` lines: the first number counts top-level tests,
+and the number in parentheses also counts subtests.
+
+| Command | Result |
+|---|---|
+| `go test ./internal/upgrade -count=1 -timeout 30m -v` | exit 0, 448.3 s: 49 pass (107), 0 fail, 1 skip (`TestV12ExitChild`) |
+| same with `-race` | exit 0, 1045.9 s: 49 pass (107), 0 fail, 1 skip, no data race |
+| `go test ./internal/blob ./internal/identity -count=1 -timeout 20m -v` | exit 0: blob 87 pass (272), 0 skip; identity 80 pass (203), 8 MySQL subtests skip as `UNVERIFIED` (no MySQL store) |
+| `go test ./internal/upgrade -count=1 -timeout 10m -v` with no fixture and no store variable | exit 0: 30 pass (45), 20 skip (58), 57 of them `UNVERIFIED` (the other one is `TestV12ExitChild`) |
+| `go vet ./internal/upgrade/... ./internal/identity/...` | exit 0 |
+| `make lint` | exit 0, 0 issues |
+| `bash scripts/verify-package-layout.sh` | exit 0 |
+| `bash scripts/verify-dependency-direction.sh` | exit 0, 6 passed |
+| `bash scripts/verify-doc-links.sh` | exit 0 |
+| `bash scripts/verify-credential-sharing.sh` | exit 0, 23 passed |
+| `bash scripts/verify-enterprise-readiness.sh` | exit 0, 33 passed |
+
+Row times: under `-race`, the longest resume row took 18.2 s. The longest
+rollback row took 69.3 s (`recorded:install-kv`), because each rollback row
+also runs a new operation to approve. Its key checks let a key whose
+absolute expiry passed be absent (finding 11), so the time does not change
+the result.
+
+Free disk stayed above 65 GiB during the runs.
 
 ### Code that no test runs
 
