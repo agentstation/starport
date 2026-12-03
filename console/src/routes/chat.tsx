@@ -826,7 +826,7 @@ function ChatPage() {
                         type="button"
                         onClick={() => send(prompt)}
                         disabled={!model}
-                        className="rounded-md border border-border-1 px-3 py-2.5 text-left text-sm text-text-2 transition-colors duration-150 ease-standard hover:border-border-2 hover:bg-bg-hover hover:text-text-1 disabled:opacity-50"
+                        className="rounded-md border border-border-1 px-3 py-2.5 text-left text-sm text-text-2 transition-colors duration-150 ease-standard hover:border-border-2 hover:bg-bg-hover hover:text-text-1 disabled:opacity-50 max-md:min-h-11"
                       >
                         {prompt}
                       </button>

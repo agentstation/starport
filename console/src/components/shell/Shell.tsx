@@ -126,14 +126,15 @@ function StarMark() {
 
 // FOOTER_ITEM matches the nav-item geometry exactly (h-9, px-3,
 // gap-2.5, 16px icons), so the collapsed rail reads as one aligned
-// icon column from top to bottom.
+// icon column from top to bottom. In the phone sheet a footer item takes
+// the nav row's 44 px height, as a nav item does.
 const FOOTER_ITEM =
   "flex h-9 items-center gap-2.5 rounded-sm px-3 text-base text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-2";
 
 // The toggle names the state the console is in — the icon and label
 // both read as "this is the current theme" — and clicking it flips to
 // the other one. Showing the target instead reads as a wrong status.
-function ThemeToggle({ collapsed }: { collapsed: boolean }) {
+function ThemeToggle({ collapsed, inSheet }: { collapsed: boolean; inSheet: boolean }) {
   const theme = useSyncExternalStore(onThemeChange, appliedTheme);
   const flip = () => {
     setTheme(theme === "dark" ? "light" : "dark");
@@ -148,7 +149,7 @@ function ThemeToggle({ collapsed }: { collapsed: boolean }) {
             type="button"
             onClick={flip}
             aria-label={theme === "dark" ? "Dark theme — switch to light" : "Light theme — switch to dark"}
-            className={cn(FOOTER_ITEM, collapsed && "justify-center px-0")}
+            className={cn(FOOTER_ITEM, inSheet && "h-11", collapsed && "justify-center px-0")}
           />
         }
       >
@@ -370,12 +371,12 @@ function SidebarBody({
 
       <div className={cn("flex flex-col gap-0.5 border-t border-border-1 p-2", inSheet && "mt-auto")}>
         <GatewayStatus collapsed={collapsed} />
-        <ThemeToggle collapsed={collapsed} />
+        <ThemeToggle collapsed={collapsed} inSheet={inSheet} />
         <a
           href="https://github.com/agentstation/starport"
           target="_blank"
           rel="noreferrer"
-          className={cn(FOOTER_ITEM, collapsed && "justify-center px-0")}
+          className={cn(FOOTER_ITEM, inSheet && "h-11", collapsed && "justify-center px-0")}
         >
           <GitHubMark className="size-4 shrink-0" />
           {!collapsed && (
