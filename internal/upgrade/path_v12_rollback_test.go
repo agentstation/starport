@@ -91,7 +91,7 @@ func keptKeys(before, after map[string]string, now time.Time) []string {
 // receipt), each object readable with Get as its v1.2.1 bytes, the team
 // budget rows as before convert, and a fingerprint that the v1.2 path
 // accepts. A resume of the rolled-back operation refuses and names the
-// command that starts a new operation. A new operation then reaches the same
+// command that starts a new operation, and finish refuses it. A new operation then reaches the same
 // stop, from convert on it gives each team budget the history ID of the new
 // operation, and it runs on to approve.
 func TestRollbackV12BeforeApprove(t *testing.T) {
@@ -158,6 +158,14 @@ func TestRollbackV12BeforeApprove(t *testing.T) {
 			_, err = h.run(t, operationID)
 			if !errors.Is(err, ErrRolledBack) || !strings.Contains(err.Error(), `"starport upgrade run" again with a new operation ID`) {
 				t.Errorf("a resume of the rolled-back operation = %v; want %v that names the new-operation command", err, ErrRolledBack)
+			}
+
+			// Finish refuses a rolled-back operation and changes no key.
+			if _, err := h.runner.Finish(t.Context(), h.request(operationID)); !errors.Is(err, ErrNotCompleted) || !strings.Contains(err.Error(), string(StatusRolledBack)) {
+				t.Errorf("finish of the rolled-back operation = %v; want %v", err, ErrNotCompleted)
+			}
+			if lost := keptKeys(after.Keys, h.f.keyspace(t), time.Now()); len(lost) > 0 {
+				t.Errorf("the refused finish changed keys: %v", lost)
 			}
 
 			runUntil(t, h.runner, func() (Result, error) { return h.run(t, nextID) }, point)
