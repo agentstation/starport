@@ -116,3 +116,25 @@ test("the picker lists the models that answer a chat turn and no other", async (
   expect(ids.some((text) => text.includes("text-embedding"))).toBe(false);
   expect(ids.some((text) => text.includes("rerank"))).toBe(false);
 });
+
+// A page load moves no focus. The browser starts the reader at the top of
+// the document, so the first Tab reaches the skip link and not the composer.
+test("the chat page takes no focus on load and the skip link comes first", async () => {
+  openConsole("/chat");
+  const button = await modelButton();
+  await waitFor(() => expect(button.textContent).toMatch(/gpt-x/));
+
+  expect(document.activeElement).toBe(document.body);
+  const focusable = [
+    ...document.querySelectorAll<HTMLElement>("a[href], button, textarea, input, select, [tabindex]"),
+  ].filter((element) => element.tabIndex >= 0 && !element.hasAttribute("disabled"));
+  expect(focusable[0]?.textContent).toBe("Skip to content");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Chat");
+});
+
+test("starting a new conversation puts focus in the composer", async () => {
+  openConsole("/chat");
+  await modelButton();
+  fireEvent.click(await screen.findByRole("button", { name: /new chat/i }));
+  await waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"));
+});

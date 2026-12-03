@@ -16,6 +16,7 @@ import { AssistantMessage, UserMessage } from "@/components/chat/Messages";
 import { supportsReasoning } from "@/components/chat/ModelPicker";
 import { ThreadList } from "@/components/chat/ThreadList";
 import { Empty } from "@/components/ui/Empty";
+import { IconButton } from "@/components/ui/IconButton";
 import { PrimaryLink } from "@/components/ui/Form";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
@@ -128,6 +129,11 @@ function ChatPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
   const [activeId, setActiveId] = useState<string | null>(null);
+  // composerFocus turns true at the first action a reader takes in the chat:
+  // opening or starting a thread, sending, or entering compare. Until then
+  // the page leaves focus where the browser put it, so the first Tab reaches
+  // the skip link; after it, the composer takes focus each time it moves.
+  const [composerFocus, setComposerFocus] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
   // Below the breakpoint the thread list is a sheet, closed until asked
   // for, and its stored preference belongs to the desktop layout only.
@@ -345,6 +351,7 @@ function ChatPage() {
 
   const send = (text: string, attachments?: Attachment[]) => {
     if (streamingId || compare.streaming) return;
+    setComposerFocus(true);
     if (compare.active) {
       compare.send(text, newParams);
       setDrafts((previous) => ({ ...previous, [draftKey]: "" }));
@@ -593,6 +600,7 @@ function ChatPage() {
       compareModels={compare.models}
       onCompareToggle={() => {
         if (streamingId) return;
+        setComposerFocus(true);
         if (!compare.active) setActiveId(null);
         compare.toggle(model);
       }}
@@ -606,7 +614,7 @@ function ChatPage() {
       onParamsChange={setParams}
       pickerOpen={pickerOpen}
       onPickerOpenChange={setPickerOpen}
-      autoFocus
+      autoFocus={composerFocus}
     />
   );
 
@@ -617,12 +625,14 @@ function ChatPage() {
       onOpen={(id) => {
         compare.exit();
         setActiveId(id);
+        setComposerFocus(true);
         setPickerOpen(false);
         if (small) setSidebarOpen(false);
       }}
       onNew={() => {
         compare.exit();
         setActiveId(null);
+        setComposerFocus(true);
         if (small) setSidebarOpen(false);
       }}
       onTogglePin={(id) =>
@@ -658,33 +668,34 @@ function ChatPage() {
         sidebarOpen && threadList
       )}
       <div className="flex h-full min-w-0 flex-1 flex-col @container">
-        <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-          <button
-            type="button"
-            onClick={() => {
-              setSidebarOpen((open) => {
-                if (!small) saveSidebarClosed(open);
-                return !open;
-              });
-            }}
-            aria-label={sidebarOpen ? "Hide conversations" : "Show conversations"}
-            className="rounded-sm p-1.5 text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-2"
-          >
-            {sidebarOpen ? (
-              <PanelLeftClose aria-hidden="true" className="size-4" />
-            ) : (
-              <PanelLeftOpen aria-hidden="true" className="size-4" />
-            )}
-          </button>
-          {compare.active ? (
-            <p className="truncate text-sm text-text-2">Compare models</p>
-          ) : (
-            active && (
-              <p className="min-w-0 flex-1 truncate text-sm text-text-2">
-                {active.title}
+        {/* The title line of the chat. The page title takes the title step
+            of every other page, and the line yields the catalog chip's width
+            at its right end, where the shell floats the chip. */}
+        <div className="flex h-12 shrink-0 items-center px-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 pr-(--catalog-clearance)">
+            <IconButton
+              label={sidebarOpen ? "Hide conversations" : "Show conversations"}
+              size="md"
+              onClick={() => {
+                setSidebarOpen((open) => {
+                  if (!small) saveSidebarClosed(open);
+                  return !open;
+                });
+              }}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose aria-hidden="true" className="size-4" />
+              ) : (
+                <PanelLeftOpen aria-hidden="true" className="size-4" />
+              )}
+            </IconButton>
+            <h1 className="shrink-0 text-lg font-semibold text-text-1">Chat</h1>
+            {(compare.active || active) && (
+              <p className="min-w-0 flex-1 truncate text-sm text-text-3">
+                {compare.active ? "Compare models" : active?.title}
               </p>
-            )
-          )}
+            )}
+          </div>
         </div>
 
         {compare.active ? (
@@ -765,9 +776,9 @@ function ChatPage() {
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center px-4">
             <div className="w-full max-w-[768px] pb-24">
-              <h1 className="mb-6 text-center text-2xl font-semibold">
+              <h2 className="mb-6 text-center text-lg font-semibold text-text-1">
                 Try a model through this gateway
-              </h1>
+              </h2>
               {noProvider ? (
                 <Empty
                   icon={PlugZap}
@@ -785,17 +796,12 @@ function ChatPage() {
               {!noProvider && !startersDismissed && (
                 <div className="mt-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="text-xs font-medium text-text-4">
+                    <p className="text-xs font-medium text-text-3">
                       Starter prompts
                     </p>
-                    <button
-                      type="button"
-                      onClick={dismissStarters}
-                      aria-label="Dismiss starter prompts"
-                      className="rounded-xs p-1 text-text-4 hover:text-text-2"
-                    >
+                    <IconButton label="Dismiss starter prompts" size="xs" onClick={dismissStarters}>
                       <X aria-hidden="true" className="size-3.5" />
-                    </button>
+                    </IconButton>
                   </div>
                   <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2">
                     {STARTER_PROMPTS.map((prompt) => (

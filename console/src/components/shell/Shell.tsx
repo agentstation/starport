@@ -42,6 +42,7 @@ import { TitleActionsTarget } from "@/components/shell/TitleActions";
 import { GitHubMark } from "@/components/ui/icons";
 import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { buildLabel } from "@/lib/api";
 import { queries } from "@/lib/queries";
 import { appliedTheme, onThemeChange, setTheme } from "@/lib/theme";
 import { useShellTier } from "@/lib/useMediaQuery";
@@ -165,10 +166,13 @@ function GatewayStatus({ collapsed }: { collapsed: boolean }) {
   const health = useGatewayHealth();
   const ok = health.data?.status === "ok";
   const label = health.isPending ? "Connecting" : ok ? "Gateway healthy" : "Gateway unreachable";
+  const version = ok ? buildLabel(health.data?.version) : undefined;
+  // The version takes a line of its own under the status, so neither one is
+  // cut off at the width of the rail.
   return (
     <div
-      className={cn("flex h-9 items-center gap-2.5 px-3", collapsed && "justify-center px-0")}
-      title={label}
+      className={cn("flex min-h-9 items-center gap-2.5 px-3 py-1", collapsed && "justify-center px-0")}
+      title={version ? `${label} · ${version}` : label}
     >
       {/* The dot sits inside an icon-sized box so it lines up with the
           16px icons above and below it. */}
@@ -182,14 +186,9 @@ function GatewayStatus({ collapsed }: { collapsed: boolean }) {
         />
       </span>
       {!collapsed && (
-        <span className="truncate text-base text-text-3">
-          {label}
-          {ok && health.data?.version ? (
-            <span className="text-text-4">
-              {" · "}
-              {health.data.version === "dev" ? "dev build" : `v${health.data.version}`}
-            </span>
-          ) : null}
+        <span className="flex min-w-0 flex-col text-base leading-tight text-text-3">
+          <span>{label}</span>
+          {version ? <span className="text-xs">{version}</span> : null}
         </span>
       )}
     </div>
@@ -289,7 +288,16 @@ function SidebarBody({
         </button>
       </div>
 
-      <nav aria-label="Console" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-2">
+      {/* The desktop rail scrolls its nav between a pinned header and footer.
+          The sheet scrolls as one column instead, so a phone reader reaches
+          every group by one scroll and no list hides behind the footer. */}
+      <nav
+        aria-label="Console"
+        className={cn(
+          "flex flex-col px-2 pt-2",
+          inSheet ? "shrink-0" : "min-h-0 flex-1 overflow-y-auto",
+        )}
+      >
         {NAV_SECTIONS.map((section, sectionIndex) => (
           <div key={section.label ?? sectionIndex} className="flex flex-col gap-0.5">
             {sectionIndex > 0 &&
@@ -360,7 +368,7 @@ function SidebarBody({
         ))}
       </nav>
 
-      <div className="flex flex-col gap-0.5 border-t border-border-1 p-2">
+      <div className={cn("flex flex-col gap-0.5 border-t border-border-1 p-2", inSheet && "mt-auto")}>
         <GatewayStatus collapsed={collapsed} />
         <ThemeToggle collapsed={collapsed} />
         <a

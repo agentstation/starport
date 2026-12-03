@@ -363,6 +363,14 @@ async function send<T>(
 
 export type Health = { status?: string; version?: string };
 
+// buildLabel is how the console names a running gateway build. A stamped
+// release reads as its version; an unstamped build reports "dev" and reads as
+// a dev build wherever the console states it.
+export function buildLabel(version: string | undefined): string | undefined {
+  if (!version) return undefined;
+  return version === "dev" ? "dev build" : `v${version}`;
+}
+
 // SystemInfo is what GET /api/v1/admin/info states about the running
 // gateway. Every value comes from the linker, the clock, or the loaded
 // configuration; a fact the process cannot know reads "unavailable", and an

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   accessMessage,
+  buildLabel,
   ApiError,
   identityProviders,
   isCredentialRejected,
@@ -338,4 +339,11 @@ test("a write is not bounded by the read timeout", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("an unstamped build reads as a dev build and a release as its version", () => {
+  expect(buildLabel("dev")).toBe("dev build");
+  expect(buildLabel("1.4.0")).toBe("v1.4.0");
+  expect(buildLabel(undefined)).toBeUndefined();
+  expect(buildLabel("")).toBeUndefined();
 });
