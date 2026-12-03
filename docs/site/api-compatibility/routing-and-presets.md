@@ -40,20 +40,23 @@ curl --fail-with-body \
   && jq '.offerings[] | {provider, pricing}' model.json
 ```
 
-The catalog gives the price of one token. Multiply it by 1,000,000 to compare it with a cap. Select an offering that a provider credential can pay for, and set the caps at or above its two prices for one million tokens.
+The catalog gives the price of one token as a string. A cap is the price of one million tokens. Select an offering that a provider credential can pay for.
 
 **Steps:**
 
-1. Send a request with a price cap and a sort order:
+1. Set the caps a little above the two prices of that offering for one million tokens. Then send a request with the caps and a sort order. The block prints the provider that served the request and `true`. It prints `false` or an error, and returns a nonzero status, when the request fails:
 
    ```bash
-   PROMPT_CAP=1
-   COMPLETION_CAP=2
-   curl --fail-with-body \
+   OFFERING_PROVIDER="<provider-of-the-offering>"
+   PROMPT_CAP=$(jq -er --arg p "$OFFERING_PROVIDER" '.offerings[] | select(.provider == $p) | .pricing.prompt | tonumber * 1000000 * 1.01' model.json) &&
+   COMPLETION_CAP=$(jq -er --arg p "$OFFERING_PROVIDER" '.offerings[] | select(.provider == $p) | .pricing.completion | tonumber * 1000000 * 1.01' model.json) &&
+   echo "Caps: prompt $PROMPT_CAP, completion $COMPLETION_CAP" &&
+   curl --fail-with-body -sS -o capped.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"provider\":{\"sort\":\"price\",\"max_price\":{\"prompt\":$PROMPT_CAP,\"completion\":$COMPLETION_CAP}}}" \
-     "$STARPORT_URL/api/v1/chat/completions"
+     "$STARPORT_URL/api/v1/chat/completions" &&
+   jq -e '.provider, (.choices[0].message.content != null)' capped.json
    ```
 
 2. Send the request again with a cap that is lower than the price of each offering, for example `{"prompt":0.000001,"completion":0.000001}`.

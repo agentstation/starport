@@ -82,7 +82,14 @@ A running gateway keeps the token that it read at startup. A rotation writes a n
 
 **Steps:**
 
-1. Run `starport auth status` and record the generation.
+1. Record the generation of the current token:
+
+   ```bash
+   BEFORE=$(starport auth status --json | jq -er '.generation // 0') && echo "generation: $BEFORE"
+   ```
+
+   The block prints `generation: 0` when the machine has no token. A rotation also works in that case.
+
 2. Run `starport auth rotate`.
 3. Stop the gateway and start it again.
 4. Run `starport ui` to open a new console session.
@@ -92,10 +99,12 @@ A running gateway keeps the token that it read at startup. A rotation writes a n
 **Verification:**
 
 ```bash
-starport auth status --json | jq '{generation, rotated_at}'
+starport auth status --json |
+  jq -e --argjson before "$BEFORE" '.generation > $before and .rotated_at != null' ||
+  echo "FAIL: the token generation did not increase"
 ```
 
-The output shows a higher generation than before the rotation and a `rotated_at` time. Then open an earlier launch link. The console refuses it.
+The command prints `true`: the generation is higher than in step 1, and the token has a `rotated_at` time. Then open an earlier launch link. The console refuses it.
 
 The text output of `starport auth rotate` ends with this line. With `--no-secret --json`, the output has `"restart_required": true`.
 
