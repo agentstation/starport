@@ -92,8 +92,10 @@ The admission test runs on the store's real clock, not on the fixture time.
 So it moves each counter of the fixture's current window to the window that
 holds the store time before it makes the openings. The determinism and
 later-window tests use the fixed times and no move. The admission test reads
-the store time once and then reserves on the real clock. A run that crosses
-00:00 UTC can fail, because the day windows then move.
+the store time once and then reserves on the real clock. Every day, week, and month window starts at
+00:00 UTC, so when 00:00 UTC is less than two minutes away the test waits
+until it has passed before it reads the store time
+(`waitPastNearUTCDayBoundary`).
 
 ## Upgrade after rollback
 

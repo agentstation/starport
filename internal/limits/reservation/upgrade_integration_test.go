@@ -292,10 +292,25 @@ func requireUpgradedAdmission(t *testing.T, store storage.KVStore, authority sto
 	require.EqualValues(t, 2000000000, team.Team.Budget.Limit)
 }
 
+// waitPastNearUTCDayBoundary waits until 00:00 UTC has passed when it is less
+// than two minutes away. The admission test reads the store time once and then
+// reserves on the real clock, and every day, week, and month window starts at
+// 00:00 UTC, so the windows it converts must be the windows it reserves in.
+func waitPastNearUTCDayBoundary(t *testing.T) {
+	t.Helper()
+	now := time.Now().UTC()
+	next := now.Truncate(24 * time.Hour).Add(24 * time.Hour)
+	if wait := next.Sub(now); wait < 2*time.Minute {
+		t.Logf("waiting %s for 00:00 UTC to pass", wait+5*time.Second)
+		time.Sleep(wait + 5*time.Second)
+	}
+}
+
 func TestUpgradeFixtureHoldersAdmitBelowLimit(t *testing.T) {
 	for _, backend := range []string{"badger", "valkey"} {
 		t.Run(backend, func(t *testing.T) {
 			store, authority := holderBackend(t, backend)
+			waitPastNearUTCDayBoundary(t)
 			now, err := authority.AuthorityTime(t.Context())
 			require.NoError(t, err)
 			db, _ := upgradeTeamDB(t)
