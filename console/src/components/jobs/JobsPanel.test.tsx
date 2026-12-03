@@ -268,6 +268,23 @@ test("an unconfirmed submission cannot poll an unknown provider handle", async (
   expect(gateway.checked).toEqual([]);
 });
 
+test("an unconfirmed job tells an active owner from a passed owner deadline", async () => {
+  gateway.jobs = [
+    { id: "job-active", model: "mock/video-1", status: "queued", created_at: nowSeconds(), submission_status: "unconfirmed", reconciliation_status: "evidence_required", owner_deadline_at: nowSeconds() + 600, owner_deadline_status: "not_reached" },
+    { id: "job-lost", model: "mock/video-1", status: "queued", created_at: nowSeconds() - HOUR, submission_status: "unconfirmed", reconciliation_status: "evidence_required", owner_deadline_at: nowSeconds() - 600, owner_deadline_status: "passed" },
+  ];
+  mount();
+  const rows = await screen.findAllByTestId("job-row");
+  const row = (id: string) => rows.find((candidate) => candidate.textContent?.includes(id)) as HTMLElement;
+  expect(within(row("job-active")).getByTestId("job-owner-pending").textContent).toContain("Waiting for the provider answer");
+  expect(within(row("job-active")).queryByTestId("job-owner-passed")).toBeNull();
+  const passed = within(row("job-lost")).getByTestId("job-owner-passed").textContent ?? "";
+  expect(passed).toContain("Ask an administrator to reconcile");
+  expect(passed).not.toMatch(/failed|succeeded|was charged/);
+  expect(within(row("job-lost")).queryByTestId("job-owner-pending")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Check provider" })).toBeNull();
+});
+
 test("a pending cancellation reports the provider state without claiming cancellation", async () => {
   gateway.jobs = [{ id: "job-running", model: "mock/video-1", status: "in_progress", created_at: nowSeconds() }];
   gateway.cancelStatus = "in_progress";

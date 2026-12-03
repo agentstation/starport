@@ -73,6 +73,8 @@ A job object can also have these fields:
 | `expires_at` | The time when Starport deletes the stored video. It is there only while the video is stored. |
 | `polling_status` | `paused` when automatic polling stopped. Refer to [Polling](#polling). |
 | `submission_status` | `unconfirmed` when Starport does not know if the provider accepted the job. |
+| `owner_deadline_at` | With `submission_status` only. The Unix time after which the Starport worker that sent the job to the provider cannot record a provider answer. Refer to [Polling](#polling). |
+| `owner_deadline_status` | With `submission_status` only. `not_reached` before `owner_deadline_at`, and `passed` at or after it. |
 | `reconciliation_status` | The state of an administrator reconciliation. Refer to [Reconcile an unconfirmed job](#reconcile-an-unconfirmed-job). |
 
 ## Polling
@@ -83,7 +85,14 @@ One hour after `created_at`, a `GET` stops asking the provider. A job that has n
 
 When Starport does not know if the provider accepted a job, the submit call returns `503` with a `Location` header that names the job, and the message `Provider acceptance is unconfirmed for job <id>. Check this job before submitting again.` Do not submit again. A second submit can make a second video and a second charge. A `GET`, a `cancel`, or a `reconcile` of that job returns the same `503` and `Location` while the acceptance stays unconfirmed. Such a job counts toward the `outstanding_jobs` limit. Tell the operator the job ID.
 
-A model that returns the video in one response works differently. Its submit call returns the job, and a `GET` returns the job object. Until Starport has the provider response, the job shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"`. This is usual while the provider call runs. `STARPORT_JOBS_EXECUTION_TIMEOUT` stops the provider call. If a read after that time still shows these values, Starport has no stored provider answer. The provider can still have made the video and charged for it. Tell an administrator the job ID. The administrator gets the facts from the provider and closes the job. Refer to [Reconcile an unconfirmed job](#reconcile-an-unconfirmed-job).
+A model that returns the video in one response works differently. Its submit call returns the job, and a `GET` returns the job object. Until Starport has the provider response, the job shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"`. Use `owner_deadline_status` to know which case applies:
+
+- `not_reached`: the worker that sent the job can still record the provider answer. This is usual while the provider call runs. Read the job again later. The worker can also be gone already, for example after a restart. Starport cannot know that before `owner_deadline_at`.
+- `passed`: no worker can record the provider answer, and Starport has no stored provider answer. The provider can still have made the video and charged for it. Tell an administrator the job ID.
+
+`owner_deadline_at` is `STARPORT_JOBS_EXECUTION_TIMEOUT` plus 30 seconds after the submit call started. The job record keeps it, so each Starport replica gives the same answer. Neither value tells if the provider accepted the job, made the video, or charged for it. A job that an earlier Starport version submitted has neither field.
+
+For a `passed` job, the administrator gets the facts from the provider and closes the job. Refer to [Reconcile an unconfirmed job](#reconcile-an-unconfirmed-job).
 
 ## Download the video
 
@@ -126,12 +135,12 @@ A model that returns the video in one response works differently. Its submit cal
      curl --fail-with-body -sS -o job.json \
        -H "Authorization: Bearer $STARPORT_API_KEY" \
        "$STARPORT_URL/v1/videos/$VIDEO_ID" &&
-     jq '{status, asset_status, polling_status, submission_status, error}' job.json
+     jq '{status, asset_status, polling_status, submission_status, owner_deadline_status, error}' job.json
    ```
 
    Find the first line that agrees with the job, and do its action:
 
-   1. `"submission_status": "unconfirmed"`: refer to [Polling](#polling). Do not submit again.
+   1. `"submission_status": "unconfirmed"`: refer to [Polling](#polling). Do not submit again. With `"owner_deadline_status": "not_reached"`, read the job again later. With `"passed"`, tell an administrator the job ID.
    2. `"polling_status": "paused"`: a read no longer asks the provider. Send `POST /v1/videos/$VIDEO_ID/reconcile`, and use this list with the job that it returns. While the job stays paused, send it again after some minutes.
    3. `failed` or `cancelled`: stop. `error.message` tells why.
    4. `completed` and `"asset_status": "stored"`: go to step 3.
@@ -175,13 +184,13 @@ A model that returns the video in one response works differently. Its submit cal
 
 ## Reconcile an unconfirmed job
 
-Some models return the video in one provider response. If Starport has no stored response, it does not know if the provider made the video and charged for it. The job then still shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"` after `STARPORT_JOBS_EXECUTION_TIMEOUT`. The budget reservation of the job stays open, and the job counts toward the `outstanding_jobs` limit. The administrator decision applies only to a job of such a model. For a job of another model, a decision gets `409` with `Retained evidence requires administrator review.`
+Some models return the video in one provider response. If Starport has no stored response, it does not know if the provider made the video and charged for it. The job then still shows `"submission_status": "unconfirmed"` and `"reconciliation_status": "evidence_required"`, and `"owner_deadline_status": "passed"`. The budget reservation of the job stays open, and the job counts toward the `outstanding_jobs` limit. The administrator decision applies only to a job of such a model. For a job of another model, a decision gets `409` with `Retained evidence requires administrator review.`
 
 An administrator closes the job. The administrator gets the facts from the provider, for example from its billing records, and records a decision in Starport. These routes are under `/api/v1/admin/accounts/{account_id}/videos/{video_id}` and need the `admin` scope:
 
 | Route | Effect |
 | --- | --- |
-| `GET .../reconciliation` | Read the job, its `binding`, its `valuation`, its `status`, and the decision. |
+| `GET .../reconciliation` | Read the job, its `binding`, its `valuation`, its `status`, and the decision. An unconfirmed job also has `owner_deadline_at` (an RFC 3339 time) and `owner_deadline_status`. |
 | `POST .../reconciliation` | Record the first decision. |
 | `POST .../reconciliation/corrections` | Record a new decision that replaces the last one. Send the `correction_binding` of the `GET` response as `binding`. |
 | `GET .../reconciliation/corrections/{decision_id}` | Read one correction and its result. |
@@ -216,7 +225,7 @@ A correction is possible for 90 days. For a job with a budget reservation, the 9
 
 ### Record a no-charge decision
 
-**Audience:** an administrator who closes a video job that shows `"submission_status": "unconfirmed"`.
+**Audience:** an administrator who closes a video job that shows `"submission_status": "unconfirmed"` and `"owner_deadline_status": "passed"`.
 
 **Before you start:** Set `STARPORT_URL` and `STARPORT_ADMIN_KEY`. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key). Get the account ID and the job ID. Get evidence from the provider that it did not charge for the job.
 

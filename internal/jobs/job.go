@@ -151,6 +151,12 @@ type Job struct {
 	// SubmissionPending preserves an attempted dispatch without confirmed acceptance.
 	// Polling, cancellation, and timeout cleanup cannot infer its provider outcome.
 	SubmissionPending bool
+	// OwnerDeadline is the latest time the worker that dispatched this job can
+	// still record a provider answer. Every replica reads the same stored value,
+	// so no replica needs the worker's memory. It is zero when no time-bounded
+	// worker dispatched the job, which includes a record that an earlier
+	// version wrote. It states nothing about provider acceptance or billing.
+	OwnerDeadline time.Time
 	// CatalogGeneration and ReservationID bind dispatch to its selected evidence.
 	CatalogGeneration string
 	ReservationID     string

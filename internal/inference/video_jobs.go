@@ -48,6 +48,13 @@ type VideoJob struct {
 	PollingStatus string
 	// SubmissionStatus reports unconfirmed provider acceptance separately from state.
 	SubmissionStatus string
+	// OwnerDeadlineUnix is when the worker that dispatched an unconfirmed
+	// submission can no longer record the provider answer. It is zero once the
+	// submission is confirmed or when the record holds no deadline.
+	OwnerDeadlineUnix int64
+	// OwnerDeadlineStatus says if OwnerDeadlineUnix has passed. It states
+	// nothing about provider acceptance, success, failure, or billing.
+	OwnerDeadlineStatus string
 	// ID is the Starport job identifier, and the only identifier a caller ever
 	// sees for this work.
 	ID string

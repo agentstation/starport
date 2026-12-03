@@ -171,7 +171,16 @@ export function JobsPanel() {
     enabled: access,
     refetchInterval: (query) => {
       const listed = query.state.data?.jobs ?? [];
-      return listed.some((job) => !terminal(job) && !job.polling_status && !job.submission_status) ? POLL_MS : false;
+      // An unconfirmed job changes only through its own worker, so the list
+      // refreshes only until that worker's deadline passes.
+      return listed.some(
+        (job) =>
+          !terminal(job) &&
+          !job.polling_status &&
+          (!job.submission_status || job.owner_deadline_status === "not_reached"),
+      )
+        ? POLL_MS
+        : false;
     },
   });
 
@@ -271,6 +280,19 @@ export function JobsPanel() {
                     <p data-testid="job-polling-paused" className="text-xs text-text-3">
                       Automatic polling paused. Provider work remains unconfirmed and holds a job slot.
                       Check the provider before submitting again.
+                    </p>
+                  )}
+                  {job.owner_deadline_status === "not_reached" && (
+                    <p data-testid="job-owner-pending" className="text-xs text-text-3">
+                      Waiting for the provider answer. The gateway can record it until{" "}
+                      {formatUnixTime(job.owner_deadline_at)}.
+                    </p>
+                  )}
+                  {job.owner_deadline_status === "passed" && (
+                    <p data-testid="job-owner-passed" className="text-xs text-text-3">
+                      The gateway recorded no provider answer before {formatUnixTime(job.owner_deadline_at)}. The
+                      provider can still have made and charged for this video. Ask an administrator to reconcile
+                      this job. Do not submit it again.
                     </p>
                   )}
                   {job.status === "failed" && (
