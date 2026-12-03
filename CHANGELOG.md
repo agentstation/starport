@@ -54,6 +54,9 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
 - The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
+- The console loads in the stored theme on the first frame and logs no CSP errors. The theme bootstrap is the file `theme-boot.js`, and fonts are not inlined (#576).
+- A console session has its own request meter: 10 times the deployment default, at least 600 a minute. A limit stored on the key or the account still applies. A 429 names the meter that refused (#576).
+- An unknown console address opens the console with a "not found" page. API and machine paths keep their own 404 (#576).
 
 ### Catalog
 
