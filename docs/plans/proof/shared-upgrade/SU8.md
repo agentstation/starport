@@ -43,6 +43,19 @@ The image holds no `recovery:authority:v1` record and no catalog
 generation. The test asserts this. Cleanup deletes every key in the
 namespace. The tests do not use Valkey database 14.
 
+A one-time log of `ScanWithPrefix("")` on the image (removed after the run)
+shows these logical keys. `ScanWithPrefix` returns logical keys, so the
+`NotContains(keys, authorityKey)` assertion and the cleanup are valid:
+
+```text
+account:v1:account:YWNjdC1ucw
+authorization:v1:revision
+budget:v1:holder:cb8a4e4691d238e5949224bf7efd979f90c10f64deef9f6206c90b500af2e509
+```
+
+After the runs, `valkey-cli --scan | grep -c dXBncmFkZS1hcHByb3Zh` gave 0,
+and `DBSIZE` gave 0.
+
 ## Fail-before
 
 A temporary probe (not committed) ran the existing `ApproveAuthority` on the
@@ -93,7 +106,7 @@ Services: compose project `su-su8-approval`, the CI images, PostgreSQL
 | Command | Result |
 |---|---|
 | `go test ./internal/recovery -run ApproveUpgrade -count=1 -v -timeout 300s` | Pass. 6 tests ran, 0 skipped. |
-| `go test ./internal/recovery -count=1 -v -timeout 900s` | See the final report. |
+| `go test ./internal/recovery -count=1 -v -timeout 30m` (the CI budget) | Pass in 1,711 s. 204 top-level tests: 200 pass, 0 fail, 4 skip. The skips are `UNVERIFIED`: three need the object-storage fixture, one needs `TEST_MYSQL_DSN`. An earlier run with `-timeout 900s` stopped at the timeout in `TestClosedFinalHistoryFullOwnerCompositionAndRestart` with 0 failures. |
 | `go vet ./internal/recovery` | Pass. |
 | `make lint` | Pass. 0 issues. |
 | `bash scripts/verify-package-layout.sh` | Pass. |
@@ -109,3 +122,17 @@ Services: compose project `su-su8-approval`, the CI images, PostgreSQL
    A resume must pass the same operation ID, or the approve step refuses.
 3. Q1 answer "grant" makes SU8 necessary. SU4e cannot close SU8 as
    no-action, because v1.2.1 writes no fleet head.
+4. An interrupted approve leaves the namespaced `recovery:authority:v1`
+   record, bound to the operation ID and the digests, while the SQL record
+   stays closed. The plan permits rollback "before approve only", so a
+   rollback can follow an interrupted approve. `UpgradeNamespaceRollback`
+   (`codex/su7-namespace`) deletes only the listed keys. SU5 must add
+   `recovery:authority:v1` to the rollback key list. If it does not, a later
+   upgrade with a new operation ID refuses at approve, because
+   `prepareAuthority` refuses a prior record at the same epoch.
+5. Documentation that the lead owns now has a second source of the
+   bootstrap grant. The `CheckBootstrap` comment
+   (`internal/recovery/bootstrap.go:13`) says the permission comes "from
+   fresh initialization". `ApproveUpgrade` is now a second source. This lane
+   does not own that file or `internal/recovery/README.md`, so they did not
+   change.
