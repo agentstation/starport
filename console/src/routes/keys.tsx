@@ -17,6 +17,8 @@ import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHea
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -849,14 +851,13 @@ const KEY_COLUMNS = keyColumns.columns([
           >
             {apiKey.active === false ? "enable" : "disable"}
           </RowAction>
-          <button
-            type="button"
+          <IconButton
             onClick={() => keysMeta(table).remove(apiKey)}
-            aria-label={`Delete ${apiKey.name || apiKey.id}`}
-            className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error"
+            label={`Delete ${apiKey.name || apiKey.id}`}
+            variant="destructive"
           >
             <Trash2 className="size-3.5" />
-          </button>
+          </IconButton>
         </div>
       );
     },
@@ -912,9 +913,7 @@ function KeysPage() {
       );
     } else {
       body = (
-        <p className="text-base text-text-3">
-          Failed to load keys: {keys.error.message}
-        </p>
+        <QueryError what="keys" error={keys.error} onRetry={() => void keys.refetch()} />
       );
     }
   } else if (keys.isPending) {

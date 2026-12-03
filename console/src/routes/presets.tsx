@@ -13,6 +13,8 @@ import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -583,9 +585,12 @@ function HistoryModal({
   let body: ReactNode;
   if (history.error) {
     body = (
-      <p className="text-sm text-text-3">
-        Failed to load history: {history.error.message}
-      </p>
+      <QueryError
+        what="the revision history"
+        error={history.error}
+        onRetry={() => void history.refetch()}
+        variant="inline"
+      />
     );
   } else if (history.isPending) {
     body = <TableSkeleton columns={5} rows={3} />;
@@ -888,22 +893,20 @@ const PRESET_COLUMNS = presetColumns.columns([
       return (
         <div className="flex items-center justify-end gap-1">
           <RowAction onClick={() => presetsMeta(table).select(preset.name)}>edit</RowAction>
-          <button
-            type="button"
+          <IconButton
             onClick={() => presetsMeta(table).history(preset)}
-            aria-label={`History of ${preset.name}`}
-            className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-2"
+            label={`History of ${preset.name}`}
+            variant="ghost"
           >
             <History className="size-3.5" />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
             onClick={() => presetsMeta(table).remove(preset)}
-            aria-label={`Delete ${preset.name}`}
-            className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error"
+            label={`Delete ${preset.name}`}
+            variant="destructive"
           >
             <Trash2 className="size-3.5" />
-          </button>
+          </IconButton>
         </div>
       );
     },
@@ -957,9 +960,11 @@ function PresetsPage() {
       );
     } else {
       body = (
-        <p className="text-base text-text-3">
-          Failed to load presets: {presets.error.message}
-        </p>
+        <QueryError
+          what="presets"
+          error={presets.error}
+          onRetry={() => void presets.refetch()}
+        />
       );
     }
   } else if (presets.isPending) {

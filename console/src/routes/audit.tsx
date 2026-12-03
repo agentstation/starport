@@ -23,6 +23,7 @@ import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Select } from "@/components/ui/Select";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { QueryError } from "@/components/ui/QueryError";
 import { cn } from "@/lib/utils";
 
 // The audit log is the durable answer to "who changed what": every admin
@@ -301,13 +302,16 @@ function AuditLog() {
 
   let body: ReactNode;
   if (trail.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {trail.error instanceof ApiError && trail.error.needsKey
-          ? accessMessage(trail.error, "admin")
-          : `Failed to load the audit log: ${trail.error.message}`}
-      </p>
-    );
+    body =
+      trail.error instanceof ApiError && trail.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(trail.error, "admin")}</p>
+      ) : (
+        <QueryError
+          what="the audit log"
+          error={trail.error}
+          onRetry={() => void trail.refetch()}
+        />
+      );
   } else if (trail.isPending) {
     body = <TableSkeleton columns={6} rows={8} />;
   } else if (rows.length === 0) {

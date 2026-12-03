@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { LoadFailed } from "@/components/ui/LoadFailed";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { QueryError } from "@/components/ui/QueryError";
 import { ApiError, type ProviderUsage } from "@/lib/api";
 import { formatCount, formatNanoUSD } from "@/lib/format";
 import { queries } from "@/lib/queries";
@@ -25,10 +25,11 @@ export function ProviderSpendPanel({ accountId }: { accountId: string }) {
           Reading provider spend needs an admin-scoped key.
         </span>
       ) : (
-        <LoadFailed
+        <QueryError
           what="provider spend"
           error={usage.error}
           onRetry={() => void usage.refetch()}
+          variant="inline"
         />
       );
   } else {

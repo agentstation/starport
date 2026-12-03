@@ -17,6 +17,8 @@ import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -357,14 +359,13 @@ const ACCOUNT_COLUMNS = accountColumns.columns([
         <div className="flex items-center justify-end gap-1">
           <RowAction onClick={() => accountsMeta(table).select(account.id)}>open</RowAction>
           {account.id !== DEFAULT_ACCOUNT_ID && !accountsMeta(table).readOnly && (
-            <button
-              type="button"
+            <IconButton
               onClick={() => accountsMeta(table).remove(account)}
-              aria-label={`Delete the ${account.id} account`}
-              className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+              label={`Delete the ${account.id} account`}
+              variant="destructive"
             >
               <Trash2 className="size-3.5" />
-            </button>
+            </IconButton>
           )}
         </div>
       );
@@ -414,13 +415,16 @@ function AccountsPage() {
 
   let body: ReactNode;
   if (accounts.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {accounts.error instanceof ApiError && accounts.error.needsKey
-          ? accessMessage(accounts.error, "admin")
-          : `Failed to load accounts: ${accounts.error.message}`}
-      </p>
-    );
+    body =
+      accounts.error instanceof ApiError && accounts.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(accounts.error, "admin")}</p>
+      ) : (
+        <QueryError
+          what="accounts"
+          error={accounts.error}
+          onRetry={() => void accounts.refetch()}
+        />
+      );
   } else if (accounts.isPending) {
     body = <TableSkeleton columns={6} />;
   } else {

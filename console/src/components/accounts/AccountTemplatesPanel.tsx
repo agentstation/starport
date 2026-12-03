@@ -13,6 +13,8 @@ import {
 import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import {
   createAccountTemplate,
   CREDENTIAL_STRATEGY_LABELS,
@@ -239,12 +241,12 @@ export function AccountTemplatesPanel({ onClose }: { onClose: () => void }) {
 
 
             {templates.error ? (
-              <p className="text-sm text-text-3">
-                Failed to load templates:{" "}
-                {templates.error instanceof Error
-                  ? templates.error.message
-                  : String(templates.error)}
-              </p>
+              <QueryError
+                what="templates"
+                error={templates.error}
+                onRetry={() => void templates.refetch()}
+                variant="inline"
+              />
             ) : templates.isPending ? (
               <LoadingStatus className="flex flex-col gap-2">
                 <Skeleton className="h-10" />
@@ -281,14 +283,13 @@ export function AccountTemplatesPanel({ onClose }: { onClose: () => void }) {
                         }
                       </span>
                       {!readOnly && (
-                        <button
-                          type="button"
+                        <IconButton
                           onClick={() => setDeleting(template.id)}
-                          aria-label={`Delete the ${template.id} template`}
-                          className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+                          label={`Delete the ${template.id} template`}
+                          variant="destructive"
                         >
                           <Trash2 className="size-3.5" />
-                        </button>
+                        </IconButton>
                       )}
                     </div>
                     {open === template.id && (

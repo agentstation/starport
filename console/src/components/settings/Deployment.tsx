@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { Section } from "@/components/settings/Section";
-import { LoadFailed } from "@/components/ui/LoadFailed";
 import { ApiError, type SystemInfo, type WebhookSummary } from "@/lib/api";
 import { formatCount, formatRetention } from "@/lib/format";
 import { queries } from "@/lib/queries";
+import { QueryError } from "@/components/ui/QueryError";
 
 // Deployment sections show process settings and their environment variables.
 // These read-only controls do not change the process configuration.
@@ -51,7 +51,14 @@ export function Gate<T>({
     if (query.error instanceof ApiError && query.error.needsKey) {
       return <p className="text-md text-text-3">Reading {what} needs an admin-scoped key.</p>;
     }
-    return <LoadFailed what={what} error={query.error} onRetry={() => void query.refetch()} />;
+    return (
+      <QueryError
+        what={what}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        variant="inline"
+      />
+    );
   }
   return <>{children(query.data as T)}</>;
 }
