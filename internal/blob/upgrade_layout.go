@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"slices"
 	"strings"
@@ -21,25 +22,29 @@ import (
 // object after the refusal.
 var ErrUpgradeLayoutConflict = errors.New("blob: object store differs from the layout upgrade manifest")
 
-// UpgradeLayoutObject is one v1.2.1 object and its portable address.
+// UpgradeLayoutObject is one v1.2.1 object and its publication address.
 //
-// Name is the object name under the configured prefix as v1.2.1 wrote it: a
-// flat key, or a key under the retained namespace. Address is the portable
-// address of the same logical key. Size and SHA256 describe the bytes that the
-// plan read.
+// Name is the object name under the configured prefix as v1.2.1 wrote it. It
+// is a flat key, which is also the logical key that the file and job records
+// hold. Address is the retained address of that key, where the current runtime
+// reads it with ReadPublished. Publication is true: the address holds the live
+// envelope and the live metadata before the payload, as Publish writes it. Size
+// and SHA256 describe the payload, which is the original bytes that the plan
+// read.
 type UpgradeLayoutObject struct {
-	Name    string `json:"name"`
-	Address string `json:"address"`
-	Size    int64  `json:"size"`
-	SHA256  string `json:"sha256"`
+	Name        string `json:"name"`
+	Address     string `json:"address"`
+	Publication bool   `json:"publication"`
+	Size        int64  `json:"size"`
+	SHA256      string `json:"sha256"`
 }
 
 // UpgradeLayoutManifest lists every object that a layout upgrade moves.
 //
 // Objects is sorted by name. SHA256 is the digest of the canonical JSON of
-// Objects. The caller persists the manifest before the first call to
-// UpgradeLayout, because UpgradeLayout deletes the original objects and only
-// the manifest can restore their names.
+// Objects, so it covers each field of each object. The caller persists the
+// manifest before the first call to UpgradeLayout, because UpgradeLayout
+// deletes the original objects and only the manifest can restore their names.
 type UpgradeLayoutManifest struct {
 	Objects []UpgradeLayoutObject `json:"objects"`
 	SHA256  string                `json:"sha256"`
@@ -48,10 +53,11 @@ type UpgradeLayoutManifest struct {
 // PlanUpgradeLayout reads a v1.2.1 object store prefix and returns the
 // manifest of its layout upgrade. It changes no object.
 //
-// It maps each object name with the same rule that the legacy snapshot uses.
-// It refuses a prefix that already holds the layout receipt, and it refuses an
-// object name that is not a v1.2.1 name, with the name in the error. The caller
-// must fence every writer of the prefix before the plan.
+// It maps each flat object name to the retained address of the same key. It
+// refuses a prefix that already holds the layout receipt, and it refuses an
+// object name that is not a v1.2.1 name, with the name in the error. v1.2.1
+// wrote only flat names, so a name under the retained namespace refuses. The
+// caller must fence every writer of the prefix before the plan.
 //
 // Plan only once for each operation. After UpgradeLayout starts, original
 // objects can be absent, and a new plan cannot describe them. A resume passes
@@ -69,18 +75,18 @@ func PlanUpgradeLayout(ctx context.Context, store *ObjectStore) (UpgradeLayoutMa
 	}
 	var objects []UpgradeLayoutObject
 	err := store.listUpgradeLayout(ctx, func(name string) error {
-		address, err := legacyBlobAddress(name)
+		address, err := upgradeLayoutAddress(name)
 		if err != nil {
 			return fmt.Errorf("blob: layout upgrade refuses the object %q: %w", name, err)
 		}
-		state, err := store.upgradeLayoutState(ctx, name)
+		state, err := store.upgradeLayoutState(ctx, name, false)
 		if err != nil {
 			return err
 		}
 		if !state.present {
 			return fmt.Errorf("%w: %s disappeared during the plan", ErrUpgradeLayoutConflict, name)
 		}
-		objects = append(objects, UpgradeLayoutObject{Name: name, Address: address, Size: state.size, SHA256: state.sha256})
+		objects = append(objects, UpgradeLayoutObject{Name: name, Address: address, Publication: true, Size: state.size, SHA256: state.sha256})
 		return nil
 	})
 	if err != nil {
@@ -94,14 +100,18 @@ func PlanUpgradeLayout(ctx context.Context, store *ObjectStore) (UpgradeLayoutMa
 	return UpgradeLayoutManifest{Objects: objects, SHA256: digest}, nil
 }
 
-// UpgradeLayout moves each manifest object to its portable address.
+// UpgradeLayout moves each manifest object to its publication address.
 //
-// It copies each original to its address when the copy is absent, and it
-// verifies the size and digest of each copy. A copy with other bytes refuses.
-// Before the receipt exists, an object name outside the manifest refuses. It
-// then writes the layout receipt, which permits the current runtime to open the
-// prefix. Last, it deletes each original. It checks every original against the
-// manifest before it deletes any.
+// When the publication is absent, it streams the original into a conditional
+// upload of the live envelope, the payload, and the live metadata, which is the
+// object that Publish writes. The upload fails, and no object appears, when the
+// original differs from the manifest. It then verifies the envelope, the
+// metadata, and the payload size and digest of each publication. Any other
+// object at the address refuses. Before the receipt exists, an object name
+// outside the manifest refuses. It then writes the layout receipt, which
+// permits the current runtime to open the prefix and read each key with
+// ReadPublished. Last, it deletes each original. It checks every original
+// against the manifest before it deletes any.
 //
 // A rerun after a crash at any step completes the move. A rerun after
 // completion changes nothing. The caller fences every writer and persists the
@@ -123,20 +133,20 @@ func UpgradeLayout(ctx context.Context, store *ObjectStore, manifest UpgradeLayo
 		}
 	}
 	for _, object := range manifest.Objects {
-		state, err := store.upgradeLayoutState(ctx, object.Address)
+		state, err := store.upgradeLayoutState(ctx, object.Address, true)
 		if err != nil {
 			return err
 		}
 		if !state.present {
-			if err := store.copyUpgradeLayout(ctx, object.Name, object.Address); err != nil {
+			if err := store.publishUpgradeLayout(ctx, object); err != nil {
 				return err
 			}
-			if state, err = store.upgradeLayoutState(ctx, object.Address); err != nil {
+			if state, err = store.upgradeLayoutState(ctx, object.Address, true); err != nil {
 				return err
 			}
 		}
 		if !state.equal(object) {
-			return fmt.Errorf("%w: the copy of %s at %s", ErrUpgradeLayoutConflict, object.Name, object.Address)
+			return fmt.Errorf("%w: the publication of %s at %s", ErrUpgradeLayoutConflict, object.Name, object.Address)
 		}
 	}
 	_, err = store.client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(store.bucket), Key: aws.String(store.objectKey(blobLayoutKey)), Body: strings.NewReader(blobLayoutVersion), IfNoneMatch: aws.String("*")})
@@ -146,20 +156,27 @@ func UpgradeLayout(ctx context.Context, store *ObjectStore, manifest UpgradeLayo
 	if err := store.readLayout(ctx); err != nil {
 		return err
 	}
-	return store.deleteUpgradeLayout(ctx, manifest, func(object UpgradeLayoutObject) string { return object.Name })
+	return store.deleteUpgradeLayoutOriginals(ctx, manifest)
 }
 
 // RollbackUpgradeLayout gives a v1.2.1 object store prefix back its original
 // objects.
 //
-// It copies each absent original back from its portable address and verifies
-// its digest. An original with other bytes refuses. It then deletes the layout
-// receipt and each manifest copy, and nothing else. It checks every copy
-// against the manifest before it deletes any. A rerun after a crash at any step
-// completes the rollback. A rerun after completion changes nothing.
+// It restores each absent original from the payload of its publication: the
+// plain bytes with no envelope and no publication metadata, as v1.2.1 wrote
+// them. The upload fails, and no original appears, when the payload differs
+// from the manifest. It then verifies each original. An original with other
+// bytes refuses. It checks every publication against the manifest, deletes the
+// layout receipt, and then deletes each publication at the identity that it
+// observed, and nothing else. A rerun after a crash at any step completes the
+// rollback. A rerun after completion changes nothing.
 //
-// The layout move becomes final when the operator approves the upgrade. After
-// that, the current runtime writes portable objects, and a rollback is not
+// The rollback deletes retained objects, which no runtime path does. That is
+// safe only before the operator approves the upgrade: until then, no runtime
+// has opened the prefix with the layout receipt, so no file or job record
+// refers to a publication that the upgrade did not create, and each deleted
+// publication has its original back at its flat name. After approval, the
+// current runtime writes and retires publications, and a rollback is not
 // supported.
 func RollbackUpgradeLayout(ctx context.Context, store *ObjectStore, manifest UpgradeLayoutManifest) error {
 	if store == nil {
@@ -169,15 +186,15 @@ func RollbackUpgradeLayout(ctx context.Context, store *ObjectStore, manifest Upg
 		return err
 	}
 	for _, object := range manifest.Objects {
-		state, err := store.upgradeLayoutState(ctx, object.Name)
+		state, err := store.upgradeLayoutState(ctx, object.Name, false)
 		if err != nil {
 			return err
 		}
 		if !state.present {
-			if err := store.copyUpgradeLayout(ctx, object.Address, object.Name); err != nil {
+			if err := store.restoreUpgradeLayout(ctx, object); err != nil {
 				return err
 			}
-			if state, err = store.upgradeLayoutState(ctx, object.Name); err != nil {
+			if state, err = store.upgradeLayoutState(ctx, object.Name, false); err != nil {
 				return err
 			}
 		}
@@ -185,19 +202,19 @@ func RollbackUpgradeLayout(ctx context.Context, store *ObjectStore, manifest Upg
 			return fmt.Errorf("%w: the original %s", ErrUpgradeLayoutConflict, object.Name)
 		}
 	}
-	copies := map[string]upgradeLayoutState{}
+	publications := map[string]upgradeLayoutState{}
 	for _, object := range manifest.Objects {
-		state, err := store.upgradeLayoutState(ctx, object.Address)
+		state, err := store.upgradeLayoutState(ctx, object.Address, true)
 		if err != nil {
 			return err
 		}
 		if state.present && !state.equal(object) {
-			return fmt.Errorf("%w: the copy of %s at %s", ErrUpgradeLayoutConflict, object.Name, object.Address)
+			return fmt.Errorf("%w: the publication of %s at %s", ErrUpgradeLayoutConflict, object.Name, object.Address)
 		}
-		copies[object.Address] = state
+		publications[object.Address] = state
 	}
-	// The receipt goes first. A crash before the last copy is gone then leaves a
-	// prefix that the current runtime refuses to open.
+	// The receipt goes first. A crash before the last publication is gone then
+	// leaves a prefix that the current runtime refuses to open.
 	result, err := store.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(store.bucket), Key: aws.String(store.objectKey(blobLayoutKey))})
 	switch {
 	case isAbsent(err):
@@ -216,7 +233,7 @@ func RollbackUpgradeLayout(ctx context.Context, store *ObjectStore, manifest Upg
 		}
 	}
 	for _, object := range manifest.Objects {
-		if state := copies[object.Address]; state.present {
+		if state := publications[object.Address]; state.present {
 			if err := store.deleteUpgradeLayoutObject(ctx, object.Address, state.etag); err != nil {
 				return err
 			}
@@ -250,8 +267,8 @@ func (m UpgradeLayoutManifest) check() error {
 		if i > 0 && m.Objects[i-1].Name >= object.Name {
 			return errors.New("blob: layout upgrade manifest is not sorted by unique name")
 		}
-		address, err := legacyBlobAddress(object.Name)
-		if err != nil || address != object.Address || object.Size < 0 || !activationDigest(object.SHA256) {
+		address, err := upgradeLayoutAddress(object.Name)
+		if err != nil || address != object.Address || !object.Publication || object.Size < 0 || !activationDigest(object.SHA256) {
 			return fmt.Errorf("blob: layout upgrade manifest holds an invalid object %q", object.Name)
 		}
 	}
@@ -279,8 +296,19 @@ func (o *ObjectStore) listUpgradeLayout(ctx context.Context, visit func(string) 
 	return nil
 }
 
+// upgradeLayoutAddress maps a v1.2.1 object name to the retained address of the
+// same key. v1.2.1 wrote each object with Put at its key, and its ValidateKey,
+// which is the same as the current one, refuses a path separator. So a v1.2.1
+// name is a flat key, and a name with a separator was not written by v1.2.1.
+func upgradeLayoutAddress(name string) (string, error) {
+	if err := ValidateKey(name); err != nil {
+		return "", err
+	}
+	return blobAddress(retainedDir, name), nil
+}
+
 // checkUpgradeLayoutNames refuses an object that is neither a manifest original
-// nor a manifest copy. It runs only before the receipt exists, because the
+// nor a manifest publication. It runs only before the receipt exists, because the
 // current runtime can write after the receipt.
 func (o *ObjectStore) checkUpgradeLayoutNames(ctx context.Context, manifest UpgradeLayoutManifest) error {
 	known := map[string]bool{}
@@ -295,7 +323,8 @@ func (o *ObjectStore) checkUpgradeLayoutNames(ctx context.Context, manifest Upgr
 	})
 }
 
-// upgradeLayoutState is the observed size, digest, and identity of one object.
+// upgradeLayoutState is the observed payload size, payload digest, and identity
+// of one object.
 type upgradeLayoutState struct {
 	present bool
 	size    int64
@@ -307,8 +336,11 @@ func (s upgradeLayoutState) equal(object UpgradeLayoutObject) bool {
 	return s.present && s.size == object.Size && s.sha256 == object.SHA256
 }
 
-// upgradeLayoutState reads one object under the prefix and hashes its bytes.
-func (o *ObjectStore) upgradeLayoutState(ctx context.Context, name string) (upgradeLayoutState, error) {
+// upgradeLayoutState reads one object under the prefix and hashes its payload.
+// The payload of an original is its plain bytes. The payload of a publication
+// follows the live envelope, and a publication without the live metadata or
+// the live envelope refuses with ErrUpgradeLayoutConflict.
+func (o *ObjectStore) upgradeLayoutState(ctx context.Context, name string, publication bool) (upgradeLayoutState, error) {
 	result, err := o.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(o.bucket), Key: aws.String(o.objectKey(name))})
 	if isAbsent(err) {
 		return upgradeLayoutState{}, nil
@@ -319,9 +351,15 @@ func (o *ObjectStore) upgradeLayoutState(ctx context.Context, name string) (upgr
 	if result.ContentLength == nil || aws.ToString(result.ETag) == "" {
 		return upgradeLayoutState{}, errors.Join(fmt.Errorf("blob: object %s has no length or identity", name), result.Body.Close())
 	}
-	size := *result.ContentLength
+	size, body := *result.ContentLength, io.Reader(result.Body)
+	if publication {
+		if body, err = openUpgradePublication(name, result); err != nil {
+			return upgradeLayoutState{}, errors.Join(err, result.Body.Close())
+		}
+		size -= int64(len(liveEnvelope))
+	}
 	hash := sha256.New()
-	n, readErr := io.Copy(hash, &contextReader{ctx: ctx, r: io.LimitReader(result.Body, size+1)})
+	n, readErr := io.Copy(hash, &contextReader{ctx: ctx, r: io.LimitReader(body, size+1)})
 	if err := errors.Join(readErr, result.Body.Close()); err != nil {
 		return upgradeLayoutState{}, err
 	}
@@ -331,45 +369,116 @@ func (o *ObjectStore) upgradeLayoutState(ctx context.Context, name string) (upgr
 	return upgradeLayoutState{present: true, size: size, sha256: hex.EncodeToString(hash.Sum(nil)), etag: aws.ToString(result.ETag)}, nil
 }
 
-// copyUpgradeLayout creates destination with the bytes, content type, and user
-// metadata of source. An existing destination stays as it is. The caller
-// verifies the destination.
-func (o *ObjectStore) copyUpgradeLayout(ctx context.Context, source, destination string) error {
-	result, err := o.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(o.bucket), Key: aws.String(o.objectKey(source))})
+// openUpgradePublication requires the live metadata and the live envelope at a
+// publication address, and returns the reader of the payload after the
+// envelope. Any other object refuses with ErrUpgradeLayoutConflict.
+func openUpgradePublication(address string, result *s3.GetObjectOutput) (io.Reader, error) {
+	if result.Metadata[retainedObjectMetadataKey] != liveObjectMetadata || aws.ToInt64(result.ContentLength) < int64(len(liveEnvelope)) {
+		return nil, fmt.Errorf("%w: %s is not a live publication", ErrUpgradeLayoutConflict, address)
+	}
+	var header [len(liveEnvelope)]byte
+	if _, err := io.ReadFull(result.Body, header[:]); err != nil {
+		return nil, err
+	}
+	if string(header[:]) != liveEnvelope {
+		return nil, fmt.Errorf("%w: %s has no live envelope", ErrUpgradeLayoutConflict, address)
+	}
+	return result.Body, nil
+}
+
+// publishUpgradeLayout creates the publication of one original at its
+// address. An existing publication stays as it is, and the caller verifies it.
+func (o *ObjectStore) publishUpgradeLayout(ctx context.Context, object UpgradeLayoutObject) error {
+	result, err := o.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(o.bucket), Key: aws.String(o.objectKey(object.Name))})
 	if isAbsent(err) {
-		return fmt.Errorf("%w: %s and %s are both absent", ErrUpgradeLayoutConflict, source, destination)
+		return fmt.Errorf("%w: %s and %s are both absent", ErrUpgradeLayoutConflict, object.Name, object.Address)
 	}
 	if err != nil {
 		return err
 	}
-	//nolint:staticcheck // The stable uploader copies the condition to multipart completion.
-	_, err = o.uploader.Upload(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(o.bucket), Key: aws.String(o.objectKey(destination)), Body: &contextReader{ctx: ctx, r: result.Body},
-		ContentType: result.ContentType, Metadata: result.Metadata, IfNoneMatch: aws.String("*"),
-	})
-	if err != nil && isPublicationConflict(err) {
-		err = nil
-	}
-	return errors.Join(err, result.Body.Close())
+	payload := newUpgradeLayoutReader(result.Body, object, object.Name)
+	return errors.Join(o.createUpgradeLayout(ctx, &s3.PutObjectInput{
+		Key: aws.String(o.objectKey(object.Address)), Body: io.MultiReader(strings.NewReader(liveEnvelope), payload),
+		Metadata: map[string]string{retainedObjectMetadataKey: liveObjectMetadata},
+	}), result.Body.Close())
 }
 
-// deleteUpgradeLayout deletes the named object of each manifest entry. It
-// checks every present object against the manifest before it deletes any.
-func (o *ObjectStore) deleteUpgradeLayout(ctx context.Context, manifest UpgradeLayoutManifest, name func(UpgradeLayoutObject) string) error {
+// restoreUpgradeLayout creates one original from the payload of its
+// publication, with no envelope and no metadata. An existing original stays as
+// it is, and the caller verifies it.
+func (o *ObjectStore) restoreUpgradeLayout(ctx context.Context, object UpgradeLayoutObject) error {
+	result, err := o.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(o.bucket), Key: aws.String(o.objectKey(object.Address))})
+	if isAbsent(err) {
+		return fmt.Errorf("%w: %s and %s are both absent", ErrUpgradeLayoutConflict, object.Address, object.Name)
+	}
+	if err != nil {
+		return err
+	}
+	body, err := openUpgradePublication(object.Address, result)
+	if err != nil {
+		return errors.Join(err, result.Body.Close())
+	}
+	payload := newUpgradeLayoutReader(body, object, object.Address)
+	return errors.Join(o.createUpgradeLayout(ctx, &s3.PutObjectInput{Key: aws.String(o.objectKey(object.Name)), Body: payload}), result.Body.Close())
+}
+
+// createUpgradeLayout uploads an object only when its key is unused. S3
+// conditional creation makes a single-part or multipart upload appear whole or
+// not at all, so a crash during the upload leaves no object at the key. A key
+// that is already used stays as it is.
+func (o *ObjectStore) createUpgradeLayout(ctx context.Context, input *s3.PutObjectInput) error {
+	input.Bucket, input.IfNoneMatch = aws.String(o.bucket), aws.String("*")
+	input.Body = &contextReader{ctx: ctx, r: input.Body}
+	//nolint:staticcheck // The stable uploader copies the condition to multipart completion.
+	_, err := o.uploader.Upload(ctx, input)
+	if err != nil && !isPublicationConflict(err) {
+		return uploadError(err)
+	}
+	return nil
+}
+
+// upgradeLayoutReader passes the payload of one manifest object and fails the
+// read when the bytes differ from the manifest. The upload that reads the
+// failure stops before it completes, so no object with other bytes appears.
+type upgradeLayoutReader struct {
+	r      io.Reader
+	object UpgradeLayoutObject
+	source string
+	hash   hash.Hash
+	n      int64
+}
+
+func newUpgradeLayoutReader(r io.Reader, object UpgradeLayoutObject, source string) *upgradeLayoutReader {
+	return &upgradeLayoutReader{r: r, object: object, source: source, hash: sha256.New()}
+}
+
+func (r *upgradeLayoutReader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	r.hash.Write(p[:n])
+	r.n += int64(n)
+	if r.n > r.object.Size || errors.Is(err, io.EOF) && (r.n != r.object.Size || hex.EncodeToString(r.hash.Sum(nil)) != r.object.SHA256) {
+		return n, fmt.Errorf("%w: %s differs from the manifest", ErrUpgradeLayoutConflict, r.source)
+	}
+	return n, err
+}
+
+// deleteUpgradeLayoutOriginals deletes the original of each manifest object.
+// It checks every present original against the manifest before it deletes any.
+func (o *ObjectStore) deleteUpgradeLayoutOriginals(ctx context.Context, manifest UpgradeLayoutManifest) error {
 	tags := make([]string, len(manifest.Objects))
 	for i, object := range manifest.Objects {
-		state, err := o.upgradeLayoutState(ctx, name(object))
+		state, err := o.upgradeLayoutState(ctx, object.Name, false)
 		if err != nil {
 			return err
 		}
 		if state.present && !state.equal(object) {
-			return fmt.Errorf("%w: %s", ErrUpgradeLayoutConflict, name(object))
+			return fmt.Errorf("%w: %s", ErrUpgradeLayoutConflict, object.Name)
 		}
 		tags[i] = state.etag
 	}
 	for i, object := range manifest.Objects {
 		if tags[i] != "" {
-			if err := o.deleteUpgradeLayoutObject(ctx, name(object), tags[i]); err != nil {
+			if err := o.deleteUpgradeLayoutObject(ctx, object.Name, tags[i]); err != nil {
 				return err
 			}
 		}
