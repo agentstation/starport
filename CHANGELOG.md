@@ -85,6 +85,10 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The Compose probe deadline is 90 seconds, and the macOS artifact upload retries one time (#537).
 - Each native test group gets a timeout inside the step deadline, so a hung test fails with output before the job limit. On windows-2025, CI logs runner resources each minute (#545).
 
+### Docs
+
+- The storage migration topic tells how to upgrade a shared v1.2.x deployment in its own stores. The procedure uses `starport upgrade inspect`, `run`, and `finish`. It names the supported sources, and the dumps and credential rotation before `run`. It also names the rollback window and the job and catalog results after the upgrade.
+
 ## v1.4.2
 
 ### Catalog

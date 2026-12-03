@@ -1,18 +1,25 @@
 # Starport Task Management & Status
 
 **Single Source of Truth for Task Status**  
-Last Updated: 2026-12-01
+Last Updated: 2026-12-03
 
 ## 🚀 Current Sprint: Starport v1
 
 ### Active Work
 
-The [launch readiness plan](plans/launch-readiness-plan.html) is the only active plan.
+The [launch readiness plan](plans/launch-readiness-plan.html) is the only active plan on main.
 Releases v1.4.0, v1.4.1, and v1.4.2 shipped on 2026-11-26 and 2026-11-27.
 The live site still shows v1.3.0: each tag-triggered Site deploy failed, because the `starport-site` environment has no Cloudflare secrets (LR9).
 The next release needs a Starmap tag first, because `scripts/verify-starmap-pin.sh` fails on the current pin.
 The product demos plan completed on 2026-10-09 through #435, #436, and #439.
 The developer experience plan completed on 2026-10-11 through #441 to #449.
+
+**Shared upgrade from v1.2.x (in progress).** This work adds `starport upgrade`.
+The command upgrades a shared deployment of v1.2.0 or v1.2.1 in its own stores.
+The plan `docs/plans/shared-upgrade-plan.html` is in review in #563.
+The lane pull requests #564 to #567, #570 to #575, #577, and #581 are open.
+The `starport upgrade` command and its CI proof are not on main yet.
+The operator procedure is [Upgrade a shared deployment of v1.2.0 or v1.2.1](site/storage/migration.md#upgrade-a-shared-deployment-of-v120-or-v121).
 
 The production catalog plan completed on 2026-10-08 against Starmap `v0.17.0` and Starport `v1.3.0`.
 Its archive lives in `agentstation/starmap` at `docs/reviews/catalog-lifecycle/starport-production-catalog-plan.html`.

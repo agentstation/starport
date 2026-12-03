@@ -30,7 +30,8 @@ Each row strands the previous data. The new store does not contain the old keys,
 | A backup set to stores of the same recipe | Coordinated recovery |
 | Local recipe data to the shared recipe | Coordinated recovery into empty shared stores. Refer to [Local data to the shared recipe](#local-data-to-the-shared-recipe). |
 | A shared deployment of v1.3.0 or later to this release | Stop every replica, and upgrade every replica together. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
-| A shared deployment of v1.2.1 or earlier to this release | Not supported. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
+| A shared deployment of v1.2.0 or v1.2.1 to this release | `starport upgrade` converts the records in the same stores. Refer to [Upgrade a shared deployment of v1.2.0 or v1.2.1](#upgrade-a-shared-deployment-of-v120-or-v121). |
+| A shared deployment of v1.1.0 or earlier to this release | Not supported. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
 
 ## Move the catalog runtime directory
 
@@ -171,7 +172,7 @@ Do these steps after the parity checks pass.
 
 ## Shared deployments of earlier releases
 
-Complete this upgrade before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.1 or earlier keeps its Valkey records without this prefix. A gateway of this release does not read or copy unprefixed records.
+Complete this upgrade before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.0 or v1.2.1 keeps its Valkey records without this prefix. A gateway of this release does not read unprefixed records. `starport upgrade` converts them into the namespace.
 
 **A shared deployment of v1.3.0 or later.** Upgrade every replica together:
 
@@ -183,6 +184,151 @@ Complete this upgrade before you promote a new catalog baseline. Release v1.3.0 
 
 Do not run replicas of two releases in one fleet, because the audit chain then shows a break. After the migrations, an older release refuses to start, because startup rejects an unknown migration history. To roll back, keep the approved Valkey process and its state, restore the SQL dump and the file bytes, and run the earlier release. For a new or restarted Valkey process, first do the recovery procedure of that release. After the upgrade, use [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment).
 
-**A shared deployment of v1.2.1 or earlier.** This release does not support a direct upgrade. The PostgreSQL schema of v1.2.1 does not have the recovery approval table, and no supported command prepares that schema for a capture. Do not start a gateway of this release on these stores.
+**A shared deployment of v1.2.0 or v1.2.1.** Do not start a gateway of this release on these stores before the upgrade. Follow [Upgrade a shared deployment of v1.2.0 or v1.2.1](#upgrade-a-shared-deployment-of-v120-or-v121).
+
+**A shared deployment of v1.1.0 or earlier.** This release does not support a direct upgrade. These releases have a different SQL schema or no SQL store.
 
 Instead, keep the deployment on its release. To move to this release, initialize a new deployment on new, empty stores with [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). Then create the records again in the new deployment.
+
+## Upgrade a shared deployment of v1.2.0 or v1.2.1
+
+**Audience:** an operator who must upgrade a shared deployment of v1.2.0 or v1.2.1 to this release in its own stores.
+
+`starport upgrade` converts the records of the deployment in the same stores. It opens the deployment only after the normal capture check passes on the converted stores. Each command records its progress in a private journal directory. If a command stops, run the same command with the same operation ID again.
+
+The upgrade needs a full stop. No gateway serves requests from the stop of v1.2.x until the first gateway of this release is ready.
+
+### Supported sources
+
+| Source | Support |
+| --- | --- |
+| v1.2.0 or v1.2.1 on PostgreSQL, standalone Valkey database 0, and an S3-compatible object store | `starport upgrade` |
+| v1.1.0 or earlier | Not supported. Initialize a new deployment. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
+| v1.2.x on MySQL | Not supported. A fleet of this release refuses MySQL. Initialize a new deployment on PostgreSQL. |
+| v1.2.x on Valkey cluster mode | Not supported. A fleet of this release refuses Valkey Cluster. Initialize a new deployment on standalone Valkey. |
+| v1.2.x on Valkey with file bytes in a local directory, or with SQLite | Not supported. The shared recipe of this release refuses both. Initialize a new deployment on the shared recipe. |
+
+To initialize a new deployment, use [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). The [fleet requirements](../operate-starport/fleet.md#fleet-requirements) apply to the stores after the upgrade.
+
+### Before you start
+
+- Write the configuration of this release. The upgrade command and each gateway read it:
+  - Use the same PostgreSQL database, Valkey database, and object store prefix as the v1.2.x deployment.
+  - Use the same `STARPORT_SECURITY_MASTER_KEY` as the v1.2.x deployment. The upgrade copies the provider credential records without a change.
+  - Set `STARPORT_DEPLOYMENT_ID`. v1.2.x has no deployment ID. The upgrade writes the converted records into the namespace of this value. Use the same value on each gateway.
+  - Set `STARPORT_CONFIG_MANAGEMENT=local`. The upgrade writes no shared configuration revision. A gateway under shared management without a revision refuses to start. To use shared management after the upgrade, refer to [Switch to shared management](#switch-to-shared-management).
+- Create a private journal directory with mode `0700`. Its path must be absolute and outside the stores. Give the journal free space of about three times the file store size. The journal holds three captures of the file objects.
+- Move each object out of the object store prefix that v1.2.x did not write. The upgrade refuses an object name that is not a v1.2.x file name.
+- Select an operation ID, a fencing evidence reference, and a master key reference. Refer to [Recovery terms](backup-and-restore.md#recovery-terms).
+- Get the gateway API key of each account that has batches.
+- Set `STARPORT_URL` to the URL of a gateway of this release. Put an admin gateway API key in `$STARPORT_ADMIN_KEY`. Refer to [Use an admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key).
+
+### Steps
+
+1. With the v1.2.x gateway, list the batches of each account with `GET /v1/batches`.
+2. Cancel each batch that has not ended with `POST /v1/batches/{batch_id}/cancel`. The upgrade refuses a batch that has not ended.
+3. Wait until `GET /v1/batches/{batch_id}` shows that each cancelled batch ended. Lines that run at the cancel continue until they end.
+4. Stop every v1.2.x process: each gateway, each background worker, and each source acquisition process. Fence each process so that it cannot start again.
+5. Dump each store with its own tools:
+   - a `pg_dump` of the PostgreSQL database
+   - a snapshot of Valkey database 0
+   - a copy of the object store prefix
+
+   Keep the dumps outside the stores. After the `approve` step, the dumps are the only recovery path.
+6. Rotate the Valkey and PostgreSQL credentials. Put the new credentials only in the configuration of this release. The stores cannot stop a v1.2.x process that still has valid credentials.
+7. Install this release on each host. Do not start a gateway of this release.
+8. Close each other client of the stores, such as a connection pooler, a monitor, or a `psql` session. The `run` command refuses when another client has a connection to Valkey or PostgreSQL.
+9. Set the values of this upgrade:
+
+   ```bash
+   export OPERATION="upgrade-2026-12-03"
+   export JOURNAL="/private/upgrade-journal"
+   export FENCE_REF="change-1234"
+   export KEY_REF="aws-secrets-manager:my-master-key"
+   ```
+
+10. Inspect the stores:
+
+    ```bash
+    starport upgrade inspect --operation "$OPERATION" --journal "$JOURNAL" --json
+    ```
+
+    `inspect` identifies the source release and converts the records in memory. It writes only to the journal. It prints the record counts for each key prefix, each refusal with its record digest, the planned writes, and the journal disk estimate. Correct each refusal, and then run `inspect` again.
+
+11. Run the upgrade:
+
+    ```bash
+    starport upgrade run --operation "$OPERATION" --journal "$JOURNAL" --fencing-evidence "$FENCE_REF" --key-reference "$KEY_REF" --json
+    ```
+
+    `run` does these steps in sequence. It prints the result of each step:
+
+    | Step | Action |
+    | --- | --- |
+    | `fence` | Records the fencing evidence and the digest of the unprefixed Valkey keys. It refuses when another client is connected. |
+    | `sql-schema` | Applies the SQL migrations of this release. |
+    | `closed-boundary` | Writes a closed recovery approval. |
+    | `capture-source` | Writes a capture of the v1.2.x stores into the journal. |
+    | `convert` | Converts the records of each owner and checks the references of the converted records. |
+    | `install-kv` | Writes the converted records into the deployment namespace of the same Valkey database. The unprefixed keys stay. |
+    | `install-files` | Copies each file object to its current address, and writes the layout receipt. Then it deletes each original object. |
+    | `proof` | Runs the normal capture check on the stores. The result must equal the converted records. |
+    | `approve` | Opens the recovery approval, and permits one first catalog publication. |
+
+    If `run` stops, run the same command with the same values again. `run` skips each step that it completed. It refuses a changed flag or a store that does not agree with the journal.
+
+12. Start one gateway of this release, and check `/health/ready`.
+13. Start the other gateways, and check `/health/ready` on each.
+14. Delete the unprefixed v1.2.x keys:
+
+    ```bash
+    starport upgrade finish --operation "$OPERATION" --journal "$JOURNAL" --json
+    ```
+
+    `finish` deletes each unprefixed key whose value digest equals the capture of `run`. It keeps each key with a changed value. It prints the deleted count and the kept count. A second `finish` deletes nothing.
+
+15. Keep the journal and the dumps until you capture a backup set of this release. Refer to [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment).
+
+**Expected result:** `run` exits with status `0` after the `approve` step. `/health/ready` returns `200` on each gateway. The catalog status shows an accepted generation:
+
+```bash
+curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/catalog/status" | jq -e '.route_validation.accepted.generation_id'
+```
+
+`finish` exits with status `0`.
+
+**If it fails:**
+
+- `inspect` or `run` refuses an unknown source. The refusal changes nothing. Compare the stores with [Supported sources](#supported-sources).
+- `inspect` refuses a batch that has not ended. Start v1.2.x with the new credentials, and do steps 1 to 8 again. Then run `inspect` again.
+- `run` refuses another client. Close that client, and run the same command again.
+- `run` stops before `approve`. Correct the reported cause, and run the same command with the same values again. To stop the upgrade, roll back.
+- A gateway of this release refuses to start, and the error names `starport upgrade`. The stores are v1.2.x stores, or `run` did not complete the `approve` step. The refusal does not change the stores. Run `starport upgrade run` with the same values.
+
+### Roll back
+
+`starport upgrade rollback` works only before the `approve` step. Thus you can roll back only after a `run` that stopped or refused before `approve`. After `approve`, or after the first gateway start, the only recovery is the dumps from step 5.
+
+1. Roll back the operation:
+
+   ```bash
+   starport upgrade rollback --operation "$OPERATION" --journal "$JOURNAL" --json
+   ```
+
+   `rollback` deletes the namespaced keys that the journal lists. It moves each file object back to its v1.2.x name, and it deletes the layout receipt. It keeps the forward SQL schema and the closed recovery approval. v1.2.1 ignores both.
+
+2. Start v1.2.1 with the new credentials.
+
+After a rollback, v1.2.1 can write to the stores again. A later upgrade thus needs a new operation ID. A `run` with the rolled-back operation ID refuses.
+
+To recover after `approve`, stop every gateway of this release. Restore the PostgreSQL dump, the Valkey snapshot, and the object store copy. Then start v1.2.x with the new credentials.
+
+### After the upgrade
+
+- A video job from v1.2.x that settles after the upgrade records its usage without a cost. The usage record shows `cost_unavailable_reason`, and the job charges no budget.
+- A running video job from v1.2.x that is older than one hour gets no automatic poll. Send `POST /v1/videos/{video_id}/reconcile` for each such job. Refer to [Polling](../api-compatibility/video-jobs.md#polling).
+- The `approve` step permits one first catalog publication. The first gateway uses it. Each later publication follows the normal catalog rules.
+- A gateway of this release refuses stores that `run` did not complete. Its error names `starport upgrade`.
+
+**Related settings:** `STARPORT_DEPLOYMENT_ID`, `STARPORT_SECURITY_MASTER_KEY`, `STARPORT_CONFIG_MANAGEMENT`, `STARPORT_STORAGE_VALKEY_URL`, and `STARPORT_FILES_BACKEND`.
