@@ -44,7 +44,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - A Valkey failover test measures budgets and rate limits across a primary promotion. Budgets had no overspend. A rate limit of 20 admitted 28 (#540).
 - Rate-limit counter writes are fenced across a Valkey promotion. After a promotion, a request that a rate limit meters gets 503 with `Retry-After: 1` until an operator approves the promoted node (#550).
-- A shared gateway does not start on relational storage that v1.2 wrote or that an upgrade did not complete. Before, startup applied the new migrations and chained the audit records before it refused. Now startup reads the schema history and the recovery record first and refuses without a change. The error names `starport upgrade`. The refused states are the v1.2 schema with no recovery record, a later schema with no recovery record, and a closed epoch-1 recovery record. A local gateway migrates its own database as before.
+- A shared gateway does not start on relational storage that v1.2 wrote or that an upgrade did not complete. Before, startup applied the new migrations and chained the audit records before it refused. Now startup reads the schema history and the recovery record first and refuses without a change. The error names `starport upgrade`. The refused states are the v1.2 schema with no recovery record, a later schema with no recovery record, and a closed epoch-1 recovery record. A local gateway migrates its own database as before (#581).
 
 ### Jobs
 
