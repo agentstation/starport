@@ -26,3 +26,23 @@ test("a neutral pill reads as a deliberate state rather than a fault", () => {
   expect(classes).toContain("bg-bg-raised");
   expect(classes).not.toContain("text-error");
 });
+
+test("a long state truncates inside its cell and keeps the full text in the title", () => {
+  render(<Pill tone="warning">cost unavailable: media unpriced by the provider</Pill>);
+
+  const pill = screen.getByText("cost unavailable: media unpriced by the provider");
+  const classes = pill.getAttribute("class") ?? "";
+  expect(classes).toContain("truncate");
+  expect(classes).toContain("max-w-full");
+  expect(pill.getAttribute("title")).toBe("cost unavailable: media unpriced by the provider");
+});
+
+test("an explicit title wins over the label", () => {
+  render(
+    <Pill tone="error" title="The provider refused the key">
+      refused
+    </Pill>,
+  );
+
+  expect(screen.getByText("refused").getAttribute("title")).toBe("The provider refused the key");
+});
