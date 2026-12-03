@@ -344,6 +344,7 @@ test("a write is not bounded by the read timeout", async () => {
 test("an unstamped build reads as a dev build and a release as its version", () => {
   expect(buildLabel("dev")).toBe("dev build");
   expect(buildLabel("1.4.0")).toBe("v1.4.0");
+  expect(buildLabel("v1.4.2-49-gc7c487c9")).toBe("v1.4.2-49-gc7c487c9");
   expect(buildLabel(undefined)).toBeUndefined();
   expect(buildLabel("")).toBeUndefined();
 });
