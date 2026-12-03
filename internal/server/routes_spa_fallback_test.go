@@ -30,7 +30,9 @@ func TestAnUnknownAPIPathStaysAJSONNotFound(t *testing.T) {
 	server := docsTestServer(t)
 	secret := createServerAPIKey(t, server, "fallback-reader", apikey.DefaultAnonymousScopes())
 
-	for _, target := range []string{"/api/v1/nope", "/v1/nope", "/api/nope", "/console/nope", "/favicon.ico"} {
+	for _, target := range []string{"/api/v1/nope", "/v1/nope", "/api/nope", "/console/nope", "/favicon.ico",
+		"/scim", "/scim/Users", "/scim/v1/Users", "/.well-known/openid-configuration",
+	} {
 		t.Run(target, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, target, nil)
 			request.Header.Set("Authorization", "Bearer "+secret)
@@ -59,14 +61,17 @@ func TestAMissingAssetIsNotTheShell(t *testing.T) {
 
 func TestOnlyAWholeSegmentMarksAGatewayPath(t *testing.T) {
 	for path, gateway := range map[string]bool{
-		"/v1":          true,
-		"/v1/models":   true,
-		"/api/v1/nope": true,
-		"/healthz":     false,
-		"/v1beta":      false,
-		"/apis":        false,
-		"/keys":        false,
-		"/":            false,
+		"/v1":                               true,
+		"/v1/models":                        true,
+		"/api/v1/nope":                      true,
+		"/healthz":                          false,
+		"/v1beta":                           false,
+		"/scim/Users":                       true,
+		"/scimitar":                         false,
+		"/.well-known/openid-configuration": true,
+		"/apis":                             false,
+		"/keys":                             false,
+		"/":                                 false,
 	} {
 		assert.Equal(t, gateway, isGatewayEndpointPath(path), path)
 	}

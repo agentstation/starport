@@ -396,8 +396,8 @@ func inlineScripts(page string) []string {
 // TestBuiltIndexHasNoInlineScript holds the claim in spaContentSecurityPolicy:
 // script-src 'self' with no nonce and no hash works only while no page the
 // handler serves carries an inline script. The source index.html is checked
-// in every checkout. The embedded build is checked when this checkout built
-// the console, which CI does before the Go tests.
+// in every checkout. Each built page is checked when this checkout built the
+// console (`pnpm -C console build`); without a build that part skips.
 func TestBuiltIndexHasNoInlineScript(t *testing.T) {
 	source, err := os.ReadFile(filepath.Join("..", "..", "console", "index.html"))
 	if err != nil {

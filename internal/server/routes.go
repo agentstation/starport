@@ -431,8 +431,12 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 
 // gatewayEndpointPrefixes are the path trees this router serves as API or
 // machine endpoints. An unknown path under one of them is a missing endpoint,
-// never a console page.
-var gatewayEndpointPrefixes = []string{"/v1", "/api", "/health", "/metrics", "/console", localauth.LaunchPath}
+// never a console page. "/scim" covers every SCIM version, so an identity
+// provider with a wrong base path reads a 404, not a page. "/.well-known" is
+// the RFC 8615 tree that machine clients probe for discovery documents.
+var gatewayEndpointPrefixes = []string{
+	"/v1", "/api", "/health", "/metrics", "/console", "/scim", "/.well-known", localauth.LaunchPath,
+}
 
 // isGatewayEndpointPath reports whether a path is under a gateway endpoint
 // tree, matched by whole segment so "/apis" is not under "/api".
