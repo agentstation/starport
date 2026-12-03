@@ -112,6 +112,8 @@ rejects.
      gateway runtime.
 3. The fixture holds only live file objects at flat 32-hex names. It has no
    `retained/` names. `legacyBlobAddress` maps all 4 names without error.
+   (Superseded by the SU6 fix below: the upgrade maps each name with
+   `blobAddress(retainedDir, name)`, not `legacyBlobAddress`.)
 
 ## Lead decision on the gate
 
@@ -126,7 +128,10 @@ overrides "copy, do not move" in the SU6 lane brief:
   key, so a copy cannot give back its flat name. The upgrade carries a
   manifest. Each copy has the same bytes as its original, so rollback
   restores each flat original from its copy. There is no sibling prefix,
-  because an empty configured prefix is legal.
+  because an empty configured prefix is legal. (Superseded by the SU6 fix
+  below: each copy is now a live publication, `SPBLOB1L` plus the original
+  bytes, and rollback restores the original from the payload after the
+  envelope.)
 - No existing check changes. `walkObjects`, `verifyPopulatedContents`,
   `checkPopulatedLayout`, and the open probe are unchanged.
 - `internal/blob` does not import the journal. The caller (SU5) persists the
@@ -254,8 +259,8 @@ Each MinIO test uses a new versioned bucket and the prefix `deployment` (the
 `snapshotObjects` helper). Each read-back check (`checkUpgradedReads`) opens a
 new handle and reads each key with `ReadPublished` and `StatPublished`, never
 `Get`. Crash cases use a test-only client middleware (`stopUpgradeLayout`)
-that stops before the Nth `PutObject` or `DeleteObject`. Production code has
-no hook.
+that stops before the Nth `PutObject`, `DeleteObject`, or
+`CompleteMultipartUpload`. Production code has no hook.
 
 | Criterion | Result | Evidence |
 |---|---|---|
@@ -268,12 +273,12 @@ no hook.
 | Rerun after a crash before the receipt, after the receipt, and after some deletes | met | `TestUpgradeLayoutResumesAfterStop`, 4 subtests: after half the publications, before the receipt (all 4 publications made), after the receipt (no delete yet), after half the deletes. Each resume completes, reads pass, and a third call changes nothing. |
 | A corrupt or missing envelope at the address refuses | met | `TestUpgradeLayoutRefusesChangedPublication`, 7 subtests: no envelope, no metadata, retired marker, wrong envelope, short object, other payload, retired metadata. Each refuses with `ErrUpgradeLayoutConflict` and the address, writes no receipt, deletes no original, and changes no version. A rollback refuses too. |
 | An original that changed after the plan refuses, and no publication appears | met | `TestUpgradeLayoutRefusesChangedOriginal` (single part) and `TestUpgradeLayoutMovesMultipartObject` (a 7.5 MB multipart object). |
-| Multipart move and rollback | met | `TestUpgradeLayoutMovesMultipartObject`: move, `ReadPublished`, rollback to the plain original. |
+| Multipart move and rollback | met | `TestUpgradeLayoutMovesMultipartObject`: a stop before `CompleteMultipartUpload` leaves no publication and a rerun completes; move, `ReadPublished`, rollback to the plain original. |
 | Rollback restores byte-identical plain originals and removes each publication and the receipt | met | `TestUpgradeLayoutRollback`: the listing equals the 4 flat names with their digests and no metadata; a raw `GetObject` of each returns the original bytes and empty metadata; `checkPopulatedLayout` refuses again; a second rollback changes nothing. |
 | Rollback rerun after a partial rollback | met | `TestUpgradeLayoutRollbackResumesAfterStop`, 3 subtests: after half the originals, after the receipt delete, after half the publication deletes. `TestUpgradeLayoutRollbackBeforeCompletion`: rollback after an upgrade that stopped after half the deletes. |
 | Re-upgrade after rollback and a new v1.2.1 write | met | `TestUpgradeLayoutAfterRollbackAndNewWrite`: 5 objects, new manifest digest, all 5 read with `ReadPublished`, `Backup` passes. |
 | The manifest refuses each altered field | met | `TestUpgradeLayoutRefusesAlteredManifest` (no MinIO): each change recomputes the digest, so `check` refuses the object itself: negative size, `objects/` address, other address, `Publication` false, `retained-v1/` name, invalid digest, duplicate object; and a wrong manifest digest. |
-| Fail-before on the unmoved fixture: `ErrLayoutMigrationRequired` | met | `TestUpgradeLayoutFailBeforeOnFixture`. |
+| Fail-before on the unmoved fixture: `ErrLayoutMigrationRequired` | met | `TestUpgradeLayoutFailBeforeOnFixture`: `checkPopulatedLayout`, `ReadPublished`, and `StatPublished` on a new handle. |
 | No existing check changes | met | The fix changes only `upgrade_layout.go`, its test, and this file. |
 
 `TestUpgradeLayoutRefusesObjectOutsideManifest` and
@@ -350,4 +355,15 @@ MinIO is stopped and its data is removed after the run.
    rollback with `ErrUpgradeLayoutConflict`; the operator must inspect it.
 6. SU5's `stageObjects` and `copyObject` (`internal/upgrade/path_v12.go:496`,
    `:536`) read only `Name`, `Size`, and `SHA256`, whose meaning does not
-   change. They need no change.
+   change. They need no change. `layoutManifest`, `applyInstallFiles`, and
+   the rollback (`path_v12.go:432`, `:814`, `:1012`) pass the manifest
+   through unchanged and need no change.
+7. `Stores.layoutReceipt` (`internal/upgrade/stores.go:146`) matches the
+   plan refusal text `already uses the portable layout`. The text does not
+   change. A prefix with a `retained-v1/` name and no receipt now refuses in
+   the plan with `ErrInvalidKey`; `layoutReceipt` reports that as an error,
+   not as a receipt, which is correct.
+8. SU5's proof record (`docs/plans/proof/shared-upgrade/SU5.md`, from line
+   104) states that the move writes the mutable `objects/` address with no
+   envelope. That statement describes `859890b0` and must change to the
+   retained publication address.

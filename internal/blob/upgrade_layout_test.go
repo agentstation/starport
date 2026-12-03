@@ -133,7 +133,9 @@ func TestUpgradeLayoutFailBeforeOnFixture(t *testing.T) {
 	store := snapshotObjects(t)
 	seedUpgradeLayout(t, store, upgradeLayoutFixture(t))
 	require.ErrorIs(t, store.checkPopulatedLayout(t.Context()), ErrLayoutMigrationRequired)
-	_, err := reopenObjects(t, store).Get(t.Context(), "e702dc55fb9a42b5844fb48fbe1795d7")
+	_, err := reopenObjects(t, store).ReadPublished(t.Context(), "e702dc55fb9a42b5844fb48fbe1795d7")
+	require.ErrorIs(t, err, ErrLayoutMigrationRequired)
+	_, err = reopenObjects(t, store).StatPublished(t.Context(), "e702dc55fb9a42b5844fb48fbe1795d7")
 	require.ErrorIs(t, err, ErrLayoutMigrationRequired)
 }
 
@@ -263,6 +265,11 @@ func TestUpgradeLayoutMovesMultipartObject(t *testing.T) {
 	require.ErrorIs(t, UpgradeLayout(t.Context(), store, manifest), ErrUpgradeLayoutConflict)
 	require.NotContains(t, currentDigests(t, store), manifest.Objects[0].Address)
 	seedUpgradeLayout(t, store, objects)
+
+	// A stop before the upload completes leaves no publication, and a rerun
+	// completes the move.
+	require.ErrorIs(t, UpgradeLayout(t.Context(), stopUpgradeLayout(store, "CompleteMultipartUpload", 0), manifest), errUpgradeLayoutStop)
+	require.Equal(t, flatDigests(objects), currentDigests(t, store))
 
 	require.NoError(t, UpgradeLayout(t.Context(), store, manifest))
 	require.Equal(t, upgradedDigests(objects), currentDigests(t, store))
