@@ -296,6 +296,8 @@ func TestUpgradeValkeyProofSkipsTheInstalledNamespace(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	captured := collectUpgradeRecords(t, conn.Enumerate)
 	require.Equal(t, f.records, captured)
+	require.Equal(t, captured, collectUpgradeRecords(t, conn.EnumerateBesideNamespace),
+		"with no namespaced key, the proof enumeration returns the capture records")
 
 	installUpgradeNamespace(t, f.config, captured)
 	size, err := f.raw.client.Do(t.Context(), f.raw.client.B().Dbsize().Build()).AsInt64()
