@@ -17,9 +17,13 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// PageServer registers console page and asset routes on a router.
+// PageServer registers console page and asset routes on a router, and
+// serves the console shell for a page path that no route claims.
 type PageServer interface {
 	Register(r chi.Router)
+	// Fallback serves the shell for a page request that matched no route
+	// and reports whether it did. The caller answers every other request.
+	Fallback(w http.ResponseWriter, r *http.Request) bool
 }
 
 // distFiles embeds the built single-page console from console/. The
@@ -30,8 +34,10 @@ type PageServer interface {
 //go:embed all:dist
 var distFiles embed.FS
 
-// spaContentSecurityPolicy keeps the SPA same-origin only. The Vite
-// build emits no inline scripts, so script-src needs no nonce.
+// spaContentSecurityPolicy keeps the SPA same-origin only. The console
+// and the documentation load every script from a file: the theme bootstrap
+// is console/public/theme-boot.js, not an inline script, so script-src
+// needs no nonce and no hash. TestBuiltIndexHasNoInlineScript holds that.
 const spaContentSecurityPolicy = "default-src 'self'; script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; " +
 	"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; " +
@@ -215,15 +221,56 @@ var spaPagePaths = []string{
 	"/settings", "/teams", "/usage",
 }
 
-// Register mounts the SPA page routes, the hashed assets, and the
-// documentation site on the router. Every console page path serves the
-// same shell (spaFallback); the client router renders the matching page.
-// The documentation is static and is not a client route.
+// themeBootPath is the theme bootstrap. Vite copies console/public to the
+// build root unhashed, so the file stays no-cache like index.html: a new
+// binary must not meet a cached bootstrap from an old one.
+const themeBootPath = "theme-boot.js"
+
+// Register mounts the SPA page routes, the hashed assets, the theme
+// bootstrap, and the documentation site on the router. Every console page
+// path serves the same shell (spaFallback); the client router renders the
+// matching page. The documentation is static and is not a client route.
 func (h *SPAHandler) Register(r chi.Router) {
 	for _, path := range spaPagePaths {
 		r.Get(path, h.Index)
 	}
 	r.Get("/assets/*", h.Assets)
+	r.Get("/"+themeBootPath, h.ThemeBoot)
 	r.Get("/docs", h.DocsRoot)
 	r.Get("/docs/*", h.Docs)
+}
+
+// ThemeBoot serves the script that sets the theme before the first paint.
+// index.html loads it with a blocking script tag in the head.
+func (h *SPAHandler) ThemeBoot(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(h.dist, themeBootPath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(data)
+}
+
+// Fallback serves the shell for a GET or HEAD of a path that no route
+// claims and that names a page, not a file. The client router then renders
+// its not-found page, so an unknown or mistyped console address shows the
+// console and its navigation instead of a JSON error. A path whose last
+// segment has a file extension, the asset and documentation trees, and a
+// binary without a console build are not pages: Fallback reports false and
+// the caller answers them. The caller keeps the API prefixes out.
+func (h *SPAHandler) Fallback(w http.ResponseWriter, r *http.Request) bool {
+	if !h.built || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+		return false
+	}
+	page := r.URL.Path
+	if page == "/assets" || strings.HasPrefix(page, "/assets/") || page == "/docs" || strings.HasPrefix(page, "/docs/") {
+		return false
+	}
+	if strings.Contains(path.Base(page), ".") {
+		return false
+	}
+	h.Index(w, r)
+	return true
 }

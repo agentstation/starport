@@ -67,7 +67,7 @@ func Run(ctx context.Context, options Options) Report {
 		loadConfig: func(loadCtx context.Context) (*config.Config, error) {
 			return config.LoadWithDefaults(loadCtx)
 		},
-		resolvePaths:   config.PlatformPaths,
+		resolvePaths:   config.SelectedPaths,
 		openStorage:    storage.OpenReadOnly,
 		transports:     connectors.ProductionTransportRegistry,
 		authentication: providerauth.ProductionRegistry,

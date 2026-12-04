@@ -85,7 +85,8 @@ func newConfigCommand(deps Dependencies, usageError usageErrorHandler) *urfavecl
 				}
 				return nil
 			}
-			if err := writePaths(cmd.Writer, cfg.EffectivePaths(), cmd.Bool(configFormatJSON)); err != nil {
+			identity := inspectSchedulerIdentity(ctx, deps.InspectSchedulerIdentity, cfg)
+			if err := writePaths(cmd.Writer, cfg.EffectivePaths(), identity, cmd.Bool(configFormatJSON)); err != nil {
 				return runtimeFailure{cause: fmt.Errorf("write configuration paths: %w", err)}
 			}
 			return nil

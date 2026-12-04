@@ -39,10 +39,11 @@ Each row strands the previous data. The new store does not contain the old keys,
 **Before you start:**
 
 - Stop the gateway of this instance.
-- Get the scheduler identity of the original runtime. Starport has no command that prints it:
-  - If the configuration sets `STARPORT_SCHEDULER_IDENTITY`, use that value.
-  - If the original runtime has no ownership record, `prepare` cannot verify an identity. Select a new, stable value. The `--json` result then shows `identity_verified` as `false`.
-  - If the original runtime has an ownership record and the configuration does not set the identity, the runtime derives its identity from a private seed in its directory. `prepare` refuses each other value, and Starport has no command that prints the derived value. Keep that runtime at its current path.
+- Get the scheduler identity of the original runtime. Run `starport config paths` with the configuration of the original runtime. The `Scheduler identity status` line, or `scheduler_identity.status` in the `--json` report, tells you which value to use:
+  - `retained`: use the `Scheduler identity` value. Its origin is `configured` when `STARPORT_SCHEDULER_IDENTITY` sets it, or `instance_seed` when the runtime derives it from a private seed in its directory. `prepare` verifies this value and refuses each other value.
+  - `absent`: the runtime has not selected an identity yet. If the runtime directory has no `owner.json` file, `prepare` cannot verify an identity. Use the `STARPORT_SCHEDULER_IDENTITY` value of the configuration, or select a new, stable value when the configuration does not set it. The `--json` result then shows `identity_verified` as `false`. If the directory has an `owner.json` file but no instance seed, start and stop the gateway one time to create the seed, and run `starport config paths` again.
+  - `conflict`: the ownership record binds a different deployment, instance, or identity override, or the runtime state is not valid. Do not move the runtime. Correct the configuration so that it selects the original owner, and run the command again.
+  - `unavailable` or `unverified`: Starport cannot read the ownership record on this platform or with these permissions. The `Scheduler identity error` line gives the cause when one is known. Keep that runtime at its current path.
 - Create a private journal directory.
 - Keep the same catalog KV backend, deployment ID, instance ID, and scheduler identity during the move.
 - Set `STARPORT_URL` to the URL of this gateway, such as `http://127.0.0.1:7827`.
@@ -164,10 +165,11 @@ Do these steps after the parity checks pass.
 4. Read the authority:
 
    ```bash
-   starport config effective --json | jq '.management'
+   starport config effective --json | jq -e '.management == "shared"' ||
+     echo "FAIL: the authority is not shared"
    ```
 
-   The command prints `"shared"`. Refer to [Shared management](../configure/precedence.md#shared-management).
+   The command prints `true`. Refer to [Shared management](../configure/precedence.md#shared-management).
 
 ## Shared deployments of earlier releases
 

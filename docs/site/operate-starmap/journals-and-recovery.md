@@ -71,12 +71,12 @@ An unknown journal can come from a newer binary, a partial copy, a manual edit, 
 7. Before you start the gateway, check the storage with the gateway stopped. A running gateway on local Badger storage holds a lock that makes the storage check fail.
 
    ```bash
-   starport doctor --probe --json | jq '.ok'
+   starport doctor --probe --json | jq -e '.ok' || echo "FAIL: a storage check failed"
    ```
 
 8. Start the gateway.
 
-**Expected result:** Step 7 prints `true`. The gateway starts with no journal error.
+**Expected result:** Step 7 prints `true` and no `FAIL` line. The gateway starts with no journal error.
 
 **If it fails:** Keep the writers stopped and keep the backup. Do not copy a live state directory between writers. Restore the state directory from a consistent backup. On a central Starmap server, run `starmap admin recover --id "$ADMIN_ID"` only for a lost administrator credential. `$ADMIN_ID` is the identity name that `starmap admin init` used. The default is `operator`.
 

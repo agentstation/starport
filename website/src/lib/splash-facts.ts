@@ -30,12 +30,12 @@ starport --version`,
     command: `STARPORT_VERSION="$(gh release view \\
   --repo agentstation/starport \\
   --json tagName \\
-  --jq '.tagName | ltrimstr("v")')"
-docker pull "ghcr.io/agentstation/starport:$STARPORT_VERSION"
-gh attestation verify "oci://ghcr.io/agentstation/starport:$STARPORT_VERSION" \\
-  --repo agentstation/starport \\
-  --signer-workflow agentstation/starport/.github/workflows/release.yaml
-docker run --rm "ghcr.io/agentstation/starport:$STARPORT_VERSION" --version`,
+  --jq '.tagName | ltrimstr("v")')" &&
+  docker pull "ghcr.io/agentstation/starport:$STARPORT_VERSION" &&
+  gh attestation verify "oci://ghcr.io/agentstation/starport:$STARPORT_VERSION" \\
+    --repo agentstation/starport \\
+    --signer-workflow agentstation/starport/.github/workflows/release.yaml &&
+  docker run --rm "ghcr.io/agentstation/starport:$STARPORT_VERSION" --version`,
   },
   {
     id: 'source',

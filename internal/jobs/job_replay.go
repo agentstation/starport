@@ -124,7 +124,7 @@ func PrepareJobReplay(ctx context.Context, before, after reservation.BackupReade
 }
 
 func verifyJobReplayTransition(old, next Job) error {
-	if !sameJobIdentity(old, next) || old.Native != next.Native || old.SlotID != next.SlotID || old.CatalogGeneration != next.CatalogGeneration || old.ReservationID != next.ReservationID || old.nativeAssetBound != next.nativeAssetBound || old.nativeRetention != next.nativeRetention || old.nativeReceiptKey != next.nativeReceiptKey || old.nativeAssetKey != next.nativeAssetKey || !reflect.DeepEqual(old.Valuation, next.Valuation) {
+	if !sameJobIdentity(old, next) || old.Native != next.Native || old.SlotID != next.SlotID || old.CatalogGeneration != next.CatalogGeneration || old.ReservationID != next.ReservationID || !old.OwnerDeadline.Equal(next.OwnerDeadline) || old.nativeAssetBound != next.nativeAssetBound || old.nativeRetention != next.nativeRetention || old.nativeReceiptKey != next.nativeReceiptKey || old.nativeAssetKey != next.nativeAssetKey || !reflect.DeepEqual(old.Valuation, next.Valuation) {
 		return ErrInvalidJob
 	}
 	if old.State != next.State && !CanTransition(old.State, next.State) {

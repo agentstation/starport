@@ -299,6 +299,60 @@ function openCatalogPanel() {
   return document.querySelector('[data-slot="sheet-content"]') ?? document.body;
 }
 
+// --- Token matrix ---
+
+// Every token a reader reads as text, on every ground it can sit on. The
+// accent fill is not here: text in the accent hue uses accent-link (DESIGN.md
+// accent), and Text 4 is the documented disabled step.
+const READABLE = ["text-1", "text-2", "text-3", "accent-link", "success", "warning", "error", "info"];
+const GROUNDS = ["bg-canvas", "bg-panel", "bg-raised", "bg-hover"];
+// A pill puts each solid on its own tint, and the tint sits on a page ground.
+const TINTED = ["success", "warning", "error", "info"];
+const TINT_GROUNDS = ["bg-canvas", "bg-panel", "bg-raised"];
+// Ink on a fill: the primary button, its hover, and the destructive button.
+const INKS: [string, string][] = [
+  ["accent-ink", "accent"],
+  ["accent-ink", "accent-hover"],
+  ["error-ink", "error"],
+];
+
+function tokenPairs(theme: Theme): { pair: string; measured: number }[] {
+  const resolve = (name: string) => {
+    const found = color(name, theme);
+    if (!found) throw new Error(`tokens.css has no ${name} color`);
+    return found;
+  };
+  const measure = (pair: string, text: RGBA, below: RGBA) => ({ pair, measured: ratio(over(text, below), below) });
+  return [
+    ...READABLE.flatMap((text) =>
+      GROUNDS.map((ground) => measure(`${theme} ${text} on ${ground}`, resolve(text), resolve(ground))),
+    ),
+    ...TINTED.flatMap((text) =>
+      TINT_GROUNDS.map((ground) =>
+        measure(`${theme} ${text} on ${text}-tint over ${ground}`, resolve(text), over(resolve(`${text}-tint`), resolve(ground))),
+      ),
+    ),
+    ...INKS.map(([ink, fill]) => measure(`${theme} ${ink} on ${fill}`, resolve(ink), resolve(fill))),
+  ];
+}
+
+describe("token contrast", () => {
+  it.each(["dark", "light"] as const)("every readable text token meets AA on every %s ground", (theme) => {
+    const pairs = tokenPairs(theme);
+    expect(pairs).toHaveLength(READABLE.length * GROUNDS.length + TINTED.length * TINT_GROUNDS.length + INKS.length);
+    const below = pairs.filter(({ measured }) => measured < 4.5).map(({ pair, measured }) => `${pair} ${measured.toFixed(2)}:1`);
+    expect(below).toEqual([]);
+  });
+
+  it("keeps Text 4 below AA, so it stays the disabled step only", () => {
+    for (const theme of ["dark", "light"] as const) {
+      for (const ground of GROUNDS) {
+        expect(ratio(color("text-4", theme) as RGBA, color(ground, theme) as RGBA)).toBeLessThan(4.5);
+      }
+    }
+  });
+});
+
 describe("instruction contrast", () => {
   it("settings instructions meet WCAG AA in both themes", async () => {
     const root = await openSettings();
