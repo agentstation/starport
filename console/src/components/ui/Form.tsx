@@ -134,7 +134,7 @@ export function CheckboxField({
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="size-4 shrink-0 accent-(--accent)"
+        className="size-4 shrink-0"
       />
       <span>{children}</span>
     </label>

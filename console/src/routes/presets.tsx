@@ -444,7 +444,7 @@ function EditorModal({
                 type="checkbox"
                 checked={draft.allowFallbacks}
                 onChange={(event) => patch({ allowFallbacks: event.target.checked })}
-                className="mt-0.5 accent-(--accent)"
+                className="mt-0.5"
               />
               <span>Allow fallbacks beyond the ordered providers</span>
             </label>

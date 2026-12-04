@@ -135,7 +135,6 @@ export function selectionColumn<TData extends RowData>(): DataColumn<TData> {
           }
         }}
         onChange={table.getToggleAllRowsSelectedHandler()}
-        className="accent-accent"
       />
     ),
     cell: ({ row }) => (
@@ -145,7 +144,6 @@ export function selectionColumn<TData extends RowData>(): DataColumn<TData> {
         checked={row.getIsSelected()}
         disabled={!row.getCanSelect()}
         onChange={row.getToggleSelectedHandler()}
-        className="accent-accent"
       />
     ),
   };
