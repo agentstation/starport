@@ -1577,6 +1577,16 @@ required budget capacity. Starport never repeats uncertain inference
 automatically. A timeout, an estimated cost, or a missing asset cannot
 establish a charge.
 
+At dispatch, the job record stores an owner deadline:
+`STARPORT_JOBS_EXECUTION_TIMEOUT` plus the 30-second bound on the answer write,
+from the start of the submit call. After that time, no worker from the dispatch
+can record the provider answer. The job API and the reconciliation view show it
+as `owner_deadline_at` and `owner_deadline_status` (`not_reached` or `passed`)
+while the submission is unconfirmed. Each replica compares the stored time with
+its own clock, so keep replica clocks synchronized. A `passed` status does not
+close the job or establish a charge. Wait for `passed` before you reconcile a
+job, because a worker can record the provider answer until then.
+
 An administrator decision is immutable. Starport stores it in the original job
 before it releases budget capacity or the outstanding slot. Job records use
 Badger locally and the selected shared KV store in a replicated deployment.

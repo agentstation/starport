@@ -313,6 +313,9 @@ func (h *VideosController) canonicalVideoJob(job jobs.Job) inference.VideoJob {
 	if job.SubmissionPending {
 		answer.SubmissionStatus = "unconfirmed"
 	}
+	if status := h.jobs.OwnerDeadlineStatus(job); status != "" {
+		answer.OwnerDeadlineUnix, answer.OwnerDeadlineStatus = job.OwnerDeadline.Unix(), status
+	}
 	if !job.TerminalAt.IsZero() {
 		answer.CompletedUnix = job.TerminalAt.Unix()
 	}
