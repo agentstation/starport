@@ -248,6 +248,11 @@ jobs:
             # open the full embedded catalog under the race detector. The package
             # measured 2,437 s and 2,450 s on macOS and Windows and then exceeded
             # 2,700 s on a slower macOS runner, so the budget is sixty minutes.
+            # The full-catalog tests run in parallel up to a width of
+            # GOMAXPROCS minus two, at most four. On a local 12-core machine,
+            # the package took 2,696 s before that change and 1,493 s to
+            # 1,758 s after it.
+            # A 3-CPU runner has a width of one, so its time does not change.
             # Individual contract deadlines remain unchanged.
             run_native_tests catalog 60m "${coverage[@]}" ./internal/catalog
             coverage=()
