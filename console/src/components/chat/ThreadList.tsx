@@ -117,7 +117,9 @@ function ThreadRow({
       >
         {conversation.title || "Untitled"}
       </button>
-      <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-focus-within:flex group-hover:flex">
+      {/* A pointer that hovers finds the actions on hover or focus. A touch
+          screen has no hover, so there and below md they always show. */}
+      <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-focus-within:flex group-hover:flex max-md:flex pointer-coarse:flex">
         <IconButton
           label={conversation.pinned ? "Unpin conversation" : "Pin conversation"}
           onClick={onTogglePin}

@@ -446,7 +446,7 @@ export function Composer({
         rows={1}
         placeholder={compareActive ? "Message every attached model…" : "Message the model…"}
         aria-label="Message"
-        className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base text-text-1 outline-none placeholder:text-text-3"
+        className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base text-text-1 outline-none placeholder:text-text-3 max-md:min-h-11"
       />
       {attachments.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 px-3 pb-1">
@@ -481,9 +481,13 @@ export function Composer({
                   )
                 }
                 aria-label={`Remove attachment ${index + 1}`}
-                className="absolute right-0.5 top-0.5 rounded-full bg-black/60 p-0.5 text-white transition-colors duration-150 ease-standard hover:bg-black/80"
+                className="group/remove absolute right-0 top-0 flex size-6 items-start justify-end p-0.5 max-md:size-11"
               >
-                <X aria-hidden="true" className="size-3" />
+                {/* The dot stays a 16px mark in the corner. The button around
+                    it is the target: 24px, 44px below md. */}
+                <span className="rounded-full bg-black/60 p-0.5 text-white transition-colors duration-150 ease-standard group-hover/remove:bg-black/80">
+                  <X aria-hidden="true" className="size-3" />
+                </span>
               </button>
             </span>
           ))}
@@ -516,7 +520,7 @@ export function Composer({
             (compareModels ?? []).map((id) => (
               <span
                 key={id}
-                className="flex h-7 items-center gap-1 rounded-full border border-border-2 bg-bg-panel py-0.5 pl-2.5 pr-1 font-mono text-xs text-text-2"
+                className="flex h-7 items-center gap-1 rounded-full border border-border-2 bg-bg-panel pl-2.5 font-mono text-xs text-text-2 max-md:h-11"
                 title={id}
               >
                 <span className="max-w-36 truncate">{shortModelName(id)}</span>
@@ -525,7 +529,7 @@ export function Composer({
                   onClick={() => onCompareRemove?.(id)}
                   disabled={streaming}
                   aria-label={`Remove ${id} from comparison`}
-                  className="rounded-full p-0.5 text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1 disabled:opacity-40"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1 disabled:opacity-40 max-md:size-11"
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -657,7 +661,7 @@ export function Composer({
                       setMenu("none");
                     }}
                     className={cn(
-                      "rounded-sm px-2 py-1.5 text-left text-sm transition-colors duration-150 ease-standard hover:bg-bg-hover",
+                      "flex min-h-8 items-center rounded-sm px-2 text-left text-sm transition-colors duration-150 ease-standard hover:bg-bg-hover max-md:min-h-11",
                       effort === choice.value ? "text-text-1" : "text-text-3",
                     )}
                   >
