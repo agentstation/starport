@@ -42,6 +42,8 @@ github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyU
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/agentstation/starmap v0.17.4 h1:Vp/XlwPPZ4T0QgmMVrMlvdktPHehP3K/+O4/GtOtnHQ=
 github.com/agentstation/starmap v0.17.4/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
+github.com/agentstation/starmap v0.17.5-0.20261204122936-6f618e5bab17 h1:6aW27Vz1oJgLyiQla5M+WEDkg2TsomUEOysDPBLfp00=
+github.com/agentstation/starmap v0.17.5-0.20261204122936-6f618e5bab17/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
 github.com/agentstation/utc v0.2.0 h1:zKeYoUA65am9lL9k70iKDci17hXlt9l+N9OCAJvD/Wk=
 github.com/agentstation/utc v0.2.0/go.mod h1:6/sYtnBRR4MhH8Oj9JTG9buSeBgWA9c1ppctsY1nFa8=
 github.com/agentstation/uuidkey v1.2.0 h1:kR6oaO5irgmo3Nbp0/y68SFFAGSzObLY6x44m5/ff24=
