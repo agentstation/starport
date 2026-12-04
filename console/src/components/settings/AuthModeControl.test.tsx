@@ -58,7 +58,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function mount() {
+function mount(): QueryClient {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -67,6 +67,7 @@ function mount() {
       <AuthModeControl />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 function choice(label: string): HTMLElement {
@@ -199,4 +200,20 @@ test("a failed mode read names the failure and retries, never reads as no mode",
   gateway.fail = false;
   fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
   await waitFor(() => expect(choice("Require a key")).toBeTruthy());
+});
+
+// A refetch that fails after the mode was read keeps the switch: the reader
+// still has a true answer on screen, and the gateway refuses a stale write.
+test("a failed refetch keeps the switch the first read drew", async () => {
+  const client = mount();
+  await waitFor(() => expect(choice("Require a key")).toBeTruthy());
+
+  gateway.fail = true;
+  await act(() => client.refetchQueries({ queryKey: ["auth-mode"] }));
+  // The query client batches its render notice on a timer; let it land.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(client.getQueryState(["auth-mode"])?.status).toBe("error");
+
+  expect(choice("Require a key").getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByText(/Could not load the authentication mode/)).toBeNull();
 });

@@ -74,8 +74,10 @@ export function AuthModeControl() {
     return <p className="text-md text-text-3">Reading the gateway setting…</p>;
   }
   // A failed read is not a gateway without a mode. Say what failed and
-  // offer the retry, as the other settings sections do.
-  if (error) {
+  // offer the retry, as the other settings sections do. A refetch that
+  // fails after a good read keeps the switch: its answer is still the last
+  // one the gateway gave, and the gateway refuses a stale write.
+  if (error && !data) {
     return (
       <QueryError
         what="the authentication mode"
