@@ -15,7 +15,7 @@ This topic covers graceful shutdown and an upgrade procedure that you can verify
 
 ## Upgrade limits
 
-The upgrade procedure below is for a single gateway with local storage. To upgrade a shared deployment, follow [Shared deployments of earlier releases](../storage/migration.md#shared-deployments-of-earlier-releases). That procedure is for a deployment of v1.3.0 or later. A shared deployment of v1.2.0 or v1.2.1 uses `starport upgrade`. Refer to [Upgrade a shared deployment of v1.2.1](../storage/migration.md#upgrade-a-shared-deployment-of-v121). For the proved steps of a v1.2.0 source, refer to [Supported sources](../storage/migration.md#supported-sources). A deployment of v1.1.0 or earlier has no upgrade path.
+The upgrade procedure below is for a single gateway with local storage. To upgrade a shared deployment, follow [Shared deployments of earlier releases](../storage/migration.md#shared-deployments-of-earlier-releases). That procedure is for a deployment of v1.3.0 or later. A shared deployment of v1.2.0 or v1.2.1 uses `starport upgrade`. Refer to [Upgrade a shared deployment of v1.2.1](../storage/migration.md#upgrade-a-shared-deployment-of-v121). A deployment of v1.1.0 or earlier has no upgrade path.
 
 A new version can change a default path. Starport can move verified local paths on macOS. If the paths conflict, startup stops and preserves the old files. Refer to [Locations of earlier releases](../configure/paths.md#locations-of-earlier-releases).
 

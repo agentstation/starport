@@ -204,7 +204,7 @@ The upgrade needs a full stop. No gateway serves requests from the stop of v1.2.
 | Source | Support |
 | --- | --- |
 | v1.2.1 on PostgreSQL, standalone Valkey database 0, and an S3-compatible object store | `starport upgrade` |
-| v1.2.0 on PostgreSQL, standalone Valkey database 0, and an S3-compatible object store | `starport upgrade`. Do the procedure for v1.2.1, and read each v1.2.1 as v1.2.0. `inspect`, `run`, the first gateway start, and `finish` are proved on a v1.2.0 source. `rollback` is not proved on a v1.2.0 source. |
+| v1.2.0 on PostgreSQL, standalone Valkey database 0, and an S3-compatible object store | `starport upgrade`. Do the procedure for v1.2.1, and read each v1.2.1 as v1.2.0. |
 | v1.1.0 or earlier | Not supported. Initialize a new deployment. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
 | v1.2.x on MySQL | Not supported. `starport upgrade` refuses it with `upgrade requires PostgreSQL relational storage`. A fleet of this release refuses MySQL. Initialize a new deployment on PostgreSQL. |
 | v1.2.x on Valkey cluster mode | Not supported. A fleet of this release refuses Valkey Cluster. Initialize a new deployment on standalone Valkey. |
