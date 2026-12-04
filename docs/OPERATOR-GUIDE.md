@@ -517,7 +517,9 @@ examine the repository state.
 
 `starport config paths` shows each managed path. It reads the same
 configuration as `starport serve`, and it creates no directory and opens no
-database. [Inspect the paths](site/configure/paths.md#inspect-the-paths) gives
+database. It also reports the scheduler identity that the catalog runtime
+directory retains, and its origin. It reads the ownership record and the
+instance seed for this, and it takes no lock. [Inspect the paths](site/configure/paths.md#inspect-the-paths) gives
 the `--json`, `--files`, `--inspect`, and `--legacy` reports.
 [Locations of earlier releases](site/configure/paths.md#locations-of-earlier-releases)
 gives the conditions under which Starport moves an earlier configuration and
@@ -869,7 +871,9 @@ The status response keeps compiled adapter support, operator credential state,
 and offering availability separate. It holds stable reason codes and no
 credential material. The read needs the `admin` or `admin:read` scope. A manual
 refresh returns revision numbers, whether the runtime changed, the configured
-provider IDs, and a failure count. A manual refresh and a scheduled refresh
+provider IDs, and a failure count. The refresh answers `200` also when a source
+fails, so read `failure_count` and `failures`, not the status code. A manual
+refresh and a scheduled refresh
 that run at the same time share one operation. A request cancellation cancels
 the wait of that caller and the source work that it owns.
 
@@ -1074,7 +1078,7 @@ and keeps no policy history.
 | Name | Default | Valid values | Interactions |
 | --- | --- | --- | --- |
 | `STARPORT_CATALOG_SOURCE` | `public` | `public`, `github`, `starmap`, `file`, `embedded` | `starmap` and `file` each need a source URL. Another value fails startup. |
-| `STARPORT_CATALOG_SOURCE_URL` | empty | Safe source endpoint, or the file identity for the `file` kind | Required for `starmap` and for `file`. A `github` source treats it as an optional API base override, and the `public` and `embedded` kinds ignore it. A non-loopback endpoint uses HTTPS with a valid certificate chain, and it holds the versioned path, normally `/api/v1`. For a `file` source, use an absolute path, or set `STARPORT_RELATIVE_PATH_BASE=config` to anchor a relative path under the configuration root. |
+| `STARPORT_CATALOG_SOURCE_URL` | empty | Safe source endpoint, or the file identity for the `file` kind | Required for `starmap` and for `file`. The `public`, `github`, and `embedded` kinds refuse it, and startup fails with `does not apply to the selected source kind`. A non-loopback endpoint uses HTTPS with a valid certificate chain, and it holds the versioned path, normally `/api/v1`. For a `file` source, use an absolute path, or set `STARPORT_RELATIVE_PATH_BASE=config` to anchor a relative path under the configuration root. |
 | `STARPORT_CATALOG_SOURCE_API_KEY` | empty | Starmap protocol credential | Starport sends it as `Authorization: Bearer <key>` to a `starmap` source. It is not a provider inference credential. When the source answers `401` or `403`, the subscription stops. Correct the key and restart the gateway. |
 | `STARPORT_CATALOG_SOURCE_REPOSITORY` | `agentstation/starmap` | GitHub repository | Read by the `public` and `github` kinds. |
 | `STARPORT_CATALOG_SOURCE_CHANNEL` | `catalog/v2` | Attested channel name | Read by the `public` and `github` kinds. |
@@ -1172,8 +1176,8 @@ The workspace holds the catalog files that an operator writes and reviews.
 [The catalog workspace](site/configure/paths.md#the-catalog-workspace) gives
 its layout. The state directory holds the state that the connected runtime
 keeps: the layer store, the instance identity seed, and the source discovery
-record. Two processes that share a seed derive one instance identity, and the
-runtime lease then fences nothing. Keep the state directory on local disk, one
+record. Two processes that share a seed derive one instance identity. The fleet
+lease refuses the second one only while the first holds the lease. Keep the state directory on local disk, one
 directory for each process. It is never the workspace path and never a shared
 volume.
 
@@ -1218,11 +1222,16 @@ retained generation, and the runtime serves that generation.
 the source input. It does not pin a generation, and acquisition keeps its own
 schedule. To load a saved payload, set `STARPORT_CATALOG_SOURCE=file`, point
 `STARPORT_CATALOG_SOURCE_URL` at the payload, restart, and start a refresh.
+Both settings have deployment scope. Under shared management, write them as
+the next shared revision with `starport config apply`, and give the payload as
+an absolute path, because a shared revision refuses a relative `file` path.
 The gateway serves the earlier accepted head until a refresh accepts the
 payload. With `require_source` and automatic reads, the lease holder reads the
-payload at startup, and a failed read stops startup. After each change, make
-sure that `route_validation.accepted.generation_id` names the expected
-generation.
+payload at startup, and a failed read stops startup. After each change, a new
+`route_validation.accepted.generation_id` is not enough proof, because a
+settings change also changes the ID. Check a known fact of the payload, as
+[Set up an air-gapped mirror](site/operate-starmap/imports-and-mirrors.md#set-up-an-air-gapped-mirror)
+shows.
 
 To check the durable accepted generation, run `starport doctor --probe`. It
 opens the configured storage in read-only mode and reads that generation with
@@ -1359,7 +1368,10 @@ exact provider route.
 ### Freshness alert rules
 
 An alert reads the freshness grade of the server. The `freshness.catalog`
-field grades the generation time of the effective catalog. The
+field grades the generation time of the catalog that the Starmap runtime
+holds. It does not grade the accepted head. If Starport refused the newest
+generation (`route_validation.state` is `rejected`), the grade can be
+`current` while an older accepted head routes. The
 `freshness.channel` field grades the propagated channel time. With no channel
 time, it grades the generation time. [Freshness alerts](site/operate-starport/catalog-updates.md#freshness-alerts)
 gives the alert rules and the action for each one.
@@ -1687,12 +1699,17 @@ token rate limits and does not replace them.
 Use a correction when new evidence changes an accepted decision. The
 [reconciliation routes](site/api-compatibility/video-jobs.md#reconcile-an-unconfirmed-job)
 include the two correction routes. A correction never submits another
-generation. It uses the original reservation, budget windows, and pinned
-prices, and the first decision and independent provider evidence stay
-immutable.
+generation. It uses the pinned prices. For a job with a budget reservation, it
+also uses the original reservation and its budget windows. The first decision
+and independent provider evidence stay immutable.
 
-A new correction must commit within the 90-day period that the reconciliation
-routes give. A correction never extends this period. An exact accepted retry
+A new correction must fall within a 90-day period. For a job with a budget
+reservation, the period starts when the reservation first settles, and the
+reservation store checks it with its own clock when the correction commits. A
+reservation that has not settled has no deadline yet. For a job without a
+reservation, the period starts at the first administrator decision, and the
+check uses the time of the correction request. A correction never extends
+this period. An exact accepted retry
 stays idempotent after the period ends. Unresolved reservations and accepted
 audit evidence do not expire through retention cleanup.
 

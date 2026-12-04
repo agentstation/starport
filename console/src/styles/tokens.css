@@ -111,15 +111,19 @@
   --accent: #b45309;
   --accent-hover: #92400e;
   --accent-ink: #ffffff;
-  --accent-link: #a16207;
+  /* 4.56:1 on hover; #a16207 measured 4.48 on raised and 4.17 on hover. */
+  --accent-link: #985d07;
 
-  --success: #15803d;
-  --warning: #c2410c;
+  /* A pill puts the solid on its own 14% tint. Same hues, one lightness
+   * step down: 4.55:1 and 4.54:1 on a tint over raised, where #15803d and
+   * #c2410c measured 3.80 and 3.87. */
+  --success: #127136;
+  --warning: #ae3a0b;
   --error: #b91c1c;
   --error-ink: #ffffff;
   --info: #1d4ed8;
-  --success-tint: rgba(21, 128, 61, 0.14);
-  --warning-tint: rgba(194, 65, 12, 0.14);
+  --success-tint: rgba(18, 113, 54, 0.14);
+  --warning-tint: rgba(174, 58, 11, 0.14);
   --error-tint: rgba(185, 28, 28, 0.14);
   --info-tint: rgba(29, 78, 216, 0.14);
   --accent-tint: rgba(180, 83, 9, 0.14);

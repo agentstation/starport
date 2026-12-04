@@ -115,7 +115,7 @@ To put a backup set into new, empty stores, follow [Restore a backup set](../sto
 **Verification:**
 
 ```bash
-curl -sS "<gateway-url>/health/ready"
+curl --fail-with-body -sS "<gateway-url>/health/ready" || echo "FAIL: the gateway is not ready"
 ```
 
 ```json
