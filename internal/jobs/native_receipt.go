@@ -64,6 +64,11 @@ var ErrNativeCancellationUnsupported = errors.New("jobs: native inference has no
 
 const nativeHeaderBound = 64 << 10
 
+// ownerWriteBound limits the detached write that records a provider answer
+// after the worker's own time limit. The owner deadline includes it, so a
+// deadline that passed leaves no worker that can still write the answer.
+const ownerWriteBound = 30 * time.Second
+
 func (r *submissionRecorder) acceptNative(ctx context.Context, answer Acceptance) error {
 	result := answer.NativeResult
 	if result == nil || !result.State.Terminal() || result.RequestID == "" || int64(len(result.Asset.Bytes)) > r.job.nativeAssetBound {
@@ -75,7 +80,7 @@ func (r *submissionRecorder) acceptNative(ctx context.Context, answer Acceptance
 	if result.State == JobStateFailed && result.Reason == "" {
 		return ErrInvalidJob
 	}
-	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), ownerWriteBound)
 	defer cancel()
 	measurement := copyMeasurement(result.Measurement)
 	if measurement != nil {
