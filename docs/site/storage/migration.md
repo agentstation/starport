@@ -165,10 +165,11 @@ Do these steps after the parity checks pass.
 4. Read the authority:
 
    ```bash
-   starport config effective --json | jq '.management'
+   starport config effective --json | jq -e '.management == "shared"' ||
+     echo "FAIL: the authority is not shared"
    ```
 
-   The command prints `"shared"`. Refer to [Shared management](../configure/precedence.md#shared-management).
+   The command prints `true`. Refer to [Shared management](../configure/precedence.md#shared-management).
 
 ## Shared deployments of earlier releases
 

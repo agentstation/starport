@@ -101,22 +101,28 @@ A model that returns the video in one response works differently. Its submit cal
 
    ```bash
    VIDEO_ID=
+   rm -f submit.headers submit.json
    STATUS=$(curl -sS -D submit.headers -o submit.json -w '%{http_code}' \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"model":"<provider>/<video-model>","prompt":"A paper boat on a calm lake","seconds":"4"}' \
      "$STARPORT_URL/v1/videos")
-   LOCATION=$(tr -d '\r' < submit.headers | awk 'tolower($1) == "location:" {print $2}')
    if [ "$STATUS" = "200" ]; then
-     VIDEO_ID=$(jq -er '.id // empty' submit.json)
-   elif [ "$STATUS" = "503" ] && [ -n "$LOCATION" ]; then
-     VIDEO_ID="${LOCATION##*/}"
-     echo "Acceptance is unconfirmed. Do not submit again."
-   else
-     echo "Submit failed with status $STATUS"
-     cat submit.json
+     VIDEO_ID=$(jq -er '.id | select(startswith("job-"))' submit.json)
+   elif [ "$STATUS" = "503" ]; then
+     LOCATION=$(tr -d '\r' < submit.headers | awk 'tolower($1) == "location:" {print $2}')
+     if [ -n "$LOCATION" ]; then
+       VIDEO_ID="${LOCATION##*/}"
+       echo "Acceptance is unconfirmed. Do not submit again."
+     fi
    fi
-   echo "Video ID: ${VIDEO_ID:-none}"
+   if [ -n "$VIDEO_ID" ]; then
+     echo "Video ID: $VIDEO_ID"
+   else
+     echo "FAIL: submit returned status $STATUS and no job ID"
+     cat submit.json 2>/dev/null
+     false
+   fi
    ```
 
 2. Read the job. Wait some seconds between two reads:
@@ -141,16 +147,23 @@ A model that returns the video in one response works differently. Its submit cal
    8. `completed` with no `asset_status`: each read tries the download again until the retention time ends. After 10 reads with no change, tell the operator the job ID.
    9. `queued` or `in_progress`, or `asset_status` `pending` or `retry`: read the job again.
 
-3. When the job shows `"status": "completed"` and `"asset_status": "stored"`, download the video:
+3. When the job shows `"status": "completed"` and `"asset_status": "stored"`, check the job again and download the video. The block prints `true` and a `PASS` line. It prints `false`, or an error, and returns a nonzero status when the job has no stored video or the download fails:
 
    ```bash
-   curl --fail-with-body \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     --output video.mp4 \
-     "$STARPORT_URL/v1/videos/$VIDEO_ID/content"
+   rm -f job.json video.mp4
+   test -n "$VIDEO_ID" &&
+     curl --fail-with-body -sS -o job.json \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       "$STARPORT_URL/v1/videos/$VIDEO_ID" &&
+     jq -e '.status == "completed" and .asset_status == "stored"' job.json &&
+     curl --fail-with-body -sS -o video.mp4 \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       "$STARPORT_URL/v1/videos/$VIDEO_ID/content" &&
+     test -s video.mp4 &&
+     echo "PASS: video.mp4 has $(wc -c < video.mp4) bytes"
    ```
 
-**Expected result:** Step 1 shows the status `200` and an ID that starts with `job-`. Step 2 shows `"status": "completed"` and `"asset_status": "stored"`. Step 3 writes the video to `video.mp4`.
+**Expected result:** Step 1 prints an ID that starts with `job-`. Step 2 shows `"status": "completed"` and `"asset_status": "stored"`. Step 3 prints `true` and writes the video to `video.mp4`.
 
 **If it fails:**
 
@@ -248,10 +261,11 @@ A correction is possible for 90 days. For a job with a budget reservation, the 9
      -d @- \
      -o decision.json \
      "$STARPORT_URL/api/v1/admin/accounts/<account-id>/videos/<job-id>/reconciliation" \
-     && jq '{status, accounted, decision: .decision.disposition}' decision.json
+     && jq '{status, accounted, decision: .decision.disposition}' decision.json \
+     && jq -e '(.status | IN("administrator_recorded", "administrator_resolved")) and .decision.disposition == "no_charge"' decision.json
    ```
 
-**Expected result:** Step 2 shows `"status": "administrator_recorded"` or `"administrator_resolved"`, and `"decision": "no_charge"`. The job shows `"status": "failed"` and no longer counts toward the `outstanding_jobs` limit. These results are derived from the code.
+**Expected result:** Step 2 shows `"status": "administrator_recorded"` or `"administrator_resolved"`, and `"decision": "no_charge"`, and then prints `true`. It prints `false` and returns a nonzero status for another result. The job shows `"status": "failed"` and no longer counts toward the `outstanding_jobs` limit. These results are derived from the code.
 
 **If it fails:** Each error from the reconciliation routes has the `{"error":{"message":"...","type":"..."}}` shape. A refusal of the authentication check comes before the route and uses the OpenRouter error object. Refer to [Errors and limits](errors-and-limits.md#error-bodies).
 
