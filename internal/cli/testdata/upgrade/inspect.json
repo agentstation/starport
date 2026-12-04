@@ -1,0 +1,51 @@
+{
+  "command": "upgrade inspect",
+  "result": {
+    "operation_id": "upgrade-1",
+    "path_id": "v1.2-to-v1.3",
+    "source": {
+      "migrations": [
+        "0001_initial.sql"
+      ],
+      "recovery": "absent",
+      "namespaced": false,
+      "layout_receipt": false
+    },
+    "steps": [
+      "fence",
+      "sql-schema"
+    ],
+    "sources": [
+      {
+        "prefix": "starport:apikey:",
+        "action": "convert",
+        "records": 2
+      }
+    ],
+    "outputs": [
+      {
+        "prefix": "{starport:su9}:apikey:",
+        "records": 2
+      }
+    ],
+    "refusals": [
+      {
+        "key_sha256": "aa",
+        "record_sha256": "bb",
+        "reason": "unknown prefix"
+      }
+    ],
+    "writes": [
+      {
+        "step": "install-kv",
+        "store": "valkey",
+        "action": "write",
+        "records": 2
+      }
+    ],
+    "journal_bytes": 4096,
+    "unchecked": [
+      "fence"
+    ]
+  }
+}
