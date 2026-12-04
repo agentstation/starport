@@ -67,6 +67,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A catalog sync updates the bundled Starmap catalog (#533).
 - A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
 - A baseline promotion evaluates the request again when the fleet head changes between its read and the promotion. Before, a republication of the same generation by a scheduled run of the leader, for example after the leader took the lease again, refused the request with "the fleet head changed before promotion".
+- A fleet catalog acceptance reads the candidate publication before it takes the 30-second maintenance lock, and then confirms the same publication under the lock. Before, a promotion or acceptance under load failed with "changed during route validation" when the read took more than 30 seconds.
 
 ### Site
 
