@@ -210,6 +210,8 @@ The upgrade needs a full stop. No gateway serves requests from the stop of v1.2.
 | v1.2.x on Valkey cluster mode | Not supported. A fleet of this release refuses Valkey Cluster. Initialize a new deployment on standalone Valkey. |
 | v1.2.x on Valkey with file bytes in a local directory, or with SQLite | Not supported. `starport upgrade` refuses both, and the shared recipe of this release refuses both. Initialize a new deployment on the shared recipe. |
 
+v1.2.1 does not delete the v1.2.0 key `catalog_remote_generation:v1:current`. Thus a v1.2.1 deployment that ran v1.2.0 before can hold it. Then `inspect` lists a refusal with the reason `no row of the upgrade prefix table names the key`. Its `key_sha256` is `40ce95564a8499ae47ec57586597a5a838758f16215e61a34bb804de8ccb5611`. This release has no proved upgrade for such stores.
+
 To initialize a new deployment, use [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). The [fleet requirements](../operate-starport/fleet.md#fleet-requirements) apply to the stores after the upgrade.
 
 ### Before you start
@@ -220,7 +222,7 @@ To initialize a new deployment, use [Initialize a fresh fleet](../operate-starpo
   - Set `STARPORT_DEPLOYMENT_ID`. v1.2.1 has no deployment ID. The upgrade writes the converted records into the namespace of this value. Use the same value on each gateway.
   - Set `STARPORT_CONFIG_MANAGEMENT=local`. The upgrade writes no shared configuration revision. A gateway under shared management without a revision refuses to start. To use shared management after the upgrade, refer to [Switch to shared management](#switch-to-shared-management).
 - Create a private journal directory with mode `0700`. Its path must be absolute and outside the stores. The upgrade refuses a relative path with `--journal requires an absolute path`. It refuses a directory with a wider mode with an error that ends in `requires owner-only POSIX permissions`. The upgrade does not change the mode.
-- Give the journal free space of at least the `journal_bytes` value that `inspect` prints. This value is five times the size of the file objects plus three times the size of the Valkey keys and values.
+- Give the journal free space of at least the `journal_bytes` value that `inspect` prints. It equals five times the file object size plus three times the size of the Valkey keys and values.
 - Move each object out of the object store prefix that v1.2.1 did not write. The upgrade refuses an object name that v1.2.1 cannot write, such as a name with a path separator. The error starts with `blob: layout upgrade refuses the object`.
 - Select an operation ID, a fencing evidence reference, and a master key reference. Each `starport upgrade` command requires the master key reference in `--key-reference`. Refer to [Recovery terms](backup-and-restore.md#recovery-terms).
 - Get the gateway API key of each account that has batches.
@@ -351,7 +353,7 @@ curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
    starport upgrade rollback --operation "$OPERATION" --journal "$JOURNAL" --key-reference "$KEY_REF" --json
    ```
 
-   `rollback` deletes the namespaced keys that the upgrade wrote. It restores each original file object. Then it deletes the objects at the new addresses and the layout receipt. It restores the team rows in SQL. If `run` changed the SQL schema, `rollback` applies the remaining migrations of this release and writes the closed recovery approval at epoch 1. v1.2.1 runs on this schema with this approval.
+   `rollback` deletes the namespaced keys that the upgrade wrote. It restores each original file object. Then it deletes the objects at the new addresses and the layout receipt. It restores the team rows in SQL. If `run` changed the SQL schema, `rollback` applies the remaining migrations of this release. Then it writes the closed recovery approval at epoch 1. v1.2.1 runs on this schema with this approval.
 
    `rollback` accepts `--fence-evidence`, but it does not compare `--fence-evidence` or `--key-reference` with the journal. After `approve`, `rollback` refuses with `upgrade rollback is not available after the commit step`.
 
