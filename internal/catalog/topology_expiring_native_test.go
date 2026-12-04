@@ -123,16 +123,9 @@ func TestTopologyExpiringNativeRetirementKeepsSealedInputsAndLaterState(t *testi
 			if mode == "expired" {
 				ttl = 2 * time.Second
 			}
-			compiled, source, prefix := topologyExpiringFixture(t, ttl)
-			target := topologyPersistentImportTarget(t, source)
-			expiringIndex := -1
-			for index, stage := range compiled.stages {
-				if len(stage.expiring) != 0 {
-					expiringIndex = index
-					break
-				}
-			}
+			compiled, source, prefix, expiringIndex := topologyExpiringCapturedFixture(t, ttl)
 			require.GreaterOrEqual(t, expiringIndex, 0)
+			target := topologyPersistentImportTarget(t, source)
 			// The native owner refuses a future stage before its exact original cursor.
 			require.Error(t, compiled.ApplyStage(t.Context(), expiringIndex, target))
 			for index := 0; index < expiringIndex; index++ {
@@ -198,5 +191,31 @@ func TestTopologyExpiringNativeRetirementKeepsSealedInputsAndLaterState(t *testi
 			require.Equal(t, []byte("later independent control"), value)
 			require.Error(t, compiled.CheckSelection(t.Context(), proof, target))
 		})
+	}
+}
+
+// topologyExpiringCapturedFixture returns a fixture whose capture holds the
+// expiring control, and the index of its expiring stage. A short TTL can end
+// before a slow host finishes the fixture, and then the capture has no
+// expiring stage. Thus the TTL doubles until the fixture takes at most a
+// quarter of it, which keeps time for the import and the earlier stages.
+func topologyExpiringCapturedFixture(t *testing.T, ttl time.Duration) (*CompiledTopology, *recovery.KVSnapshotView, string, int) {
+	t.Helper()
+	for {
+		start := time.Now()
+		compiled, source, prefix := topologyExpiringFixture(t, ttl)
+		elapsed := time.Since(start)
+		expiringIndex := -1
+		for index, stage := range compiled.stages {
+			if len(stage.expiring) != 0 {
+				expiringIndex = index
+				break
+			}
+		}
+		if (expiringIndex >= 0 && 4*elapsed <= ttl) || ttl >= 2*time.Minute {
+			return compiled, source, prefix, expiringIndex
+		}
+		t.Logf("the fixture took %s with a %s TTL; doubling the TTL", elapsed, ttl)
+		ttl *= 2
 	}
 }
