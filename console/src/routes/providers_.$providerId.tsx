@@ -33,14 +33,17 @@ import { useGatewayAccess } from "@/lib/useGatewayAccess";
 export const Route = createFileRoute("/providers_/$providerId")({
   // A provider is known to the catalog or to the runtime. Only when both
   // answered and neither names it is the address a not-found page.
+  // The three reads start together, so a gateway that does not answer
+  // costs one read bound and not two.
   loader: async ({ context, params }) => {
+    const incidents = settle(
+      context.queryClient.ensureQueryData(queries.providerIncidents(params.providerId)),
+    );
     const [catalog, status] = await Promise.all([
       context.queryClient.ensureQueryData(queries.providerCatalog()).catch(() => undefined),
       context.queryClient.ensureQueryData(queries.providerStatus()).catch(() => undefined),
     ]);
-    await settle(
-      context.queryClient.ensureQueryData(queries.providerIncidents(params.providerId)),
-    );
+    await incidents;
     const known =
       catalog?.some((entry) => entry.id === params.providerId) ||
       status?.providers?.some((entry) => entry.provider_id === params.providerId);

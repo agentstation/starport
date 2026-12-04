@@ -9,11 +9,21 @@ import { queries, settle } from "@/lib/queries";
 
 export const Route = createFileRoute("/")({
   component: OverviewPage,
-  loader: ({ context }) =>
-    settle(
+  // The placeholder draws the live status strip, so the loader holds for
+  // every read the strip and the providers card make. Each has an answer or
+  // a failure before the page replaces the placeholder, and none is in
+  // flight when the strip's reader leaves. The metrics read, which decides
+  // whether the stats row draws or names its failure, starts here too, so
+  // the page meets it under way, but the page does not wait for it.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(queries.systemMetrics());
+    return settle(
       context.queryClient.ensureQueryData(queries.health()),
       context.queryClient.ensureQueryData(queries.providerStatus()),
-    ),
+      context.queryClient.ensureQueryData(queries.systemInfo()),
+      context.queryClient.ensureQueryData(queries.models()),
+    );
+  },
 });
 
 // Overview is mission control for the local gateway: identity, endpoints,
