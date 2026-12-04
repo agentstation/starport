@@ -26,6 +26,8 @@ Starport accepts `require_parameters`, `data_collection`, `zdr`, `quantizations`
 
 A `sort` value that is not in the list gets `400` with `provider.sort "<value>" is not supported`. A `max_price` key that is not in the list gets `400` with `max_price key "<key>" is not supported`.
 
+The `:free` suffix on a model ID, such as `<provider>/<model>:free`, lets Starport use only an offering that has a catalog price of zero. The suffix works on both API families. When the suffix refuses each route that meets the other conditions of the request, Starport returns `400` with the type `invalid_request_error`, the param `model`, and a message that contains `no offering of the :free variant has a known zero price`. The message does not name an offering. A zero-price offering is within each price cap, so when the request also has a `max_price` cap, Starport returns this refusal and not the price cap refusal. When no route of the model is available, whatever its price, Starport returns `503`.
+
 ### Set a price cap
 
 **Audience:** a developer who limits the price of each request.

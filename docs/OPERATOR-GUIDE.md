@@ -517,7 +517,9 @@ examine the repository state.
 
 `starport config paths` shows each managed path. It reads the same
 configuration as `starport serve`, and it creates no directory and opens no
-database. [Inspect the paths](site/configure/paths.md#inspect-the-paths) gives
+database. It also reports the scheduler identity that the catalog runtime
+directory retains, and its origin. It reads the ownership record and the
+instance seed for this, and it takes no lock. [Inspect the paths](site/configure/paths.md#inspect-the-paths) gives
 the `--json`, `--files`, `--inspect`, and `--legacy` reports.
 [Locations of earlier releases](site/configure/paths.md#locations-of-earlier-releases)
 gives the conditions under which Starport moves an earlier configuration and
