@@ -8,8 +8,7 @@
   // arbitrary-value, and static-class rules do not run there.
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   // src/styles/lint-plugin.mjs holds Starport's own rules. Its Text 4 rule
-  // runs at warning level while the call sites move to Text 3; it becomes an
-  // error once no warning is left (DESIGN.md Accessibility).
+  // keeps Text 4 for disabled text alone (DESIGN.md Accessibility).
   "jsPlugins": ["@shadcn/lint", "./src/styles/lint-plugin.mjs"],
   "ignorePatterns": ["src/routeTree.gen.ts"],
   "settings": {
@@ -47,7 +46,7 @@
     "shadcn/no-inline-styles": "error",
     "shadcn/no-unknown-classes": "error",
     "shadcn/require-static-classes": "error",
-    "starport/text-4-disabled-only": "warn"
+    "starport/text-4-disabled-only": "error"
   },
   "overrides": [
     {

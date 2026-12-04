@@ -98,8 +98,8 @@ the shadcn `Card`, and the sonner toasts to the Base UI toast. The
 `LoadingFailed` item is done in the primitive: `QueryError`
 (`console/src/components/ui/QueryError.tsx`) draws a failed read on `Empty`
 with `role="alert"`, a "Try again" that calls the query's refetch, and an
-optional fix link. `LoadFailed` stays as its inline alias until the pages
-that import it move to `QueryError`; then delete it. No shadcn `Alert` was
+optional fix link. Every page uses it, and the `LoadFailed` alias is
+deleted. No shadcn `Alert` was
 added, because `Empty` and the inline row cover every failed-read layout.
 Triage the oxlint React plugin findings recorded on
 2026-09-21 (nine `set-state-in-effect`, five `purity`, one `refs`, one
