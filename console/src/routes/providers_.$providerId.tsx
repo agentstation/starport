@@ -9,10 +9,9 @@ import { ServedCredentialPanel } from "@/components/credentials/ServedCredential
 import {
   availableOfferings,
   HealthBadge,
-  NOT_CHECKED_HEALTH,
-  providerHealth,
+  providerListHealth,
 } from "@/components/providers/ProviderCard";
-import { credentialExists } from "@/lib/providerCredential";
+import { providerHasCredential } from "@/lib/providerCredential";
 import { ProviderCredentialCard } from "@/components/credentials/ProviderCredentialCard";
 import { IncidentLog } from "@/components/providers/IncidentLog";
 import { DetailSkeleton } from "@/components/ui/skeleton";
@@ -88,27 +87,17 @@ function ProviderDetailPage() {
     enabled: keyUsable,
   });
 
-  // The provider credential card reads the same list under the same key and
-  // renders only beside a runtime status, so this adds no request.
-  const shared = useQuery({
-    ...queries.sharedCredentials(providerId),
-    enabled: keyUsable && Boolean(status.data),
-  });
-
   const entry = catalog.data ?? undefined;
   const runtime = status.data ?? undefined;
   const offerings = runtime?.offerings ?? [];
   const available = availableOfferings(offerings);
   const name = providerLabel(providerId, entry?.name);
-  // The runtime status reports the environment credential alone; the shared
-  // plane is its own read. Only when both answered and neither holds a
-  // credential did no request test a circuit. An unread shared plane claims
-  // nothing either way.
-  const checked =
-    credentialExists(runtime?.operator_credential) ||
-    !shared.isSuccess ||
-    shared.data.length > 0;
-  const health = runtime && (checked ? providerHealth(runtime) : NOT_CHECKED_HEALTH);
+  // The credential rule decides (lib/providerCredential.ts). Only when no
+  // credential exists did no request test a circuit. An unread shared plane
+  // claims nothing either way. The credential card reads the stored list for
+  // its own display; the list does not decide here.
+  const checked = runtime !== undefined && providerHasCredential(runtime) !== false;
+  const health = runtime && providerListHealth(runtime);
   // A read that failed for a reason other than a missing key is a failure
   // to show, never an absence.
   const failed = (error: unknown) =>
