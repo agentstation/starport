@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { type Model } from "@/lib/api";
 import { queries } from "@/lib/queries";
-import { formatContext, formatPricePair, providerLabel } from "@/lib/format";
+import { formatContext, formatPriceLine, providerLabel } from "@/lib/format";
 import { chattableModels } from "@/lib/modelFilter";
 
 import { QueryError } from "@/components/ui/QueryError";
@@ -64,8 +64,8 @@ function modelFacts(model: Model): string {
   const parts: string[] = [];
   const context = formatContext(model.context_length);
   if (context !== "—") parts.push(context);
-  const pair = formatPricePair(model.pricing?.prompt, model.pricing?.completion);
-  if (pair !== null) parts.push(pair);
+  const price = formatPriceLine(model.pricing?.prompt, model.pricing?.completion);
+  if (price !== "—") parts.push(price);
   return parts.join(" · ");
 }
 

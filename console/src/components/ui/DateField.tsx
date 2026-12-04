@@ -64,8 +64,8 @@ function atTime(day: Date, time: string): Date | undefined {
 }
 
 // DateField is the shadcn date picker: a button that reads the chosen day
-// and opens a month grid in a popover. It replaces the native date and
-// datetime-local inputs, whose look and keyboard model differed by browser.
+// and opens a month grid in a popover. It replaces the browser's own date
+// and date-and-time inputs, whose look and keyboard model differed by browser.
 //
 // By default the value is an ISO day ("2026-09-30"). With time, the value is
 // an ISO instant ("2026-09-30T21:45:00.000Z"), the popover adds a 24-hour
