@@ -189,3 +189,23 @@ describe("keys read failure", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
+
+describe("allowed models with no catalog", () => {
+  // The picker once showed an empty list when the catalog read failed, so a
+  // failed read looked like a catalog with no match. The failure shows below
+  // the field, outside the listbox, and an ID still commits.
+  it("says the catalog did not load, outside the listbox", async () => {
+    stubGateway({
+      "/api/v1/admin/keys": { keys: [] },
+      "/api/v1/models": () => json({ error: { message: "catalog down" } }, 500),
+    });
+    openConsole("/keys");
+
+    fireEvent.click(await screen.findByRole("button", { name: /New key/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New API key" });
+    const text = await within(dialog).findByText("Could not load the model catalog", {}, { timeout: 10_000 });
+    const failure = text.closest("[role='alert']") as HTMLElement;
+    expect(failure.closest("[role='listbox']")).toBeNull();
+    expect(within(failure).getByRole("button", { name: "Try again" })).toBeTruthy();
+  }, 15_000);
+});

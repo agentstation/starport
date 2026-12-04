@@ -86,3 +86,26 @@ describe("presets", () => {
     );
   });
 });
+
+describe("preset model pickers with no catalog", () => {
+  // Both pickers in the preset form say the catalog did not load, outside
+  // their listboxes, rather than showing an empty list.
+  it("names the failed catalog read beside the model and fallback fields", async () => {
+    stubGateway({
+      "/api/v1/presets": { data: [] },
+      "/api/v1/models": () => json({ error: { message: "catalog down" } }, 500),
+    });
+    openConsole("/presets");
+
+    fireEvent.click(await screen.findByRole("button", { name: /New preset/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New preset" });
+    await waitFor(
+      () => expect(within(dialog).getAllByText("Could not load the model catalog")).toHaveLength(2),
+      { timeout: 10_000 },
+    );
+    for (const text of within(dialog).getAllByText("Could not load the model catalog")) {
+      expect(text.closest("[role='alert']")).toBeTruthy();
+      expect(text.closest("[role='listbox']")).toBeNull();
+    }
+  }, 15_000);
+});

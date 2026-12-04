@@ -208,33 +208,35 @@ export function ModelPicker({
           className="h-8 w-full rounded-sm bg-bg-canvas px-2.5 text-sm text-text-1 outline-none placeholder:text-text-3"
         />
       </div>
+      {/* The loading, failure, and empty rows are not options, so they sit
+          beside the listbox: a listbox holds only options and groups. */}
+      {models.isPending && (
+        <div className="flex flex-col gap-2.5 px-3 py-2">
+          <Skeleton className="h-3.5 w-3/5" />
+          <Skeleton className="h-3.5 w-2/5" />
+          <Skeleton className="h-3.5 w-1/2" />
+          <Skeleton className="h-3.5 w-1/3" />
+        </div>
+      )}
+      {models.isError && (
+        <QueryError
+          variant="inset"
+          what="models"
+          error={models.error}
+          onRetry={() => void models.refetch()}
+          fix={{ label: "Check the key in Settings", to: "/settings" }}
+        />
+      )}
+      {!models.isPending && !models.isError && flat.length === 0 && (
+        <p className="px-3 py-2 text-sm text-text-3">No matches.</p>
+      )}
       <div
         ref={listRef}
         id={listId}
         role="listbox"
         aria-label="Models"
-        className="max-h-[min(60vh,26rem)] overflow-y-auto py-1"
+        className={cn("max-h-[min(60vh,26rem)] overflow-y-auto", flat.length > 0 && "py-1")}
       >
-        {models.isPending && (
-          <div className="flex flex-col gap-2.5 px-3 py-2">
-            <Skeleton className="h-3.5 w-3/5" />
-            <Skeleton className="h-3.5 w-2/5" />
-            <Skeleton className="h-3.5 w-1/2" />
-            <Skeleton className="h-3.5 w-1/3" />
-          </div>
-        )}
-        {models.isError && (
-          <QueryError
-            variant="inset"
-            what="models"
-            error={models.error}
-            onRetry={() => void models.refetch()}
-            fix={{ label: "Check the key in Settings", to: "/settings" }}
-          />
-        )}
-        {!models.isPending && !models.isError && flat.length === 0 && (
-          <p className="px-3 py-2 text-sm text-text-3">No matches.</p>
-        )}
         {sections.map((section, sectionIndex) => (
           <div
             key={section.label}
