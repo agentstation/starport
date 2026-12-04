@@ -97,6 +97,31 @@ else
 	fail 'release configuration does not cover the v1 platform matrix'
 fi
 
+# A push to main runs no race detector, so each release tag must pass the
+# complete CI with race before publication.
+if ruby -ryaml - "$repository_root/.github/workflows/ci.yml" "$repository_root/.github/workflows/release.yaml" <<'RUBY'
+ci = YAML.safe_load(File.read(ARGV.fetch(0)))
+release = YAML.safe_load(File.read(ARGV.fetch(1)))
+# YAML 1.1 reads the key "on" as true.
+race = (ci["on"] || ci[true] || {}).dig("workflow_call", "inputs", "race")
+abort "CI has no boolean race input that defaults to false" unless race && race["type"] == "boolean" && race["default"] == false
+jobs = release.fetch("jobs")
+gates = jobs.select { |_, job| job["uses"] == "./.github/workflows/ci.yml" && job.dig("with", "race") == true }
+abort "release has no CI call with race" unless gates.size == 1
+name, gate = gates.first
+abort "the race gate does not run on a tag push" unless gate["if"] == "github.event_name == 'push'"
+abort "the race gate passes secrets" if gate.key?("secrets")
+permissions = gate["permissions"]
+abort "the race gate token is not read-only" unless permissions.is_a?(Hash) && !permissions.empty? && permissions.values.all?("read")
+publish = jobs.values.find { |job| job["name"] == "Assemble, Verify, and Publish" }
+abort "publication does not need the release and race gates" unless publish && (["test", name] - Array(publish["needs"])).empty?
+RUBY
+then
+	pass 'each release tag passes the complete CI with race before publication'
+else
+	fail 'a release tag can publish without the complete CI race gate'
+fi
+
 if grep -Eq 'main\.buildTime=\{\{[[:space:]]*\.CommitDate[[:space:]]*\}\}' \
 	"$repository_root/.goreleaser.yaml"; then
 	pass 'release binaries use reproducible commit-time metadata'
