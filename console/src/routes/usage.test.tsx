@@ -167,4 +167,49 @@ describe("usage page", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.queryByText(/Failed to load/)).toBeNull();
   });
+
+  // C8: the grid is a DataTable whose narrow widths drop whole priority
+  // tiers, highest first, so it never runs past its column. Time and model
+  // always show. The width is the table's measured width, mocked here.
+  it("drops whole column tiers as the table narrows and keeps time and model", async () => {
+    const headers = async (width: number) => {
+      const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+        width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}),
+      });
+      stubGateway({ "/api/v1/admin/activity": { data: [RECORD] } });
+      openConsole("/usage?range=all");
+      await screen.findAllByTestId("usage-row");
+      const names = screen.getAllByRole("columnheader").map((header) => header.textContent);
+      measure.mockRestore();
+      await resetGateway();
+      return names;
+    };
+
+    expect(await headers(1440)).toHaveLength(12);
+    expect(await headers(900)).toEqual(["Time", "Model", "Status", "Overhead", "Latency", "Cost"]);
+    expect(await headers(390)).toEqual(["Time", "Model"]);
+  });
+
+  // C26: the ID filters type and show machine values in mono under a sans
+  // placeholder, and the name filters stay sans. The key column holds one
+  // line and cuts a long ID in the middle, so its head and tail both show.
+  it("sets ID filters in mono under a sans placeholder and cuts a long key in the middle", async () => {
+    const key = "key-fixture-long-id-for-the-middle-cut-0001";
+    stubGateway({ "/api/v1/admin/activity": { data: [{ ...RECORD, key_id: key }] } });
+    openConsole("/usage?range=all");
+
+    const row = (await screen.findAllByTestId("usage-row"))[0];
+    for (const name of ["Filter by key ID", "Filter by request ID"]) {
+      const classes = screen.getByLabelText(name).className.split(/\s+/);
+      expect(classes).toContain("font-mono");
+      expect(classes).toContain("placeholder:font-sans");
+    }
+    for (const name of ["Filter by model", "Filter by provider"]) {
+      expect(screen.getByLabelText(name).className.split(/\s+/)).not.toContain("font-mono");
+    }
+    const cell = row?.querySelector(`[title="${key}"]`);
+    expect(cell?.textContent).toBe(key);
+    expect(cell?.firstElementChild?.className).toContain("truncate");
+    expect(cell?.lastElementChild?.className).toContain("whitespace-pre");
+  });
 });
