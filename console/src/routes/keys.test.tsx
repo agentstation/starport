@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
@@ -133,5 +133,27 @@ describe("admin access", () => {
     expect(await screen.findByText("ci")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /New key/ }) !== null).toBe(controls);
     expect(screen.queryByRole("button", { name: "Delete ci" }) !== null).toBe(controls);
+  });
+});
+
+describe("keys read failure", () => {
+  // A failed read is QueryError with a retry, not a sentence that reads
+  // like an empty result.
+  it("names the failed read and refetches on Try again", async () => {
+    let up = false;
+    stubGateway({
+      "/api/v1/admin/keys": () =>
+        up ? json({ keys: [] }) : json({ error: { message: "database is locked" } }, 500),
+    });
+    openConsole("/keys");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load keys");
+    expect(alert.textContent).toContain("database is locked");
+    expect(screen.queryByText(/Failed to load/)).toBeNull();
+
+    up = true;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });

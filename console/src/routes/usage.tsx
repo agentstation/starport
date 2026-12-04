@@ -1,8 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import type { RowData, TableFeatures } from "@tanstack/react-table";
 import { BarChart3, Download, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -28,8 +28,13 @@ import {
   endpointOf,
   useChartMotion,
 } from "@/components/ui/Chart";
+import { CopyButton } from "@/components/ui/CopyButton";
+import { DataTable, DataTableFooter, dataColumns } from "@/components/ui/DataTable";
 import { Empty } from "@/components/ui/Empty";
-import { GhostButton } from "@/components/ui/Form";
+import { GhostButton, INPUT_CLASS } from "@/components/ui/Form";
+import { MiddleTruncate } from "@/components/ui/MiddleTruncate";
+import { Pill } from "@/components/ui/Pill";
+import { QueryError } from "@/components/ui/QueryError";
 import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableSkeleton } from "@/components/ui/skeleton";
@@ -46,6 +51,7 @@ import {
   formatCount,
   formatMs,
   formatNanoUSD,
+  niceAxis,
   providerLabel,
 } from "@/lib/format";
 import { RANGE_LABELS, RANGE_SECONDS, rangeOf } from "@/lib/timeRange";
@@ -59,8 +65,6 @@ const PAGE_LIMIT = 200;
 // just the first screen. Beyond this the counts report themselves as
 // partial with a "+" suffix.
 const AUTO_PAGES = 5;
-// Each virtual row is `h-10` in the list below; keep the two in step.
-const ROW_HEIGHT = 40;
 
 const STATUSES = ["ok", "error", "cancelled"] as const;
 // The two verdicts a guardrail leaves on a record it closed. An allowed
@@ -152,38 +156,49 @@ function useActivityScope(enabled: boolean) {
 
 // --- Cells ---
 
+// humanize turns a recorded wire name (provider_timeout) into words.
+function humanize(value: string): string {
+  return value.replaceAll("_", " ");
+}
+
+// StatusPill names the outcome a reader scans for. The two enforcement
+// rejections get their own words; any other failure reads "error", and its
+// class is the detail, in the title here and on its own row in the sheet.
 function StatusPill({ record }: { record: ActivityRecord }) {
-  const status = record.status ?? "—";
-  const title = record.status_code ? `HTTP ${record.status_code}` : undefined;
+  const status = record.status;
+  const code = record.status_code ? `HTTP ${record.status_code}` : undefined;
   if (status === "ok") {
     return (
-      <span className="inline-flex h-5 items-center rounded-full bg-success-tint px-2 text-xs font-medium text-success" title={title}>
+      <Pill tone="success" title={code}>
         ok
-      </span>
+      </Pill>
     );
   }
   if (status === "error") {
-    // Name the two enforcement rejections instead of a bare code.
-    let label =
-      record.error_class?.replaceAll("_", " ") ?? "error";
+    let label = "error";
     if (record.status_code === 402) label = "budget exhausted";
     if (record.status_code === 429) label = "rate limited";
-    // The pill can still run out of column; the tooltip always carries
-    // the whole phrase so a clipped label never reads as a shorter one.
+    const detail = [record.error_class && humanize(record.error_class), code]
+      .filter(Boolean)
+      .join(" · ");
     return (
-      <span
-        className="inline-flex h-5 max-w-full items-center rounded-full bg-error-tint px-2 text-xs font-medium text-error"
-        title={title ? `${label} · ${title}` : label}
-      >
-        <span className="truncate">{label}</span>
-      </span>
+      <Pill tone="error" title={detail ? `${label}: ${detail}` : label}>
+        {label}
+      </Pill>
     );
   }
+  if (!status) return <span className="text-text-3">—</span>;
   return (
-    <span className="inline-flex h-5 items-center rounded-full bg-bg-raised px-2 text-xs font-medium text-text-3" title={title}>
+    <Pill tone="neutral" title={code}>
       {status}
-    </span>
+    </Pill>
   );
+}
+
+function costReason(record: ActivityRecord): string | undefined {
+  const reason = record.cost_unavailable_reason;
+  if (!reason) return undefined;
+  return COST_REASONS[reason] ?? humanize(reason);
 }
 
 function CostCell({ record }: { record: ActivityRecord }) {
@@ -194,16 +209,13 @@ function CostCell({ record }: { record: ActivityRecord }) {
       </span>
     );
   }
-  const reason =
-    COST_REASONS[record.cost_unavailable_reason ?? ""] ?? record.cost_unavailable_reason;
-  if (!reason) return <span className="text-text-4">—</span>;
+  const reason = costReason(record);
+  if (!reason) return <span className="text-text-3">—</span>;
+  // The pill can run out of column, so the title carries the whole reason.
   return (
-    <span
-      className="inline-flex h-5 items-center whitespace-nowrap rounded-full bg-warning-tint px-2 text-xs text-warning"
-      title="Cost is unavailable for this request"
-    >
+    <Pill tone="warning" title={`Cost unavailable: ${reason}`}>
       {reason}
-    </span>
+    </Pill>
   );
 }
 
@@ -216,15 +228,15 @@ function CacheCell({ record }: { record: ActivityRecord }) {
     const semantic = record.cache_semantic || (record.cache_similarity ?? 0) > 0;
     const similarity = record.cache_similarity ? formatSimilarity(record.cache_similarity) : undefined;
     return (
-      <span
-        className="inline-flex h-5 items-center rounded-full bg-info-tint px-2 text-xs font-medium text-info"
-        title={similarity ? `semantic hit · similarity ${similarity}` : undefined}
+      <Pill
+        tone="info"
+        title={similarity ? `semantic hit · similarity ${similarity}` : "exact hit"}
       >
         {semantic ? "semantic" : "hit"}
-      </span>
+      </Pill>
     );
   }
-  return <span className="text-xs text-text-4">{status ? status.toLowerCase() : "—"}</span>;
+  return <span className="text-xs text-text-3">{status ? status.toLowerCase() : "—"}</span>;
 }
 
 function formatSimilarity(similarity: number): string {
@@ -240,24 +252,19 @@ function GuardrailCell({ record }: { record: ActivityRecord }) {
   const title = record.guardrail_check ? `check: ${record.guardrail_check}` : undefined;
   if (verdict === "refuse") {
     return (
-      <span className="inline-flex h-5 items-center rounded-full bg-error-tint px-2 text-xs font-medium text-error" title={title}>
+      <Pill tone="error" title={title ?? "refused"}>
         refused
-      </span>
+      </Pill>
     );
   }
   if (verdict === "redact") {
     return (
-      <span className="inline-flex h-5 items-center rounded-full bg-warning-tint px-2 text-xs font-medium text-warning" title={title}>
+      <Pill tone="warning" title={title ?? "redacted"}>
         redacted
-      </span>
+      </Pill>
     );
   }
-  return <span className="text-xs text-text-4" title={title}>{verdict ? verdict : "—"}</span>;
-}
-
-function truncateKeyId(id: string | undefined): string {
-  if (!id) return "—";
-  return id.length > 20 ? `${id.slice(0, 13)}…${id.slice(-4)}` : id;
+  return <span className="text-xs text-text-3" title={title}>{verdict ? verdict : "—"}</span>;
 }
 
 // resolutionDiffers says whether the routed model is worth a second line.
@@ -290,6 +297,219 @@ function rowTime(record: ActivityRecord, rangeSeconds: number | undefined): Reac
   return `${at.toLocaleDateString("en-US", { month: "numeric", day: "numeric" })} ${at.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit" })}`;
 }
 
+// --- Table ---
+
+// UsageTableMeta is what a cell needs from the page. It travels through
+// table.options.meta so the columns stay module-level.
+type UsageTableMeta = {
+  // rangeSeconds picks absolute or relative row times (see rowTime).
+  rangeSeconds: number | undefined;
+};
+
+declare module "@tanstack/react-table" {
+  interface TableMeta<in out TFeatures extends TableFeatures, in out TData extends RowData> {
+    usage?: UsageTableMeta;
+  }
+}
+
+const usageColumns = dataColumns<ActivityRecord>();
+const NUMBER = "font-mono text-xs tabular-nums text-text-2";
+
+// Every column is a display column, so none sorts. The gateway pages the
+// listing newest first, and a client sort would reorder only the pages
+// already loaded while it reads as an order over the whole window.
+//
+// A narrow table drops whole priority tiers, highest first (DESIGN.md dense
+// tables). Time and model always show; status goes last, then cost,
+// latency, and overhead. The detail sheet a row opens shows every column a
+// tier dropped. Each cell holds one line, because a virtual row has a fixed
+// height: the routed model is in the title and the sheet.
+const TIME = usageColumns.display({
+  id: "time",
+  header: "Time",
+  size: 104,
+  minSize: 96,
+  meta: { className: "font-mono text-xs tabular-nums text-text-3 whitespace-nowrap" },
+  cell: ({ row, table }) => {
+    const rangeSeconds = table.options.meta?.usage?.rangeSeconds;
+    return (
+      <span title={rangeSeconds ? row.original.timestamp : undefined}>
+        {rowTime(row.original, rangeSeconds)}
+      </span>
+    );
+  },
+});
+
+const MODEL = usageColumns.display({
+  id: "model",
+  header: "Model",
+  size: 200,
+  minSize: 160,
+  meta: { flex: true, className: "text-text-1" },
+  cell: ({ row }) => {
+    const record = row.original;
+    if (!record.model_requested) return <span className="text-text-3">—</span>;
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate" title={record.model_requested}>
+          {record.model_requested}
+        </span>
+        {resolutionDiffers(record) && (
+          <span
+            className="shrink-0 text-xs text-text-3"
+            title={`Routed to ${record.model_used}`}
+          >
+            <span aria-hidden="true">↪</span>
+            <span className="sr-only">routed to {record.model_used}</span>
+          </span>
+        )}
+      </span>
+    );
+  },
+});
+
+const KEY = usageColumns.display({
+  id: "key",
+  header: "Key",
+  size: 136,
+  minSize: 112,
+  meta: { priority: 4, className: "text-xs text-text-3" },
+  cell: ({ row }) =>
+    row.original.key_id ? <MiddleTruncate value={row.original.key_id} /> : "—",
+});
+
+const PROVIDER = usageColumns.display({
+  id: "provider",
+  header: "Provider",
+  size: 112,
+  minSize: 96,
+  meta: { priority: 3, className: "truncate text-text-2" },
+  cell: ({ row }) => row.original.provider ?? <span className="text-text-3">—</span>,
+});
+
+const STATUS = usageColumns.display({
+  id: "status",
+  header: "Status",
+  size: 148,
+  minSize: 120,
+  meta: { priority: 1 },
+  cell: ({ row }) => <StatusPill record={row.original} />,
+});
+
+const TOKENS = usageColumns.display({
+  id: "tokens",
+  header: "Tokens",
+  size: 88,
+  minSize: 80,
+  meta: { priority: 3, align: "end", className: NUMBER },
+  cell: ({ row }) => (row.original.tokens?.total ? formatCount(row.original.tokens.total) : "—"),
+});
+
+const OVERHEAD = usageColumns.display({
+  id: "overhead",
+  header: () => (
+    <span title={`Partial: ${TIMING_BOUNDARY[GATEWAY_ADDED]?.sentence ?? ""}`}>Overhead</span>
+  ),
+  size: 88,
+  minSize: 80,
+  meta: { priority: 2, align: "end", className: NUMBER },
+  cell: ({ row }) =>
+    row.original.overhead_ms !== undefined ? formatMs(row.original.overhead_ms) : "—",
+});
+
+const TTFT = usageColumns.display({
+  id: "ttft",
+  header: () => (
+    <span title="Partial: from the start of the gateway service to the first stream event (streamed requests)">
+      TTFT
+    </span>
+  ),
+  size: 80,
+  minSize: 72,
+  meta: { priority: 5, align: "end", className: NUMBER },
+  cell: ({ row }) =>
+    row.original.streaming && row.original.ttft_ms !== undefined
+      ? formatMs(row.original.ttft_ms)
+      : "—",
+});
+
+const LATENCY = usageColumns.display({
+  id: "latency",
+  header: () => <span title={`Partial: ${RECORD_TIMING.sentence}`}>Latency</span>,
+  size: 88,
+  minSize: 80,
+  meta: { priority: 2, align: "end", className: NUMBER },
+  cell: ({ row }) => formatMs(row.original.latency_ms),
+});
+
+const COST = usageColumns.display({
+  id: "cost",
+  header: "Cost",
+  size: 120,
+  minSize: 96,
+  meta: { priority: 2, align: "end" },
+  cell: ({ row }) => <CostCell record={row.original} />,
+});
+
+const CACHE = usageColumns.display({
+  id: "cache",
+  header: "Cache",
+  size: 96,
+  minSize: 88,
+  meta: { priority: 5 },
+  cell: ({ row }) => <CacheCell record={row.original} />,
+});
+
+const GUARDRAIL = usageColumns.display({
+  id: "guardrail",
+  header: () => <span title="How a guardrail closed the turn">Guardrail</span>,
+  size: 104,
+  minSize: 96,
+  meta: { priority: 6 },
+  cell: ({ row }) => <GuardrailCell record={row.original} />,
+});
+
+// An admin key reads every key's traffic, so its table adds the key column.
+const ADMIN_COLUMNS = usageColumns.columns([
+  TIME, MODEL, KEY, PROVIDER, STATUS, TOKENS, OVERHEAD, TTFT, LATENCY, COST, CACHE, GUARDRAIL,
+]);
+const OWN_COLUMNS = usageColumns.columns([
+  TIME, MODEL, PROVIDER, STATUS, TOKENS, OVERHEAD, TTFT, LATENCY, COST, CACHE, GUARDRAIL,
+]);
+
+// --- Charts ---
+
+type EdgeTickProps = {
+  x?: number | string;
+  y?: number | string;
+  payload?: { value?: string | number; coordinate?: number };
+  index?: number;
+  visibleTicksCount?: number;
+};
+
+// EdgeTick draws a time label on the x axis. The first and last labels sit
+// on the plot edges, where a centered label spills half its width past the
+// chart and is cut. Recharts moves such a label inward by its own measure
+// of the text, which misses the mono face. These two anchor at their point
+// instead, the first by its start and the last by its end; the others
+// center where Recharts put them.
+function EdgeTick({ x, y, payload, index = 0, visibleTicksCount = 0 }: EdgeTickProps) {
+  const first = index === 0;
+  const last = index === visibleTicksCount - 1;
+  const edge = (first || last) && payload?.coordinate !== undefined;
+  return (
+    <text
+      x={edge ? payload?.coordinate : x}
+      y={y}
+      dy="0.71em"
+      textAnchor={first ? "start" : last ? "end" : "middle"}
+      {...AXIS_TICK}
+    >
+      {payload?.value}
+    </text>
+  );
+}
+
 // --- Detail panel ---
 
 // RECORD_TIMING labels the timings of one usage record. The gateway measures
@@ -302,6 +522,16 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
       <dt className="shrink-0 text-text-3">{label}</dt>
       <dd className="min-w-0 text-right text-text-1">{children}</dd>
     </div>
+  );
+}
+
+function CopyableId({ value, subject }: { value: string | undefined; subject: string }) {
+  if (!value) return <span className="text-text-3">—</span>;
+  return (
+    <span className="flex items-start justify-end gap-1">
+      <code className="break-all font-mono text-xs text-text-2">{value}</code>
+      <CopyButton text={value} subject={subject} className="-my-1" />
+    </span>
   );
 }
 
@@ -352,16 +582,14 @@ function RequestDetail({
         </SheetHeader>
         <SheetBody>
           <dl>
+            {/* The table cuts IDs head…tail to fit a row. The sheet shows
+                each one whole, beside the control that copies it. */}
             <DetailRow label="Request">
-              <code className="break-all font-mono text-xs text-text-2">
-                {record.request_id ?? "—"}
-              </code>
+              <CopyableId value={record.request_id} subject="request ID" />
             </DetailRow>
             {admin && (
               <DetailRow label="Key">
-                <code className="font-mono text-xs text-text-2" title={record.key_id}>
-                  {truncateKeyId(record.key_id)}
-                </code>
+                <CopyableId value={record.key_id} subject="key ID" />
               </DetailRow>
             )}
             <DetailRow label="Time">
@@ -378,14 +606,12 @@ function RequestDetail({
             )}
             {record.model_requested && (
               <DetailRow label="Model requested">
-                <code className="break-all font-mono text-xs text-text-2">
-                  {record.model_requested}
-                </code>
+                <CopyableId value={record.model_requested} subject="model requested" />
               </DetailRow>
             )}
             {resolutionDiffers(record) && (
               <DetailRow label="Model used">
-                <code className="break-all font-mono text-xs text-text-2">{record.model_used}</code>
+                <CopyableId value={record.model_used} subject="model used" />
               </DetailRow>
             )}
             <DetailRow label="Provider">
@@ -395,7 +621,7 @@ function RequestDetail({
               <StatusPill record={record} />
             </DetailRow>
             {record.error_class && (
-              <DetailRow label="Error class">{record.error_class.replaceAll("_", " ")}</DetailRow>
+              <DetailRow label="Error class">{humanize(record.error_class)}</DetailRow>
             )}
             {record.attempts ? <DetailRow label="Attempts">{record.attempts}</DetailRow> : null}
             {Number.isFinite(record.routing_ms) && record.routing_ms ? (
@@ -436,10 +662,7 @@ function RequestDetail({
                 </span>
               ) : (
                 <span className="text-warning">
-                  unavailable —{" "}
-                  {COST_REASONS[record.cost_unavailable_reason ?? ""] ??
-                    record.cost_unavailable_reason ??
-                    "unknown"}
+                  unavailable — {costReason(record) ?? "unknown"}
                 </span>
               )}
             </DetailRow>
@@ -468,9 +691,6 @@ function RequestDetail({
 }
 
 // --- Page ---
-
-const INPUT_CLASS =
-  "h-8 rounded-sm border border-border-1 bg-bg-panel px-2 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 hover:border-border-2 focus-visible:border-accent";
 
 function Header() {
   return (
@@ -577,11 +797,25 @@ function UsagePage() {
     // A filter change keeps the rows on screen until the new page lands.
     placeholderData: keepPreviousData,
   });
-  const locked =
-    activity.error instanceof ApiError && activity.error.needsKey;
+  // readError is the first failed read on the page's path. The listing
+  // waits on the scope probe, so a probe that fails leaves the listing
+  // pending forever: the probe error must reach the page itself. A read
+  // that is still retrying reports its last failure, not a skeleton.
+  const readError =
+    activity.error ??
+    (activity.failureCount > 0 ? activity.failureReason : null) ??
+    scope.error ??
+    (scope.failureCount > 0 ? scope.failureReason : null);
+  const locked = readError instanceof ApiError && readError.needsKey;
   const unconfigured =
     scope.data === "unconfigured" ||
-    (activity.error instanceof ApiError && activity.error.status === 503);
+    (readError instanceof ApiError && readError.status === 503);
+  // A refetch ignores `enabled`, so while the scope is unknown the retry
+  // asks the probe alone. The listing starts when the probe answers.
+  const retry = () => {
+    if (scope.data === undefined) void scope.refetch();
+    else void activity.refetch();
+  };
 
   // Eagerly page in up to AUTO_PAGES so charts cover the window. Placeholder
   // pages belong to the previous filter, so they never page further.
@@ -629,6 +863,19 @@ function UsagePage() {
   const tokensEnd = endpointOf(buckets, (bucket) => bucket.tokens, CHART.neutral);
   const spendEnd = endpointOf(buckets, (bucket) => bucket.spendNano, CHART.neutral);
   const latencyEnd = endpointOf(buckets, (bucket) => bucket.latency, CHART.neutral);
+
+  // Each value axis owns its ticks, so no two labels read the same and the
+  // axis is as wide as its longest label. The requests peak is the stack.
+  const axes = useMemo(() => {
+    const peak = (value: (bucket: Bucket) => number | null) =>
+      Math.max(0, ...buckets.map((bucket) => value(bucket) ?? 0));
+    return {
+      requests: niceAxis(peak(requestsOf), "count"),
+      tokens: niceAxis(peak((bucket) => bucket.tokens), "count"),
+      spend: niceAxis(peak((bucket) => bucket.spendNano), "nanoUSD"),
+      latency: niceAxis(peak((bucket) => bucket.latency), "ms"),
+    };
+  }, [buckets]);
 
   const totals = useMemo(() => {
     let tokens = 0;
@@ -690,14 +937,6 @@ function UsagePage() {
     }
   };
 
-  const listRef = useRef<HTMLDivElement>(null);
-  const virtualizer = useWindowVirtualizer({
-    count: records.length,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 12,
-    scrollMargin: listRef.current?.offsetTop ?? 0,
-  });
-
   if (locked) {
     return (
       <div className="flex flex-col gap-4">
@@ -720,14 +959,6 @@ function UsagePage() {
     );
   }
 
-  // Twelve fixed columns beside one that grows. Their minimum sum stays
-  // under the 1136px content width of a 1440px viewport, so the guardrail
-  // column at the end never clips: the table has no scroll axis of its own
-  // because the header sticks to the window. Below the breakpoint the sum
-  // is the minimum width and the table scrolls inside its box instead.
-  const grid = admin
-    ? "grid min-w-[1130px] grid-cols-[100px_minmax(150px,1fr)_130px_100px_120px_70px_75px_65px_75px_85px_80px_80px] items-center"
-    : "grid min-w-[1000px] grid-cols-[100px_minmax(150px,1fr)_100px_120px_70px_75px_65px_75px_85px_80px_80px] items-center";
   const hasFilters = Boolean(
     search.model ||
       search.provider ||
@@ -736,15 +967,16 @@ function UsagePage() {
       search.key ||
       search.request,
   );
-  const loading = scope.isPending || activity.isPending;
+  const loading = !readError && (scope.isPending || activity.isPending);
+  const tableMeta = { usage: { rangeSeconds } };
 
   return (
     <div className="flex flex-col gap-4">
       <Header />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-4" />
+        <div className="relative max-sm:w-full">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
           <input
             ref={modelRef}
             type="search"
@@ -752,37 +984,36 @@ function UsagePage() {
             aria-label="Filter by model"
             value={modelDraft}
             onChange={(event) => setModelDraft(event.target.value)}
-            className={cn(INPUT_CLASS, "w-56 pl-8")}
+            className={cn(INPUT_CLASS, "w-56 pl-8 max-sm:w-full")}
           />
         </div>
         <input
           type="search"
-          placeholder="provider"
+          placeholder="Filter by provider"
           aria-label="Filter by provider"
           value={providerDraft}
           onChange={(event) => setProviderDraft(event.target.value)}
-          className={cn(INPUT_CLASS, "w-32")}
+          className={cn(INPUT_CLASS, "w-40 max-sm:w-full")}
         />
         {admin && (
           <input
             type="search"
-            placeholder="key ID"
+            placeholder="Filter by key ID"
             aria-label="Filter by key ID"
             value={keyDraft}
             onChange={(event) => setKeyDraft(event.target.value)}
-            className={cn(INPUT_CLASS, "w-40 font-mono")}
+            className={cn(INPUT_CLASS, "w-40 font-mono placeholder:font-sans max-sm:w-full")}
           />
         )}
         <input
           type="search"
-          placeholder="request ID"
+          placeholder="Filter by request ID"
           aria-label="Filter by request ID"
           value={requestDraft}
           onChange={(event) => setRequestDraft(event.target.value)}
-          className={cn(INPUT_CLASS, "w-44 font-mono")}
+          className={cn(INPUT_CLASS, "w-44 font-mono placeholder:font-sans max-sm:w-full")}
         />
         <Select
-          uiSize="sm"
           aria-label="Filter by status"
           value={search.guardrail ? `${GUARDRAIL_OPTION}${search.guardrail}` : (search.status ?? "")}
           onChange={(event) => {
@@ -809,7 +1040,6 @@ function UsagePage() {
           </optgroup>
         </Select>
         <Select
-          uiSize="sm"
           aria-label="Time range"
           value={range}
           onChange={(event) =>
@@ -822,14 +1052,17 @@ function UsagePage() {
             </option>
           ))}
         </Select>
-        <div className="ml-auto flex items-center gap-2">
-        <span className="text-xs tabular-nums text-text-3">
-          {loading
-            ? "loading…"
-            : `${formatCount(records.length)}${suffix} requests · ${scope.data === "admin" ? "all keys" : "your key"}`}
-        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* With no listing there is no count: a failed read is not zero rows. */}
+          {(loading || activity.data) && (
+            <span className="text-xs tabular-nums text-text-3">
+              {loading
+                ? "loading…"
+                : `${formatCount(records.length)}${suffix} requests · ${scope.data === "admin" ? "all keys" : "your key"}`}
+            </span>
+          )}
         <GhostButton
-          disabled={exporting !== null || loading}
+          disabled={exporting !== null || !activity.data}
           onClick={() => void exportRows("ndjson")}
           title="Download the filtered rows as NDJSON, one JSON record per line"
         >
@@ -837,7 +1070,7 @@ function UsagePage() {
           {exporting === "ndjson" ? "Exporting…" : "Export NDJSON"}
         </GhostButton>
         <GhostButton
-          disabled={exporting !== null || loading}
+          disabled={exporting !== null || !activity.data}
           onClick={() => void exportRows("csv")}
           title="Download the filtered rows as CSV"
         >
@@ -852,10 +1085,8 @@ function UsagePage() {
         </p>
       )}
 
-      {activity.error ? (
-        <p className="text-base text-text-3">
-          Failed to load usage: {(activity.error as Error).message}
-        </p>
+      {readError && !activity.data ? (
+        <QueryError what="usage" error={readError} onRetry={retry} />
       ) : loading ? (
         <TableSkeleton columns={6} rows={8} />
       ) : records.length === 0 ? (
@@ -885,7 +1116,7 @@ function UsagePage() {
                   {suffix}
                   {totals.errors > 0 && (
                     <>
-                      <span className="mx-1.5 font-normal text-text-4">·</span>
+                      <span className="mx-1.5 font-normal text-text-3">·</span>
                       <span className="text-error">
                         {formatCount(totals.errors)} errors
                       </span>
@@ -893,7 +1124,7 @@ function UsagePage() {
                   )}
                   {totals.semantic > 0 && (
                     <>
-                      <span className="mx-1.5 font-normal text-text-4">·</span>
+                      <span className="mx-1.5 font-normal text-text-3">·</span>
                       <span className="text-info" title="Answered by the semantic cache">
                         {formatCount(totals.semantic)} semantic
                       </span>
@@ -912,19 +1143,21 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
                   minTickGap={32}
                 />
                 <YAxis
-                  width={36}
+                  width={axes.requests.width}
+                  domain={axes.requests.domain}
+                  ticks={axes.requests.ticks}
+                  interval={0}
                   tick={AXIS_TICK}
                   tickLine={false}
                   axisLine={false}
-                  allowDecimals={false}
-                  tickFormatter={(value: number) => formatCount(value)}
+                  tickFormatter={axes.requests.format}
                 />
                 <Tooltip
                   cursor={{ fill: "var(--bg-hover)" }}
@@ -970,19 +1203,21 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
                   minTickGap={32}
                 />
                 <YAxis
-                  width={44}
+                  width={axes.tokens.width}
+                  domain={axes.tokens.domain}
+                  ticks={axes.tokens.ticks}
+                  interval={0}
                   tick={AXIS_TICK}
                   tickLine={false}
                   axisLine={false}
-                  allowDecimals={false}
-                  tickFormatter={(value: number) => formatCount(value)}
+                  tickFormatter={axes.tokens.format}
                 />
                 <Tooltip
                   cursor={CURSOR}
@@ -1019,7 +1254,7 @@ function UsagePage() {
                     {formatNanoUSD(totals.spendNano)}
                     {suffix}
                     {totals.withoutCost > 0 && (
-                      <span className="ml-2 font-normal text-text-4">
+                      <span className="ml-2 font-normal text-text-3">
                         {formatCount(totals.withoutCost)} w/o cost
                       </span>
                     )}
@@ -1038,18 +1273,21 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
                   minTickGap={32}
                 />
                 <YAxis
-                  width={60}
+                  width={axes.spend.width}
+                  domain={axes.spend.domain}
+                  ticks={axes.spend.ticks}
+                  interval={0}
                   tick={AXIS_TICK}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(value: number) => (value === 0 ? "$0" : formatNanoUSD(value))}
+                  tickFormatter={axes.spend.format}
                 />
                 <Tooltip
                   cursor={CURSOR}
@@ -1091,18 +1329,21 @@ function UsagePage() {
                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={AXIS_TICK}
+                  tick={EdgeTick}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
                   minTickGap={32}
                 />
                 <YAxis
-                  width={40}
+                  width={axes.latency.width}
+                  domain={axes.latency.domain}
+                  ticks={axes.latency.ticks}
+                  interval={0}
                   tick={AXIS_TICK}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(value: number) => formatMs(value)}
+                  tickFormatter={axes.latency.format}
                 />
                 <Tooltip
                   cursor={CURSOR}
@@ -1132,131 +1373,27 @@ function UsagePage() {
             </ChartCard>
           </div>
 
-          {/* Below the breakpoint the table scrolls inside its own box; the
-              sticky header keeps the page scroll above it. */}
-          <div
-            role="table"
-            aria-rowcount={records.length}
-            className="text-sm max-sm:overflow-x-auto"
-          >
-            <div role="rowgroup" className="sticky top-0 z-10 bg-bg-canvas">
-              <div role="row" className={cn(grid, "h-8 border-b border-border-1")}>
-                <div role="columnheader" className="px-2.5 text-xs font-medium text-text-3">Time</div>
-                <div role="columnheader" className="px-2.5 text-xs font-medium text-text-3">Model</div>
-                {admin && (
-                  <div role="columnheader" className="px-2.5 text-xs font-medium text-text-3">Key</div>
-                )}
-                <div role="columnheader" className="px-2.5 text-xs font-medium text-text-3">Provider</div>
-                <div role="columnheader" className="px-2.5 text-xs font-medium text-text-3">Status</div>
-                <div role="columnheader" className="px-2.5 text-right text-xs font-medium text-text-3">Tokens</div>
-                <div role="columnheader" className="px-2.5 text-right text-xs font-medium text-text-3" title={`Partial: ${TIMING_BOUNDARY[GATEWAY_ADDED]?.sentence ?? ""}`}>Overhead</div>
-                <div role="columnheader" className="px-2.5 text-right text-xs font-medium text-text-3" title="Partial: from the start of the gateway service to the first stream event (streamed requests)">TTFT</div>
-                <div role="columnheader" className="px-2.5 text-right text-xs font-medium text-text-3" title={`Partial: ${RECORD_TIMING.sentence}`}>Latency</div>
-                <div role="columnheader" className="px-2.5 text-right text-xs font-medium text-text-3">Cost</div>
-                <div role="columnheader" className="px-2.5 text-xs font-medium text-text-3">Cache</div>
-                <div role="columnheader" className="px-2.5 text-xs font-medium text-text-3" title="How a guardrail closed the turn">Guardrail</div>
-              </div>
-            </div>
-            <div
-              ref={listRef}
-              role="rowgroup"
-              className="relative h-(--list-height)"
-              style={{ "--list-height": `${virtualizer.getTotalSize()}px` } as CSSProperties}
-            >
-              {virtualizer.getVirtualItems().map((item) => {
-                const record = records[item.index];
-                if (!record) return null;
-                return (
-                  <div
-                    role="row"
-                    key={`${record.request_id ?? "req"}-${item.index}`}
-                    tabIndex={0}
-                    onClick={() => setSelected(record)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setSelected(record);
-                      }
-                    }}
-                    className={cn(
-                      grid,
-                      "absolute inset-x-0 h-10 translate-y-(--row-y) cursor-pointer border-b border-border-1 transition-colors duration-150 ease-standard hover:bg-bg-hover",
-                    )}
-                    style={
-                      {
-                        "--row-y": `${item.start - (listRef.current?.offsetTop ?? 0)}px`,
-                      } as CSSProperties
-                    }
-                  >
-                    <div
-                      role="cell"
-                      className="px-2.5 font-mono text-xs tabular-nums text-text-3"
-                      title={rangeSeconds ? record.timestamp : undefined}
-                    >
-                      {rowTime(record, rangeSeconds)}
-                    </div>
-                    <div role="cell" className="min-w-0 px-2.5">
-                      <div className="truncate text-text-1">{record.model_requested ?? "—"}</div>
-                      {resolutionDiffers(record) && (
-                        <div className="truncate font-mono text-xs text-text-4">
-                          {record.model_used}
-                        </div>
-                      )}
-                    </div>
-                    {admin && (
-                      <div role="cell" className="px-2.5">
-                        <code className="font-mono text-xs text-text-3" title={record.key_id}>
-                          {truncateKeyId(record.key_id)}
-                        </code>
-                      </div>
-                    )}
-                    <div role="cell" className="truncate px-2.5 text-text-2">
-                      {record.provider ?? <span className="text-text-4">—</span>}
-                    </div>
-                    <div role="cell" className="min-w-0 px-2.5">
-                      <StatusPill record={record} />
-                    </div>
-                    <div role="cell" className="px-2.5 text-right font-mono text-xs tabular-nums text-text-2">
-                      {record.tokens?.total ? formatCount(record.tokens.total) : "—"}
-                    </div>
-                    <div role="cell" className="px-2.5 text-right font-mono text-xs tabular-nums text-text-2">
-                      {record.overhead_ms !== undefined ? formatMs(record.overhead_ms) : "—"}
-                    </div>
-                    <div role="cell" className="px-2.5 text-right font-mono text-xs tabular-nums text-text-2">
-                      {record.streaming && record.ttft_ms !== undefined
-                        ? formatMs(record.ttft_ms)
-                        : "—"}
-                    </div>
-                    <div role="cell" className="px-2.5 text-right font-mono text-xs tabular-nums text-text-2">
-                      {formatMs(record.latency_ms)}
-                    </div>
-                    <div role="cell" className="px-2.5 text-right">
-                      <CostCell record={record} />
-                    </div>
-                    <div role="cell" className="px-2.5">
-                      <CacheCell record={record} />
-                    </div>
-                    <div role="cell" className="px-2.5">
-                      <GuardrailCell record={record} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {partial && (activity.data?.pages.length ?? 0) >= AUTO_PAGES && (
-            <div>
-              <button
-                type="button"
-                disabled={activity.isFetchingNextPage}
-                onClick={() => void activity.fetchNextPage()}
-                className="inline-flex h-8 items-center rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1 disabled:opacity-50"
-              >
-                {activity.isFetchingNextPage ? "Loading…" : "Load older requests"}
-              </button>
-            </div>
+          {readError && (
+            <QueryError what="usage" error={readError} onRetry={retry} variant="inline" />
           )}
+          <DataTable
+            aria-label="Usage"
+            columns={admin ? ADMIN_COLUMNS : OWN_COLUMNS}
+            data={records}
+            meta={tableMeta}
+            getRowId={(record, index) => `${recordKey(record)}-${index}`}
+            onRowActivate={setSelected}
+            rowTestId="usage-row"
+          />
+          <DataTableFooter
+            loaded={records.length}
+            unit={{ one: "request", other: "requests" }}
+            bound={PAGE_LIMIT}
+            hasMore={partial}
+            loading={activity.isFetchingNextPage}
+            onLoadMore={() => void activity.fetchNextPage()}
+            loadLabel="Load older requests"
+          />
         </>
       )}
 

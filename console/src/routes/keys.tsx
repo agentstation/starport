@@ -17,6 +17,8 @@ import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHea
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -95,7 +97,7 @@ function ScopePill({ scope }: { scope: string }) {
 // tint on every operator row would be noise, not a risk signal. Past four
 // scopes, the rest fold into a count whose tooltip lists them.
 export function ScopePills({ scopes }: { scopes: string[] }) {
-  if (scopes.length === 0) return <span className="text-text-4">—</span>;
+  if (scopes.length === 0) return <span className="text-text-3">—</span>;
   const everyScope = scopes.find((scope) => scope === "admin" || scope === "*");
   if (everyScope) {
     return (
@@ -185,7 +187,7 @@ function LimitsCell({ apiKey, budgets }: { apiKey: GatewayKey; budgets?: Budgets
   if (apiKey.expires_at) {
     chips.push(`expires ${formatRelativeTime(apiKey.expires_at)}`);
   }
-  if (chips.length === 0) return <span className="text-text-4">—</span>;
+  if (chips.length === 0) return <span className="text-text-3">—</span>;
 
   const budgeted = hasBudget(apiKey);
   return (
@@ -759,7 +761,14 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 140,
     minSize: 120,
-    meta: { flex: true, className: "whitespace-nowrap font-medium text-text-1" },
+    meta: { flex: true, className: "font-medium text-text-1" },
+    // A long name truncates inside its column. The title keeps the whole
+    // name one hover away, so the row never overlaps the key beside it.
+    cell: ({ getValue }) => (
+      <span title={getValue()} className="block truncate">
+        {getValue()}
+      </span>
+    ),
   }),
   keyColumns.display({
     id: "key",
@@ -789,7 +798,7 @@ const KEY_COLUMNS = keyColumns.columns([
     cell: ({ getValue }) => (
       <Link
         to="/accounts"
-        className="font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+        className="-my-0.5 inline-flex min-h-6 items-center font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:-my-2.5 max-md:min-h-11"
       >
         {getValue()}
       </Link>
@@ -849,14 +858,13 @@ const KEY_COLUMNS = keyColumns.columns([
           >
             {apiKey.active === false ? "enable" : "disable"}
           </RowAction>
-          <button
-            type="button"
+          <IconButton
             onClick={() => keysMeta(table).remove(apiKey)}
-            aria-label={`Delete ${apiKey.name || apiKey.id}`}
-            className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error"
+            label={`Delete ${apiKey.name || apiKey.id}`}
+            variant="destructive"
           >
             <Trash2 className="size-3.5" />
-          </button>
+          </IconButton>
         </div>
       );
     },
@@ -912,9 +920,7 @@ function KeysPage() {
       );
     } else {
       body = (
-        <p className="text-base text-text-3">
-          Failed to load keys: {keys.error.message}
-        </p>
+        <QueryError what="keys" error={keys.error} onRetry={() => void keys.refetch()} />
       );
     }
   } else if (keys.isPending) {

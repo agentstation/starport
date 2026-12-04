@@ -3,13 +3,19 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { IdentityRequired } from "@/components/members/IdentityRequired";
+import {
+  identityMissing,
+  loadRoster,
+  rosterEnabled,
+} from "@/components/members/identitySetup";
 import { MemberDetailPanel } from "@/components/members/MemberDetailPanel";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RowAction } from "@/components/ui/Form";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { QueryError } from "@/components/ui/QueryError";
 import { accessMessage, ApiError } from "@/lib/api";
-import { queries, settle } from "@/lib/queries";
+import { queries } from "@/lib/queries";
 import { optionalString } from "@/lib/search";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
@@ -24,7 +30,10 @@ type MembersSearch = { selected?: string };
 
 export const Route = createFileRoute("/members")({
   component: MembersPage,
-  loader: ({ context }) => settle(context.queryClient.ensureQueryData(queries.members())),
+  loader: ({ context }) =>
+    loadRoster(context.queryClient, () =>
+      context.queryClient.ensureQueryData(queries.members()),
+    ),
   validateSearch: (search: Record<string, unknown>): MembersSearch => ({
     selected: optionalString(search.selected),
   }),
@@ -41,25 +50,32 @@ function MembersPage() {
   // With no identity provider the gateway refuses the roster outright, so
   // the page reads as the setup it needs and asks for the roster only once
   // a provider answers.
-  const identityOff = providers.data?.length === 0;
   const members = useQuery({
     ...queries.members(),
-    enabled: access && providers.data !== undefined && !identityOff,
+    enabled: access && rosterEnabled(providers.data),
   });
+  const identityOff = identityMissing(providers.data, members.error);
 
   const rows = members.data ?? [];
 
   let body: ReactNode;
   if (identityOff) {
     body = <IdentityRequired noun="members" />;
-  } else if (members.error) {
+  } else if (providers.error) {
     body = (
-      <p className="text-base text-text-3">
-        {members.error instanceof ApiError && members.error.needsKey
-          ? accessMessage(members.error, "admin")
-          : `Failed to load members: ${members.error.message}`}
-      </p>
+      <QueryError
+        what="the identity settings"
+        error={providers.error}
+        onRetry={() => void providers.refetch()}
+      />
     );
+  } else if (members.error) {
+    body =
+      members.error instanceof ApiError && members.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(members.error, "admin")}</p>
+      ) : (
+        <QueryError what="members" error={members.error} onRetry={() => void members.refetch()} />
+      );
   } else if (members.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {

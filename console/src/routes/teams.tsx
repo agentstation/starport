@@ -4,11 +4,18 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { IdentityRequired } from "@/components/members/IdentityRequired";
+import {
+  identityMissing,
+  loadRoster,
+  rosterEnabled,
+} from "@/components/members/identitySetup";
 import { DeleteTeamModal } from "@/components/teams/DeleteTeamModal";
 import { TeamDetailPanel } from "@/components/teams/TeamDetailPanel";
 import { INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -16,7 +23,7 @@ import {
   createTeam,
   type Team,
 } from "@/lib/api";
-import { queries, settle } from "@/lib/queries";
+import { queries } from "@/lib/queries";
 import { optionalString } from "@/lib/search";
 import { formatNanoUSD } from "@/lib/format";
 import { useAdminReadOnly, useGatewayAccess } from "@/lib/useGatewayAccess";
@@ -31,7 +38,10 @@ type TeamsSearch = { selected?: string };
 
 export const Route = createFileRoute("/teams")({
   component: TeamsPage,
-  loader: ({ context }) => settle(context.queryClient.ensureQueryData(queries.teams())),
+  loader: ({ context }) =>
+    loadRoster(context.queryClient, () =>
+      context.queryClient.ensureQueryData(queries.teams()),
+    ),
   validateSearch: (search: Record<string, unknown>): TeamsSearch => ({
     selected: optionalString(search.selected),
   }),
@@ -51,11 +61,11 @@ function TeamsPage() {
   // With no identity provider nobody can join a team and the gateway refuses
   // the roster outright, so the page reads as the setup it needs and asks
   // for the roster only once a provider answers.
-  const identityOff = providers.data?.length === 0;
   const teams = useQuery({
     ...queries.teams(),
-    enabled: access && providers.data !== undefined && !identityOff,
+    enabled: access && rosterEnabled(providers.data),
   });
+  const identityOff = identityMissing(providers.data, teams.error);
 
   const create = useMutation({
     mutationFn: (name: string) => createTeam(name),
@@ -77,14 +87,21 @@ function TeamsPage() {
   let body: ReactNode;
   if (identityOff) {
     body = <IdentityRequired noun="teams" />;
-  } else if (teams.error) {
+  } else if (providers.error) {
     body = (
-      <p className="text-base text-text-3">
-        {teams.error instanceof ApiError && teams.error.needsKey
-          ? accessMessage(teams.error, "admin")
-          : `Failed to load teams: ${teams.error.message}`}
-      </p>
+      <QueryError
+        what="the identity settings"
+        error={providers.error}
+        onRetry={() => void providers.refetch()}
+      />
     );
+  } else if (teams.error) {
+    body =
+      teams.error instanceof ApiError && teams.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(teams.error, "admin")}</p>
+      ) : (
+        <QueryError what="teams" error={teams.error} onRetry={() => void teams.refetch()} />
+      );
   } else if (teams.isPending) {
     body = <TableSkeleton columns={4} />;
   } else if (rows.length === 0) {
@@ -136,14 +153,13 @@ function TeamsPage() {
                       open
                     </RowAction>
                     {!readOnly && (
-                      <button
-                        type="button"
+                      <IconButton
                         onClick={() => setDeleting(team)}
-                        aria-label={`Delete the ${team.name} team`}
-                        className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+                        label={`Delete the ${team.name} team`}
+                        variant="destructive"
                       >
                         <Trash2 className="size-3.5" />
-                      </button>
+                      </IconButton>
                     )}
                   </div>
                 </td>

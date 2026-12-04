@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { openConsole, resetGateway, stubGateway } from "@/test/console";
+import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
 
 afterEach(resetGateway);
 
@@ -79,7 +79,7 @@ describe("usage page", () => {
     openConsole("/usage?guardrail=refuse&range=all");
 
     await screen.findByText(/requests · all keys/);
-    const row = document.querySelector('[role="row"][aria-rowindex]') ?? document.querySelectorAll('[role="row"]')[1];
+    const row = screen.getAllByTestId("usage-row")[0];
     expect(row?.textContent).toContain("refused");
     expect(row?.textContent).toContain("semantic");
     const select = screen.getByLabelText("Filter by status") as HTMLSelectElement;
@@ -90,5 +90,81 @@ describe("usage page", () => {
       .mock.calls.map(([input]) => new URL(String(input), "http://console.test"))
       .find((url) => url.pathname === "/api/v1/admin/activity" && url.searchParams.get("guardrail"));
     expect(listing?.searchParams.get("guardrail")).toBe("refuse");
+  });
+
+  // The two enforcement rejections read as what they are, not as a bare
+  // "error", and a missing cost names its reason in full on hover.
+  it("names a rate-limit rejection and the reason a cost is missing", async () => {
+    stubGateway({
+      "/api/v1/admin/activity": {
+        data: [
+          {
+            ...RECORD,
+            status_code: 429,
+            error_class: "rate_limited",
+            guardrail_verdict: undefined,
+            cost_unavailable_reason: "unpriced_model",
+          },
+        ],
+      },
+    });
+    openConsole("/usage?range=all");
+
+    const row = (await screen.findAllByTestId("usage-row"))[0];
+    expect(row?.textContent).toContain("rate limited");
+    const status = row?.querySelector('[title^="rate limited"]');
+    expect(status?.getAttribute("title")).toBe("rate limited: rate limited · HTTP 429");
+    const cost = row?.querySelector('[title^="Cost unavailable"]');
+    expect(cost?.getAttribute("title")).toMatch(/^Cost unavailable: \S/);
+  });
+
+  // The listing waits on the scope probe. A probe that failed used to hold
+  // the skeleton forever; now the page names the failure and retries both.
+  it("names a failed scope probe and recovers on retry", async () => {
+    let up = false;
+    stubGateway({
+      "/api/v1/admin/activity": () =>
+        up ? json({ data: [RECORD] }) : json({ error: { message: "database is locked" } }, 500),
+    });
+    openConsole("/usage?range=all");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load usage");
+    expect(alert.textContent).toContain("database is locked");
+    // A failed read is not an empty window: no count, and nothing to export.
+    expect(screen.queryByText(/requests ·/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Export CSV" }).hasAttribute("disabled")).toBe(true);
+
+    up = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText(/requests · all keys/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByTestId("usage-row")).toHaveLength(1);
+    // While the scope is unknown the retry asks the probe alone. The admin
+    // caller's own-key log is never read in its place.
+    const ownReads = vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([input]) => new URL(String(input), "http://localhost").pathname === "/api/v1/activity",
+      );
+    expect(ownReads).toHaveLength(0);
+  });
+
+  // A listing that fails after the probe answered is a failed read with a
+  // retry, never the old "Failed to load" sentence.
+  it("shows a failed listing as QueryError", async () => {
+    stubGateway({
+      "/api/v1/admin/activity": (url: URL) =>
+        url.searchParams.get("limit") === "1"
+          ? json({ data: [] })
+          : json({ error: { message: "upstream store timed out" } }, 500),
+    });
+    openConsole("/usage?range=all");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load usage");
+    expect(alert.textContent).toContain("upstream store timed out");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(/Failed to load/)).toBeNull();
   });
 });

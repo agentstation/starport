@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { Section } from "@/components/settings/Section";
-import { LoadFailed } from "@/components/ui/LoadFailed";
 import { ApiError, type SystemInfo, type WebhookSummary } from "@/lib/api";
 import { formatCount, formatRetention } from "@/lib/format";
 import { queries } from "@/lib/queries";
+import { QueryError } from "@/components/ui/QueryError";
 
 // Deployment sections show process settings and their environment variables.
 // These read-only controls do not change the process configuration.
@@ -17,15 +17,15 @@ type Fact = { label: string; value: ReactNode; variable?: string; detail?: strin
 
 function FactList({ facts }: { facts: Fact[] }) {
   return (
-    <dl className="grid max-w-2xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-md @2xl:grid-cols-[auto_1fr_auto]">
+    <dl className="grid max-w-2xl grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-md @2xl:grid-cols-[auto_minmax(0,1fr)_auto]">
       {facts.map((fact) => (
         <div key={fact.label} className="contents">
           <dt className="text-text-3">{fact.label}</dt>
           <dd className="min-w-0 text-text-2">
-            <span className="font-mono text-base">{fact.value}</span>
+            <span className="font-mono text-base wrap-anywhere">{fact.value}</span>
             {fact.detail && <span className="ml-2 text-text-3">{fact.detail}</span>}
           </dd>
-          <dd className="col-start-2 break-words font-mono text-base text-text-2 @2xl:col-start-3 @2xl:text-right">
+          <dd className="col-start-2 wrap-anywhere font-mono text-base text-text-2 @2xl:col-start-3 @2xl:text-right">
             {fact.variable}
           </dd>
         </div>
@@ -51,7 +51,14 @@ export function Gate<T>({
     if (query.error instanceof ApiError && query.error.needsKey) {
       return <p className="text-md text-text-3">Reading {what} needs an admin-scoped key.</p>;
     }
-    return <LoadFailed what={what} error={query.error} onRetry={() => void query.refetch()} />;
+    return (
+      <QueryError
+        what={what}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        variant="inline"
+      />
+    );
   }
   return <>{children(query.data as T)}</>;
 }

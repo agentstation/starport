@@ -104,7 +104,7 @@ export function AuthModeControl() {
               setPending(mode);
             }}
             className={cn(
-              "flex h-8 items-center gap-1.5 rounded-xs px-3 text-sm transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-50",
+              "flex h-8 items-center gap-1.5 rounded-xs px-3 text-sm transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-50 max-md:h-11",
               data.mode === mode ? "bg-bg-hover text-text-1" : "text-text-3 hover:text-text-2",
             )}
           >

@@ -8,6 +8,7 @@ import { GhostButton } from "@/components/ui/Form";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { TableSkeleton } from "@/components/ui/skeleton";
+import { QueryError } from "@/components/ui/QueryError";
 import {
   accessMessage,
   ApiError,
@@ -170,13 +171,12 @@ export function BatchesPanel() {
 
   let body: ReactNode;
   if (batches.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {batches.error instanceof ApiError && batches.error.needsKey
-          ? accessMessage(batches.error, "batches:write")
-          : `Failed to load batches: ${batches.error.message}`}
-      </p>
-    );
+    body =
+      batches.error instanceof ApiError && batches.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(batches.error, "batches:write")}</p>
+      ) : (
+        <QueryError what="batches" error={batches.error} onRetry={() => void batches.refetch()} />
+      );
   } else if (batches.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
@@ -268,7 +268,7 @@ export function BatchesPanel() {
     <div className="flex flex-col gap-4">
       {body}
       {batches.data?.capped && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The listing is capped, so this shows the newest batches only.
         </p>
       )}

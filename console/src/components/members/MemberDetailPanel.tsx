@@ -134,7 +134,7 @@ export function MemberDetailPanel({
               {member.email && (
                 <span className="text-sm text-text-2">{member.email}</span>
               )}
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 resolved <RelativeTime iso={member.created_at} />
               </span>
             </div>
@@ -255,7 +255,7 @@ export function MemberDetailPanel({
                   </li>
                 ))}
               </ul>
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 Direct grants folded with the grants of every team this member is
                 on — the same answer the gateway resolves for this member's
                 session.

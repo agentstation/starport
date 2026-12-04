@@ -114,6 +114,20 @@ describe("audit log", () => {
     expect(exported?.searchParams.get("action")).toBeNull();
   });
 
+  // The upper bound is the shared DateField button, not a native date
+  // input, and the visible "Until" label names it.
+  it("edits the upper bound with a labeled DateField", async () => {
+    stubGateway({ "/api/v1/admin/audit": { data: [RECORD] } });
+    openConsole("/audit?until=2026-09-02T00:00:00.000Z");
+
+    await screen.findByTestId("audit-row");
+    const until = screen.getByRole("button", { name: /^Until/ });
+    expect(until.id).toBe("audit-until");
+    expect(until.textContent).not.toContain("Now");
+    const url = new URL(auditUrls()[0] ?? "", "http://console.test");
+    expect(url.searchParams.get("until")).toBe("2026-09-02T00:00:00.000Z");
+  });
+
   // An empty bounded window says what it covered and offers the wider one.
   it("offers a wider range when the window is empty", async () => {
     stubGateway({ "/api/v1/admin/audit": { data: [] } });
