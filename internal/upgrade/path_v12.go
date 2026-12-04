@@ -1002,10 +1002,28 @@ func (p *v12Path) verifyApprove(ctx context.Context, operation *Operation, _ map
 // but the witness is absent, it completes the schema and writes the closed
 // epoch-1 witness. The stores then match the second source fingerprint of
 // this path, so a new operation can start. Each part is idempotent.
+//
+// It inspects the recovery witness before it writes to a store. When the
+// witness holds a record that is not this upgrade's, such as a recovery epoch
+// that another operator opened, it refuses and changes nothing. A schema
+// without the witness table has no witness yet, so the check passes.
 func (p *v12Path) rollback(ctx context.Context, operation *Operation) error {
 	s := p.stores
 	if err := s.validate(); err != nil {
 		return err
+	}
+	source, err := s.SQL.ReadUpgradeSource(ctx)
+	if err != nil {
+		return err
+	}
+	if source.RecoveryTable {
+		inspection, err := p.inspectBoundary(ctx, operation)
+		if err != nil {
+			return err
+		}
+		if inspection.State == StepRefused {
+			return fmt.Errorf("rollback: %s: %s", stepClosedBoundary, inspection.Reason)
+		}
 	}
 	if bound, ok, err := p.converted(operation); err != nil {
 		return err
