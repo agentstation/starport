@@ -257,8 +257,11 @@ class ApplicationRecoveryTests(unittest.TestCase):
         self.assertIn("max-parallel: 2", application)
         self.assertIn("go-version: \"1.27.4\"", application)
         self.assertIn("application-recovery-evidence, authorization-capacity", workflow)
-        for runner in ("ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025", "windows-11-arm"):
-            self.assertIn("runner: " + runner, workflow)
+        # The full scope of the native test job keeps every platform. A
+        # console-only pull request narrows it to ubuntu-24.04 alone.
+        native = workflow.split("\n  test:\n", 1)[1].split("\n  linux-catalog-test:\n", 1)[0]
+        full_runners = '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025", "windows-11-arm"]'
+        self.assertIn(f"""'["ubuntu-24.04"]' || '{full_runners}'""", native)
         self.assertIn("name: Durable Work Recovery", workflow)
         self.assertIn("verify-legacy --results backup-application.jsonl", workflow)
         self.assertIn('APPLICATION_RECOVERY_RESULT: ${{ needs.application-recovery.result }}', workflow)
