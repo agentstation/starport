@@ -19,10 +19,19 @@ By default, the gateway listens with plain HTTP and sends no cross-origin header
 - Use absolute paths, or set `STARPORT_RELATIVE_PATH_BASE=config`. Refer to [Configuration sources and precedence](precedence.md#relative-paths).
 - Make the key file readable only by the gateway user.
 - The gateway listens on `127.0.0.1` by default, so only the gateway host can connect. For clients on other hosts, set `STARPORT_SERVER_HOST` to `0.0.0.0`, or to the address of the interface that clients use. To check on the gateway host only, use a host name that the certificate names and that resolves to `127.0.0.1` on that host.
-- Before the first start on an address other than loopback, prepare the data root. The `starport auth` commands read the root overrides only from the process environment. If the configuration file sets `STARPORT_HOME` or `STARPORT_DATA_DIR`, export the same value in the shell before steps 2 and 3:
+- Before the first start on an address other than loopback, prepare the data root. First-run initialization reads the root overrides only from the process environment. If the configuration file sets `STARPORT_HOME` or `STARPORT_DATA_DIR`, export the same value in the shell before step 1. If you do not, the gateway does not initialize the root, and it stops with `provider credential master key is required`:
   1. Initialize the root. A gateway on an address other than loopback does not initialize a clean root, and it stops with `provider credential master key is required`. Start `starport serve` one time on the default loopback host, save the gateway API key that it prints, and stop it. For configured storage, use [Production form of initialization](../start/local-persistent.md#production-form-of-initialization).
   2. Run `starport auth rotate` as the user that runs the gateway, with the same environment. A gateway on such an address does not start with the first-boot local admin token. Refer to [Rotate the local admin token](../operate-starport/authentication.md#rotate-the-local-admin-token).
-  3. Run `starport auth status --json` and `starport config paths --json`. The `token_file` value of the first command must be equal to the `local_token_file` value of the second command. If the values are different, the check reads the wrong token file. The first command must also show `"allows_network_bind": true`.
+  3. Compare the token file that `starport auth` reads with the token file that the gateway reads. The command prints `true` only if the two paths are equal and the token allows a bind to an address other than loopback:
+
+     ```bash
+     rm -f auth-status.json paths.json
+     starport auth status --json > auth-status.json &&
+       starport config paths --json > paths.json &&
+       jq -e --slurpfile paths paths.json '.token_file == $paths[0].local_token_file and .allows_network_bind == true' auth-status.json
+     ```
+
+     If the command prints `false`, compare `token_file` with `local_token_file`. Different values mean that the commands read a different root than the gateway.
 
 **Steps:**
 
@@ -80,14 +89,19 @@ By default, the gateway listens with plain HTTP and sends no cross-origin header
 3. Send the preflight request that a browser sends before a chat request:
 
    ```bash
-   curl -sS -i -X OPTIONS \
+   rm -f preflight.txt
+   curl -sS -D preflight.txt -o /dev/null -X OPTIONS \
      -H "Origin: https://app.example.com" \
      -H "Access-Control-Request-Method: POST" \
      -H "Access-Control-Request-Headers: Authorization, Content-Type" \
-     "$STARPORT_URL/v1/chat/completions"
+     "$STARPORT_URL/v1/chat/completions" &&
+     grep -i '^access-control-' preflight.txt &&
+     grep -qi '^access-control-allow-origin: *https://app.example.com' preflight.txt &&
+     grep -qi '^access-control-allow-methods:.*POST' preflight.txt ||
+     { echo "FAIL: the preflight response does not allow the origin and POST"; false; }
    ```
 
-**Expected result:** The response contains `access-control-allow-origin: https://app.example.com` and `access-control-allow-methods: POST`. For a named origin, it also contains `access-control-allow-credentials: true`.
+**Expected result:** The command prints the `access-control-` headers and no `FAIL` line. The response contains `access-control-allow-origin: https://app.example.com` and `access-control-allow-methods: POST`. For a named origin, it also contains `access-control-allow-credentials: true`.
 
 **If it fails:**
 

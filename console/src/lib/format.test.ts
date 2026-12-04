@@ -3,14 +3,18 @@ import { describe, expect, test } from "vitest";
 import {
   formatContext,
   formatCount,
+  formatMs,
   formatNanoUSD,
+  formatPriceLine,
   formatPricePair,
   formatPricePerK,
   formatPricePerM,
   formatRelativeTime,
   formatUSD,
   formatUnitPrice,
+  niceAxis,
   utcTooltip,
+  type AxisUnit,
 } from "./format";
 
 const DASH = "—";
@@ -81,8 +85,108 @@ describe("formatNanoUSD", () => {
     [50_000_000, "$0.05"],
     [1_200_000_000, "$1.20"],
     [1_234_567_890, "$1.23"],
+    // One cost rule: three significant digits below a dollar.
+    [220_000_000, "$0.22"],
+    [123_400_000, "$0.123"],
+    [19_700_000, "$0.0197"],
+    [17_000_000, "$0.017"],
+    [3_100_000, "$0.0031"],
+    [685_000, "$0.000685"],
+    [-19_700_000, "-$0.0197"],
   ])("renders %s nano-USD as %s", (input, expected) => {
     expect(formatNanoUSD(input)).toBe(expected);
+  });
+});
+
+describe("formatMs", () => {
+  test.each<[number | undefined, string]>([
+    [undefined, DASH],
+    [0, "0ms"],
+    [740, "740ms"],
+    [999, "999ms"],
+    [999.4, "999ms"],
+    // The unit follows the rounded value: never "1000ms".
+    [999.6, "1.00s"],
+    [1000, "1.00s"],
+    [2810, "2.81s"],
+  ])("renders %s ms as %s", (input, expected) => {
+    expect(formatMs(input)).toBe(expected);
+  });
+});
+
+describe("formatPriceLine", () => {
+  // The L4 price cell contract: the full pair, the dash, or Free.
+  const CELL = /^(\$[\d.]+ \/ M in · \$[\d.]+ \/ M out|—|Free)$/;
+
+  test.each<[string | undefined, string | undefined, { free?: boolean } | undefined, string]>([
+    ["0.00000022", "0.00000088", undefined, "$0.22 / M in · $0.88 / M out"],
+    ["0.000000075", "0.0000003", undefined, "$0.075 / M in · $0.30 / M out"],
+    [undefined, undefined, undefined, DASH],
+    ["0.00000022", undefined, undefined, DASH],
+    [undefined, "0.00000088", undefined, DASH],
+    ["not a price", "0.00000088", undefined, DASH],
+    // A zero price is not the catalog's word that a model is free.
+    ["0", "0", undefined, DASH],
+    ["0", "0", { free: true }, "Free"],
+    [undefined, undefined, { free: true }, "Free"],
+  ])("renders %s and %s (%o) as %s", (prompt, completion, options, expected) => {
+    const line = formatPriceLine(prompt, completion, options);
+    expect(line).toBe(expected);
+    expect(line).toMatch(CELL);
+  });
+});
+
+describe("niceAxis", () => {
+  const UNITS: AxisUnit[] = ["count", "ms", "nanoUSD"];
+  const MAXIMA = [0, 0.2, 0.4, 1, 3, 4, 7, 9_999, 10_000, 12_400, 999_950, 1_050_000, 3.7e7, 2.81e9, 4.2e11];
+
+  test.each(UNITS.flatMap((unit) => MAXIMA.map((max) => [unit, max] as const)))(
+    "%s axis to %s has distinct, plain, unclipped labels",
+    (unit, max) => {
+      const axis = niceAxis(max, unit);
+      const labels = axis.ticks.map(axis.format);
+      expect(new Set(axis.ticks).size).toBe(axis.ticks.length);
+      expect(new Set(labels).size).toBe(labels.length);
+      expect(axis.ticks[0]).toBe(0);
+      expect(axis.ticks.at(-1)).toBe(axis.domain[1]);
+      expect(axis.domain[1]).toBeGreaterThanOrEqual(max);
+      expect(axis.ticks.length).toBeGreaterThanOrEqual(2);
+      expect(axis.ticks.length).toBeLessThanOrEqual(6);
+      for (const label of labels) {
+        expect(label).not.toMatch(/e[+-]?\d/);
+        expect(axis.width).toBeGreaterThanOrEqual(label.length * 6.6);
+      }
+    },
+  );
+
+  test("sub-millisecond latency keeps whole, distinct milliseconds", () => {
+    const axis = niceAxis(0.4, "ms");
+    expect(axis.ticks.map(axis.format)).toEqual(["0ms", "1ms"]);
+  });
+
+  test("latency switches to seconds with two decimals at one second", () => {
+    const axis = niceAxis(2810, "ms");
+    expect(axis.ticks.map(axis.format)).toEqual(["0s", "1.00s", "2.00s", "3.00s"]);
+  });
+
+  test("near-zero spend shows distinct nano-scale dollars, not a clipped tail", () => {
+    const axis = niceAxis(4, "nanoUSD");
+    expect(axis.ticks.map(axis.format)).toEqual(["$0", "$0.000000001", "$0.000000002", "$0.000000003", "$0.000000004"]);
+    expect(axis.width).toBeGreaterThanOrEqual("$0.000000004".length * 6.6);
+  });
+
+  test("spend in cents keeps two decimals and whole dollars drop them", () => {
+    const cents = niceAxis(37_000_000, "nanoUSD");
+    expect(cents.ticks.map(cents.format)).toEqual(["$0", "$0.01", "$0.02", "$0.03", "$0.04"]);
+    const dollars = niceAxis(4.2e9, "nanoUSD");
+    expect(dollars.ticks.map(dollars.format)).toEqual(["$0", "$2", "$4", "$6"]);
+  });
+
+  test("tokens use one notation per axis", () => {
+    const below = niceAxis(9_000, "count");
+    expect(below.ticks.map(below.format)).toEqual(["0", "5k", "10k"]);
+    const above = niceAxis(1_050_000, "count");
+    expect(above.ticks.map(above.format)).toEqual(["0", "0.5M", "1.0M", "1.5M"]);
   });
 });
 

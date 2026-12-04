@@ -71,6 +71,7 @@ func runContext(
 		ResolvePaths:                  config.ConfiguredPaths,
 		Diagnose:                      diagnosis.Run,
 		MigrateRuntime:                app.MigrateRuntime,
+		InspectSchedulerIdentity:      app.InspectSchedulerIdentity,
 		InitializeFleet:               app.InitializeFleet,
 		InitializeSharedConfiguration: app.InitializeSharedConfiguration,
 		MigrateConfiguration:          app.MigrateConfiguration,
