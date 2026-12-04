@@ -1112,7 +1112,7 @@
         <tr><td>Verification</td><td>SU5 (#588): on <code>d038e04b</code>, <code>go test ./internal/upgrade</code> with the fixture and the stores gives 50 pass (119), 0 fail; the <code>-race</code> run is clean in 1549 s. SU9 (#589): the binary test <code>TestUpgradeCommandOnReleasedFixture</code> passes on the v1.2.1 fixture. CI does not load the fixture, so a green CI run does not prove the store tests. The Application Recovery job (events other than pull requests) sets <code>STARPORT_RECOVERY_OPERATOR_BINARY</code> and requires the shipping-binary subtest (<code>scripts/recovery_application.py</code>). SU11 adds that proof.</td></tr>
         <tr><td>Running processes</td><td>The SU11 and SU14 lanes. Each uses its own compose project and ports.</td></tr>
         <tr><td>Required reads</td><td><a href="#design">Design</a>, <a href="#contract">Upgrade contract</a>, <a href="#invariants">Invariants</a>, the census in <code>proof/shared-upgrade/census.md</code> on <code>codex/su1-fixture</code>, and the task block of each task you start. Where the census and a task block differ, the census wins, except for the file layout: the SU6 row and Design step 7 replace the census mapping.</td></tr>
-        <tr><td>Unresolved</td><td>None of Q1–Q7. Q3 and Q4 use the lead defaults. SU9 findings 1 and 2 wait for the lead: the required <code>--key-reference</code> flag, and the wiring in <code>cmd/starport/run.go</code>. Open risk 7 (cleanup after a recovery) has no owner in this plan.</td></tr>
+        <tr><td>Unresolved</td><td>None of Q1–Q7. Q3 and Q4 use the lead defaults. SU9 findings 1 and 2 use lead defaults: the <code>--key-reference</code> flag is required, as in <code>starport backup close</code>, and <code>cmd/starport/run.go</code> wires the command. Open risk 7 (cleanup after a recovery) has no owner in this plan.</td></tr>
       </tbody>
     </table>
   </section>
@@ -1529,7 +1529,7 @@
         flags <code>--operation</code>, <code>--journal</code>,
         <code>--fencing-evidence</code>, <code>--key-reference</code>, and
         <code>--json</code>. The other choice is
-        <code>starport backup upgrade …</code>. Blocks SU9.<br><em>Lead default (not asked): <code>starport upgrade inspect|run|rollback|finish</code>.</em></li>
+        <code>starport backup upgrade …</code>. Blocks SU9.<br><em>Lead default (not asked): <code>starport upgrade inspect|run|rollback|finish</code>. SU9 named the flag <code>--fence-evidence</code>.</em></li>
       <li><strong>Q5. Source releases.</strong> Recommended: v1.2.0 and
         v1.2.1, because they share one SQL migration set. v1.1.0 has
         0001–0005 and v1.0.x has no SQL store. Each needs its own census
