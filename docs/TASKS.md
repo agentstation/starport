@@ -15,7 +15,8 @@ The product demos plan completed on 2026-10-09 through #435, #436, and #439.
 The developer experience plan completed on 2026-10-11 through #441 to #449.
 
 **Shared upgrade from v1.2.x (in progress).** This work adds `starport upgrade`.
-The command upgrades a shared deployment of v1.2.1 in its own stores. A v1.2.0 source is not proved.
+The command upgrades a shared deployment of v1.2.0 or v1.2.1 in its own stores.
+On a v1.2.0 source, `inspect`, `run`, the first gateway start, and `finish` are proved (SU14). `rollback` is not proved on it.
 The plan `docs/plans/shared-upgrade-plan.html` is in review in #563.
 The lane pull requests #564 to #567, #570 to #575, #577, #581, #588, and #589 are open.
 #589 adds the command. #581 adds the gateway refusal that the procedure names.
