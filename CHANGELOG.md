@@ -89,7 +89,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 ### Docs
 
-- The storage migration topic tells how to upgrade a shared v1.2.x deployment in its own stores. The procedure uses `starport upgrade inspect`, `run`, and `finish`. It names the supported sources, and the dumps and credential rotation before `run`. It also names the rollback window and the job and catalog results after the upgrade.
+- The storage migration topic tells how to upgrade a shared v1.2.1 deployment in its own stores. The procedure uses `starport upgrade inspect`, `run`, `rollback`, and `finish`. It names the supported sources, and the dumps and credential rotation before `run`. It names the refusals of each command, of `finish` before the first gateway start, and of a gateway on stores that `run` did not complete. It also names the rollback window and the job and catalog results after the upgrade.
 
 ## v1.4.2
 

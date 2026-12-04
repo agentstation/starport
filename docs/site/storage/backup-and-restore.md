@@ -14,7 +14,7 @@ Select the procedure for your task:
 | Capture the state of a deployment before a change, or on a schedule | [Back up a stopped deployment](#back-up-a-stopped-deployment) |
 | Put a backup set into new, empty stores | [Restore a backup set](#restore-a-backup-set) |
 | Move a local deployment to the shared recipe | [Local data to the shared recipe](migration.md#local-data-to-the-shared-recipe) |
-| Upgrade a shared deployment of v1.2.0 or v1.2.1 in its own stores | [Upgrade a shared deployment of v1.2.0 or v1.2.1](migration.md#upgrade-a-shared-deployment-of-v120-or-v121) |
+| Upgrade a shared deployment of v1.2.1 in its own stores | [Upgrade a shared deployment of v1.2.1](migration.md#upgrade-a-shared-deployment-of-v121) |
 | Continue after `backup activate` or `backup adopt activate` ended without a reply | [Recover a lost activation reply](#recover-a-lost-activation-reply) |
 | Open a closed shared deployment with its live stores, for example after a Valkey restart | [Adopt a populated deployment in place](#adopt-a-populated-deployment-in-place) |
 | Copy the data of a local gateway | [Copy a local data directory](#copy-a-local-data-directory) |
@@ -38,7 +38,7 @@ A local gateway does not read the recovery approval. A closed approval does not 
 **Before you start:**
 
 - Make sure that the deployment uses persistent storage. `starport dev --ephemeral` has no backup.
-- The backup commands of this release refuse the stores of a v1.2.0 or v1.2.1 deployment. Before its upgrade, dump each store with its own tools. Refer to [Upgrade a shared deployment of v1.2.0 or v1.2.1](migration.md#upgrade-a-shared-deployment-of-v120-or-v121).
+- The backup commands of this release refuse the stores of a v1.2.0 or v1.2.1 deployment. Before its upgrade, dump each store with its own tools. Refer to [Shared deployments of earlier releases](migration.md#shared-deployments-of-earlier-releases).
 - Use the same configuration as the gateway. The command reads the stores from the configuration.
 - Keep the master key in a secret source. Write down its reference, such as `aws-secrets-manager:my-master-key`.
 - Create a private parent directory with mode `0700`. The destination must be a new absolute directory under it.
