@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/agentstation/starport/internal/policyrecord"
 	"github.com/agentstation/starport/internal/sqlstore"
@@ -161,4 +162,117 @@ func execOne(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
 		err = fmt.Errorf("%w: upgrade changed %d rows", ErrCorruptTeam, count)
 	}
 	return err
+}
+
+// UpgradeTeamRows is the team budget state that UpgradeTeamBudgets changes:
+// each team row and each team_budget_origins row. The upgrade journal keeps
+// it, so a rollback can put the rows back.
+type UpgradeTeamRows struct {
+	Teams   []UpgradeTeamRow    `json:"teams"`
+	Origins []UpgradeTeamOrigin `json:"origins"`
+}
+
+// UpgradeTeamRow is one teams row.
+type UpgradeTeamRow struct {
+	ID       string `json:"id"`
+	Revision uint64 `json:"revision"`
+	Record   string `json:"record"`
+}
+
+// UpgradeTeamOrigin is one team_budget_origins row.
+type UpgradeTeamOrigin struct {
+	TeamID            string `json:"team_id"`
+	HistoryID         string `json:"history_id"`
+	InitializeAllowed int    `json:"initialize_allowed"`
+}
+
+// ReadUpgradeTeamRows reads every team row and every team_budget_origins row
+// in one transaction, sorted by team ID. It changes no row. The schema must
+// include team_budget_origins.
+func ReadUpgradeTeamRows(ctx context.Context, db *sqlstore.DB) (rows UpgradeTeamRows, resultErr error) {
+	if db == nil {
+		return UpgradeTeamRows{}, ErrRepositoryRequired
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return UpgradeTeamRows{}, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, tx.Rollback()) }()
+	return readUpgradeTeamRows(ctx, db, tx)
+}
+
+// RestoreUpgradeTeamRows puts back the team budget state that
+// ReadUpgradeTeamRows read before UpgradeTeamBudgets ran. In one transaction
+// it replaces every team_budget_origins row with the snapshot rows and gives
+// each snapshot team its snapshot record. The upgrade does not change a team
+// revision, so the revision must still match. The function then reads the
+// rows back and refuses, with no change, when they differ from the snapshot:
+// a team that the snapshot does not hold, a team without its row, or a
+// revision that moved. A second call changes no row.
+func RestoreUpgradeTeamRows(ctx context.Context, db *sqlstore.DB, snapshot UpgradeTeamRows) (resultErr error) {
+	if db == nil {
+		return ErrRepositoryRequired
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if resultErr != nil {
+			resultErr = errors.Join(resultErr, tx.Rollback())
+		}
+	}()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM team_budget_origins`); err != nil {
+		return err
+	}
+	for _, origin := range snapshot.Origins {
+		if _, err := tx.ExecContext(ctx, db.Bind(`INSERT INTO team_budget_origins (team_id, history_id, initialize_allowed) VALUES (?, ?, ?)`), origin.TeamID, origin.HistoryID, origin.InitializeAllowed); err != nil {
+			return err
+		}
+	}
+	// The read-back below proves each update. MySQL counts an update that
+	// writes the same value as zero affected rows, so the count proves nothing.
+	for _, team := range snapshot.Teams {
+		if _, err := tx.ExecContext(ctx, db.Bind(`UPDATE teams SET record = ? WHERE id = ? AND revision = ?`), team.Record, team.ID, team.Revision); err != nil {
+			return err
+		}
+	}
+	restored, err := readUpgradeTeamRows(ctx, db, tx)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(restored.Teams, snapshot.Teams) || !slices.Equal(restored.Origins, snapshot.Origins) {
+		return fmt.Errorf("%w: the team rows differ from the snapshot after the restore", ErrCorruptTeam)
+	}
+	return tx.Commit()
+}
+
+func readUpgradeTeamRows(ctx context.Context, db *sqlstore.DB, tx *sql.Tx) (UpgradeTeamRows, error) {
+	teams, err := readUpgradeTeams(ctx, db, tx)
+	if err != nil {
+		return UpgradeTeamRows{}, err
+	}
+	rows := UpgradeTeamRows{Teams: make([]UpgradeTeamRow, 0, len(teams))}
+	for _, team := range teams {
+		rows.Teams = append(rows.Teams, UpgradeTeamRow{ID: team.id, Revision: team.revision, Record: team.record})
+	}
+	rows.Origins, err = readUpgradeOrigins(ctx, db, tx)
+	return rows, err
+}
+
+func readUpgradeOrigins(ctx context.Context, db *sqlstore.DB, tx *sql.Tx) (origins []UpgradeTeamOrigin, resultErr error) {
+	rows, err := tx.QueryContext(ctx, db.Bind(`SELECT team_id, history_id, initialize_allowed FROM team_budget_origins ORDER BY team_id`))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
+	origins = []UpgradeTeamOrigin{}
+	for rows.Next() {
+		var origin UpgradeTeamOrigin
+		if err := rows.Scan(&origin.TeamID, &origin.HistoryID, &origin.InitializeAllowed); err != nil {
+			return nil, err
+		}
+		origins = append(origins, origin)
+	}
+	return origins, rows.Err()
 }

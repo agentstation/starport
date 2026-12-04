@@ -678,15 +678,15 @@ func TestRegistryValidation(t *testing.T) {
 	}
 }
 
-// TestProductionRegistryIsEmpty pins the SU2 release state: no path is
-// registered, so every source fingerprint refuses.
-func TestProductionRegistryIsEmpty(t *testing.T) {
-	registry, err := Registered()
+// TestProductionRegistryHoldsV12 pins the SU5 release state: the table holds
+// exactly the v1.2 path, and a fingerprint that no path accepts refuses.
+func TestProductionRegistryHoldsV12(t *testing.T) {
+	registry, err := Registered(Stores{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(registry.paths) != 0 {
-		t.Fatalf("registered paths = %d, want 0", len(registry.paths))
+	if len(registry.paths) != 1 || registry.paths[0].ID != V12PathID {
+		t.Fatalf("registered paths = %d, want only %s", len(registry.paths), V12PathID)
 	}
 	if _, err := registry.Select(baseSource); !errors.Is(err, ErrUnknownFingerprint) {
 		t.Fatalf("select = %v, want ErrUnknownFingerprint", err)
@@ -700,16 +700,16 @@ func TestRegisteredValidatesTable(t *testing.T) {
 	t.Cleanup(func() { registered = saved })
 	store := fakeStore{path: filepath.Join(t.TempDir(), "store.json")}
 	registered = nil
-	registered = append(registered, store.upgradePath())
-	registry, err := Registered()
+	registered = append(registered, func(Stores) Path { return store.upgradePath() })
+	registry, err := Registered(Stores{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if selected, err := registry.Select(baseSource); err != nil || selected.ID != testPathID {
 		t.Fatalf("select = %+v, %v", selected.ID, err)
 	}
-	registered = append(registered, store.upgradePath())
-	if _, err := Registered(); err == nil {
+	registered = append(registered, func(Stores) Path { return store.upgradePath() })
+	if _, err := Registered(Stores{}); err == nil {
 		t.Fatal("a table with one path registered twice was accepted")
 	}
 }

@@ -15,10 +15,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/agentstation/starmap/pkg/productfiles"
 
 	"github.com/agentstation/starport/internal/recovery"
 )
@@ -47,6 +50,12 @@ var (
 	ErrNoOperation = errors.New("upgrade operation has no journal")
 	// ErrPathRemoved refuses a resume when this release does not register the journal's path.
 	ErrPathRemoved = errors.New("upgrade path is not registered in this release")
+	// ErrNotCompleted refuses a finish of an operation whose steps are not all done.
+	ErrNotCompleted = errors.New("upgrade operation is not complete")
+	// ErrGatewayNotStarted refuses a finish before the first gateway start on
+	// the upgraded stores used the publication permission that the approval
+	// granted.
+	ErrGatewayNotStarted = errors.New("start the gateway on the upgraded stores before upgrade finish")
 )
 
 // RecoveryState is the recovery witness part of a fingerprint.
@@ -264,7 +273,7 @@ func (r *Runner) open(ctx context.Context, request Request) (*Operation, error) 
 	}
 	// The terminal state comes first, so any flags get the same guidance.
 	if journal.progress.Status == StatusRolledBack {
-		return nil, fmt.Errorf("%w: operation %q is closed. Start the upgrade again with a new operation ID", ErrRolledBack, request.OperationID)
+		return nil, fmt.Errorf("%w: operation %q is closed. Run \"starport upgrade run\" again with a new operation ID", ErrRolledBack, request.OperationID)
 	}
 	bound := journal.binding
 	if !maps.Equal(bound.Flags, cloneFlags(request.Flags)) {
@@ -381,6 +390,124 @@ func (r *Runner) Rollback(ctx context.Context, request Request) (Result, error) 
 		return operation.result(), err
 	}
 	return operation.result(), nil
+}
+
+// Plan is the dry-run report of one path on the current stores.
+type Plan struct {
+	OperationID string      `json:"operation_id"`
+	PathID      string      `json:"path_id"`
+	Source      Fingerprint `json:"source"`
+	Steps       []string    `json:"steps"`
+	// Sources counts the source records by the prefix table row they match.
+	Sources []PrefixCount `json:"sources"`
+	// Outputs counts the converted records by output prefix.
+	Outputs []PrefixCount `json:"outputs"`
+	// Refusals names each source record that stops the run, by digests.
+	Refusals []Refusal `json:"refusals"`
+	// Writes lists what a run writes to each store.
+	Writes []PlannedWrite `json:"writes"`
+	// JournalBytes estimates the private journal disk use of a run.
+	JournalBytes int64 `json:"journal_bytes"`
+	// Unchecked names the checks that only a run makes.
+	Unchecked []string `json:"unchecked"`
+}
+
+// PlannedWrite is one kind of write that a run makes in one step.
+type PlannedWrite struct {
+	Step    string `json:"step"`
+	Store   string `json:"store"`
+	Action  string `json:"action"`
+	Records int    `json:"records"`
+}
+
+// FinishResult reports one finish call.
+type FinishResult struct {
+	OperationID string `json:"operation_id"`
+	PathID      string `json:"path_id"`
+	// Deleted counts the source records that this call deleted.
+	Deleted int `json:"deleted"`
+	// Kept counts the source records that changed after the capture. Finish keeps them.
+	Kept int `json:"kept"`
+	// Absent counts the source records that were already gone.
+	Absent int `json:"absent"`
+}
+
+// Inspect is the dry run of an upgrade. It observes the source fingerprint,
+// selects the path, and returns the plan of that path. It writes no store and
+// no journal record. The path may write only in a private scratch directory
+// below the journal root, which Inspect removes before it returns. A later Run
+// with the same operation ID starts the operation.
+func (r *Runner) Inspect(ctx context.Context, request Request) (Plan, error) {
+	if err := request.Validate(); err != nil {
+		return Plan{}, err
+	}
+	source, err := r.observe(ctx)
+	if err != nil {
+		return Plan{}, fmt.Errorf("read upgrade source: %w", err)
+	}
+	if err := source.Validate(); err != nil {
+		return Plan{}, err
+	}
+	path, err := r.registry.Select(source)
+	if err != nil {
+		return Plan{}, err
+	}
+	if path.DryRun == nil {
+		return Plan{}, fmt.Errorf("upgrade path %q has no dry run", path.ID)
+	}
+	if _, err := productfiles.NewDirectory(request.JournalRoot); err != nil {
+		return Plan{}, fmt.Errorf("open upgrade journal root: %w", err)
+	}
+	scratch, err := os.MkdirTemp(request.JournalRoot, journalHost+"-inspect-")
+	if err != nil {
+		return Plan{}, err
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
+	plan, err := path.DryRun(ctx, request.OperationID, scratch)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan.OperationID, plan.PathID, plan.Source = request.OperationID, path.ID, source.canonical()
+	plan.Steps = make([]string, len(path.Steps))
+	for i, step := range path.Steps {
+		plan.Steps[i] = step.Name
+	}
+	return plan, nil
+}
+
+// Finish removes the source records that a completed operation replaced. It
+// refuses an operation that is not complete, and the path refuses before the
+// first gateway start on the upgraded stores (ErrGatewayNotStarted). A refusal
+// changes nothing. It ignores the request flags. A repeated call removes
+// nothing more.
+func (r *Runner) Finish(ctx context.Context, request Request) (FinishResult, error) {
+	request.Flags = nil
+	if err := request.Validate(); err != nil {
+		return FinishResult{}, err
+	}
+	journal, err := openJournal(ctx, request.JournalRoot, request.OperationID)
+	if err != nil {
+		return FinishResult{}, err
+	}
+	if journal == nil {
+		return FinishResult{}, fmt.Errorf("%w: %q", ErrNoOperation, request.OperationID)
+	}
+	path, ok := r.registry.Lookup(journal.binding.PathID)
+	if !ok {
+		return FinishResult{}, fmt.Errorf("%w: %q", ErrPathRemoved, journal.binding.PathID)
+	}
+	if status := journal.progress.Status; status != StatusCompleted {
+		return FinishResult{}, fmt.Errorf("%w: operation %q is %s", ErrNotCompleted, request.OperationID, status)
+	}
+	if path.Finish == nil {
+		return FinishResult{}, fmt.Errorf("upgrade path %q has nothing to finish", path.ID)
+	}
+	result, err := path.Finish(ctx, &Operation{path: path, journal: journal})
+	if err != nil {
+		return FinishResult{}, fmt.Errorf("finish upgrade path %s: %w", path.ID, err)
+	}
+	result.OperationID, result.PathID = request.OperationID, path.ID
+	return result, nil
 }
 
 // cloneFlags copies flags so that nil and empty sets compare equal.
