@@ -858,6 +858,8 @@ jobs:
           trap 'kill "$objectstore_pid" 2>/dev/null || true; wait "$objectstore_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 15 --retry-connrefused \
             --retry-delay 1 --max-time 3 "$TEST_BLOB_S3_ENDPOINT/minio/health/live"
+          # The previous step leaves keys in this job's own Valkey service; the test refuses a non-empty database 0.
+          docker exec "${{ job.services.valkey.id }}" valkey-cli FLUSHALL
           STARPORT_UPGRADE_BINARY="$upgrade_work/starport" \
             STARPORT_UPGRADE_SOURCE_BINARY="$upgrade_work/starport-v1.2.1" \
             STARPORT_UPGRADE_FIXTURE="$upgrade_work/fixture" \

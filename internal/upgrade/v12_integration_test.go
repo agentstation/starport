@@ -105,7 +105,7 @@ func v12Env(t *testing.T) v12Environment {
 
 // TestV12UpgradeOnReleasedStores proves the v1.2 path on stores that the
 // released v1.2.1 binary wrote. The subtests share Valkey database 0, so they
-// run in order.
+// run in order, and each one starts on an empty database 0 (see v12LoadKV).
 func TestV12UpgradeOnReleasedStores(t *testing.T) {
 	if stub := os.Getenv(v12ChildStub); stub != "" {
 		runV12GatewayChild(t, stub)
@@ -410,27 +410,40 @@ func v12Valkey(t *testing.T, address string) valkey.Client {
 	return client
 }
 
-// v12LoadKV empties database 0 and writes each fixture record. v1.2.1 reads
-// only database 0. A record with a time to live expires at load time plus
-// that time.
+// v12LoadKV writes each fixture record into Valkey database 0. A record with a
+// time to live expires at load time plus that time.
+//
+// v1.2.1 reads no database index: on the v1.2.1 tag, OpenValkey in
+// internal/storage/valkey.go dials the URL without its scheme, and
+// RuntimeStorage in internal/config/storage.go sets no database. Thus v1.2.1
+// always uses database 0, and the test cannot use another index. The loader
+// refuses a database 0 that holds any key, so the test never deletes data that
+// it did not write. It empties database 0 in cleanup, which also runs after a
+// failure, so the next subtest starts on an empty database.
 func v12LoadKV(t *testing.T, address, path string) {
 	t.Helper()
 	client := v12Valkey(t, address)
 	defer client.Close()
 	ctx := t.Context()
-	if err := client.Do(ctx, client.B().Flushdb().Build()).Error(); err != nil {
+	keys, err := client.Do(ctx, client.B().Dbsize().Build()).AsInt64()
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		cleanup := v12Valkey(t, address)
-		defer cleanup.Close()
-		_ = cleanup.Do(context.Background(), cleanup.B().Flushdb().Build()).Error()
-	})
+	if keys != 0 {
+		t.Fatalf("Valkey database 0 holds %d keys: the test needs an empty, dedicated Valkey, because v1.2.1 only uses database 0", keys)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = file.Close() }()
+	// The cleanup comes before the first write, so a load that fails part-way
+	// is also removed.
+	t.Cleanup(func() {
+		cleanup := v12Valkey(t, address)
+		defer cleanup.Close()
+		_ = cleanup.Do(context.Background(), cleanup.B().Flushdb().Build()).Error()
+	})
 	base := time.Now()
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 1<<20), 64<<20)
