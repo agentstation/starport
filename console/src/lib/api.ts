@@ -147,9 +147,7 @@ export async function identityProviders(init?: {
   let parsed: { providers?: unknown; labels?: unknown };
   try {
     const response = await fetch(path, { signal: bound.signal });
-    if (!response.ok) {
-      throw new Error(`Identity providers request failed with status ${response.status}`);
-    }
+    if (!response.ok) throw await parseError(response);
     parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
   } catch (error) {
     if (bound.timedOut()) throw new RequestTimeout(path);
