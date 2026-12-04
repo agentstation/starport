@@ -26,7 +26,7 @@ export function Select({
       <select
         {...props}
         className={cn(
-          "w-full appearance-none rounded-sm border border-border-2 bg-bg-raised text-text-1 outline-none transition-colors duration-150 ease-standard hover:border-border-3 focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60",
+          "w-full appearance-none rounded-sm max-md:min-h-11 border border-border-2 bg-bg-raised text-text-1 outline-none transition-colors duration-150 ease-standard hover:border-border-3 focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60",
           sizing,
         )}
       >
@@ -35,7 +35,7 @@ export function Select({
       <ChevronDown
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute top-1/2 -translate-y-1/2 text-text-4",
+          "pointer-events-none absolute top-1/2 -translate-y-1/2 text-text-3",
           uiSize === "sm" ? "right-2 size-3" : "right-2.5 size-3.5",
         )}
       />

@@ -1,0 +1,62 @@
+name: CI runner retry
+
+# A hosted runner that GitHub cannot acquire cancels its job with no steps and
+# the annotation "The job was not acquired by Runner of type hosted even after
+# multiple attempts" (job 142135116523 of run 46500005288). 4 CI failures in
+# one week came from this cause and not from a test. This workflow reruns the
+# failed and cancelled jobs of such a run, at most until its third attempt. A
+# test failure, such as the catalog timeout of run 47067887757, has no such
+# annotation and gets no rerun.
+#
+# A workflow_run event runs this file from the default branch. It checks out
+# no code and runs no action, and it reads the run identity through env.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    name: Retry runner acquisition failure
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      EVENT: ${{ github.event.workflow_run.event }}
+    steps:
+      - name: Rerun jobs that no runner acquired
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CI concurrency cancels an older run when a newer one starts. A
+          # rerun of an older run would cancel the newer run, so rerun only
+          # the newest CI run of this branch and event.
+          latest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+            -f branch="$HEAD_BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
+          if [[ "$latest" != "$RUN_ID" ]]; then
+            echo "Run $RUN_ID is not the newest CI run of $HEAD_BRANCH ($latest); no rerun."
+            exit 0
+          fi
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')
+          for job in $jobs; do
+            # The job ID is also its check-run ID.
+            annotations=$(gh api --paginate "repos/$GH_REPO/check-runs/$job/annotations?per_page=100" --jq '.[].message')
+            if grep -qF 'not acquired by Runner' <<<"$annotations"; then
+              echo "Job $job of run $RUN_ID attempt $RUN_ATTEMPT got no runner; rerunning the failed jobs."
+              gh run rerun "$RUN_ID" --failed
+              exit 0
+            fi
+          done
+          echo "No job of run $RUN_ID attempt $RUN_ATTEMPT has a runner acquisition failure; no rerun."
