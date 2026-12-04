@@ -1,0 +1,2 @@
+{"custom_id":"fixture-a","method":"POST","url":"/v1/chat/completions","body":{"model":"qwen/qwen3-14b","messages":[{"role":"user","content":"batch a"}]}}
+{"custom_id":"fixture-b","method":"POST","url":"/v1/chat/completions","body":{"model":"qwen/qwen3-14b","messages":[{"role":"user","content":"batch b"}]}}
