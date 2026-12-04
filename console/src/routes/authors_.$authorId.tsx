@@ -175,6 +175,7 @@ function AuthorDetailPage() {
             id={record.id}
             name={authorLabel(record)}
             size={40}
+            hasMark={record.has_logo}
           />
         }
         title={authorLabel(record)}

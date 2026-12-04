@@ -4,6 +4,7 @@ import (
 	starmapcatalogs "github.com/agentstation/starmap/pkg/catalogs"
 
 	runtimecatalog "github.com/agentstation/starport/internal/catalog"
+	"github.com/agentstation/starport/internal/catalog/logos"
 )
 
 // LogoKind selects the catalog namespace a logo belongs to.
@@ -40,4 +41,15 @@ func Logo(snapshot *runtimecatalog.RoutableSnapshot, kind LogoKind, id string) (
 	default:
 		return nil, false
 	}
+}
+
+// logoServed reports whether the logo route serves a mark for this kind and
+// ID: the bundled set leads, and catalog-carried bytes fill its gaps. A
+// projection states it so a reader requests no mark the route would answer
+// with 404.
+func logoServed(kind LogoKind, id string, catalogBytes []byte) bool {
+	if _, _, ok := logos.Bytes(logos.Kind(kind), id); ok {
+		return true
+	}
+	return len(catalogBytes) > 0
 }

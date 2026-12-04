@@ -711,6 +711,9 @@ export type CatalogAuthor = {
   github?: string;
   huggingface?: string;
   twitter?: string;
+  // Whether the logo route serves a mark for the author. false means the
+  // console draws initials and requests no logo.
+  has_logo?: boolean;
   models?: string[];
 };
 

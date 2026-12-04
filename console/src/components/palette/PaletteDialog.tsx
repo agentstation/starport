@@ -183,6 +183,7 @@ export default function PaletteDialog({
         id: author.id,
         label: author.name || author.id,
         hint: author.id,
+        hasMark: author.has_logo,
       })),
       ...(keys.data ?? []).map((key) => ({
         kind: "key" as const,
@@ -266,6 +267,7 @@ export default function PaletteDialog({
           id={item.id}
           name={item.label}
           size={20}
+          hasMark={item.hasMark}
         />
       );
     }
