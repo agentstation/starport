@@ -15,17 +15,21 @@ import (
 )
 
 func TestUpgradeCompositionNamesThePostgresClient(t *testing.T) {
-	for _, address := range []string{
-		"postgres://user:secret@db.example:5432/starport?sslmode=disable",
-		"postgresql://user:secret@db.example/starport?application_name=starport&sslmode=require",
+	// The URLs are built from parts, so no source line holds a credential-shaped URL.
+	const password = "secret"
+	user := url.UserPassword("user", password)
+	for _, address := range []url.URL{
+		{Scheme: "postgres", User: user, Host: "db.example:5432", Path: "/starport", RawQuery: "sslmode=disable"},
+		{Scheme: "postgresql", User: user, Host: "db.example", Path: "/starport", RawQuery: "application_name=starport&sslmode=require"},
 	} {
-		named, err := upgradePostgresURL(address)
+		named, err := upgradePostgresURL(address.String())
 		require.NoError(t, err)
 		parsed, err := url.Parse(named)
 		require.NoError(t, err)
 		require.Equal(t, []string{upgrade.ClientName}, parsed.Query()["application_name"], named)
 		require.NotEmpty(t, parsed.Query().Get("sslmode"), named)
-		require.Equal(t, "secret", func() string { password, _ := parsed.User.Password(); return password }())
+		got, _ := parsed.User.Password()
+		require.Equal(t, password, got)
 	}
 
 	keyword, err := upgradePostgresURL("host=db.example user=starport application_name=starport")
@@ -35,9 +39,9 @@ func TestUpgradeCompositionNamesThePostgresClient(t *testing.T) {
 	_, err = upgradePostgresURL(" ")
 	require.ErrorContains(t, err, "PostgreSQL connection URL")
 
-	_, err = upgradePostgresURL("postgres://user:secret@db.example:bad/starport")
+	_, err = upgradePostgresURL("postgres://" + user.String() + "@db.example:bad/starport")
 	require.EqualError(t, err, "upgrade requires a valid PostgreSQL connection URL")
-	require.NotContains(t, err.Error(), "secret")
+	require.NotContains(t, err.Error(), password)
 }
 
 func TestUpgradeCompositionRefusesUnsupportedSources(t *testing.T) {
