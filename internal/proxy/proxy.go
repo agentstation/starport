@@ -284,9 +284,10 @@ func requiredFeatures(req *ChatCompletionRequest, modalities []string) []string 
 }
 
 // planningRefusal maps unsupported operations and modalities, and a price cap
-// that refused every route, to caller errors.
+// or a ":free" variant that refused every route, to caller errors.
 func planningRefusal(err error) error {
-	if errors.Is(err, routing.ErrOperationUnsupported) {
+	// The ":free" suffix is part of the model the caller asked for.
+	if errors.Is(err, routing.ErrOperationUnsupported) || errors.Is(err, routing.ErrZeroPriceUnavailable) {
 		return &ValidationError{Field: fieldModel, Message: err.Error()}
 	}
 	if errors.Is(err, routing.ErrPriceExceeded) {

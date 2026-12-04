@@ -69,6 +69,23 @@ func ConfiguredPaths(ctx context.Context) (Paths, error) {
 	return NewLoader().configuredPaths(ctx)
 }
 
+// SelectedPaths resolves the product settings from the environment, as
+// PlatformPaths does, and selects the configuration file that Load reads. After
+// a local upgrade, that can be the file at the previous default location. It
+// reads no file contents, so it names the selected file also when that file
+// does not parse.
+func SelectedPaths() (Paths, error) {
+	loader := NewLoader()
+	paths, err := loader.environmentPaths()
+	if err != nil {
+		return Paths{}, err
+	}
+	if err := loader.reuseLegacyConfiguration(&paths); err != nil {
+		return Paths{}, err
+	}
+	return paths, nil
+}
+
 func (l *Loader) configuredPaths(ctx context.Context) (Paths, error) {
 	paths, err := l.bootstrapPaths()
 	if err != nil {
