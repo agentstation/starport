@@ -121,6 +121,9 @@ type Dependencies struct {
 	Diagnose         Diagnoser
 	MigrateRuntime   RuntimeMigrator
 	InitializeFleet  FleetInitializer
+	// InspectSchedulerIdentity is optional. Without it, config paths reports
+	// the scheduler identity as unavailable.
+	InspectSchedulerIdentity SchedulerIdentityInspector
 	// The catalog baseline commands. Each is optional: a command whose
 	// dependency is absent reports a runtime failure.
 	PromoteCatalogBaseline BaselinePromoter

@@ -112,11 +112,17 @@ Delivery is asynchronous and never blocks a request. Each event gets three attem
 3. Send one chat request with your own request ID and your own W3C `traceparent` header. The trace ID has 32 hex digits, and the parent span ID has 16 hex digits. The prompt includes the request ID, so the response cache cannot answer it.
 4. Create a gateway API key with one narrow scope to make a `key.created` event. Make sure that the response has a key ID, and then delete the key.
 
+Each check prints a `FAIL` line and returns a nonzero status when its outcome is wrong:
+
 ```bash
-set -o pipefail
-curl -fsS "$STARPORT_URL/metrics" | grep -c '^starport_'
+rm -f webhooks.json chat.json chat-headers.txt key.json
+[ "$(curl -fsS "$STARPORT_URL/metrics" | grep -c '^starport_')" -gt 0 ] \
+  || { echo "FAIL: the scrape has no starport_ metric"; false; }
 curl --fail-with-body -sS -o webhooks.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/webhooks" && jq '{configured, queue, dead_letters}' webhooks.json
+  "$STARPORT_URL/api/v1/admin/webhooks" \
+  && jq '{configured, queue, dead_letters}' webhooks.json \
+  && jq -e '.configured == true and .dead_letters == 0' webhooks.json \
+  || { echo "FAIL: no webhook receiver is configured, or a delivery is a dead letter"; false; }
 
 REQUEST_ID="signals-$(date +%s)-$RANDOM"
 TRACE_ID=$(openssl rand -hex 16)
@@ -126,22 +132,23 @@ curl --fail-with-body -sS -D chat-headers.txt -o chat.json "$STARPORT_URL/v1/cha
   -H "X-Request-Id: $REQUEST_ID" \
   -H "traceparent: 00-$TRACE_ID-$PARENT_ID-01" \
   -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}" \
-  && jq -e '.model' chat.json && grep -i '^x-cache:' chat-headers.txt
-echo "request $REQUEST_ID trace $TRACE_ID"
+  && jq -e '.model' chat.json \
+  && ! grep -qi '^x-cache: *hit' chat-headers.txt \
+  && echo "request $REQUEST_ID trace $TRACE_ID" \
+  || { echo "FAIL: the chat request failed, or the cache answered it"; false; }
 
-KEY_ID=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-  -d '{"name":"webhook-check","scopes":["models:read"]}' | jq -r '.key.id // empty')
-if [ -n "$KEY_ID" ]; then
-  echo "created $KEY_ID"
-  curl --fail-with-body -sS -X DELETE "$STARPORT_URL/api/v1/admin/keys/$KEY_ID" \
-    -H "Authorization: Bearer $STARPORT_ADMIN_KEY"
-else
-  echo "no key was created"
-fi
+KEY_ID=$(curl --fail-with-body -sS -o key.json -X POST "$STARPORT_URL/api/v1/admin/keys" \
+    -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
+    -d '{"name":"webhook-check","scopes":["models:read"]}' \
+  && jq -er '.key.id | select(length > 0)' key.json) \
+  && echo "created $KEY_ID" \
+  && curl --fail-with-body -sS -o /dev/null -X DELETE "$STARPORT_URL/api/v1/admin/keys/$KEY_ID" \
+    -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  && echo "deleted $KEY_ID" \
+  || { echo "FAIL: the key step failed; read key.json"; false; }
 ```
 
-**Expected result:** The scrape count is more than zero. The webhook state shows `"configured": true` and `"dead_letters": 0`. The chat request returns a model, and its headers have no `X-Cache: HIT`. The key step shows `created` and a key ID. A key with no scope is not valid, and its request gets `400` and makes no `key.created` event.
+**Expected result:** The scrape count is more than zero. The webhook state shows `"configured": true` and `"dead_letters": 0`. The chat request returns a model, and its headers have no `X-Cache: HIT`. The key step shows `created` and `deleted` with a key ID. No line starts with `FAIL`. A key with no scope is not valid, and its request gets `400` and makes no `key.created` event.
 
 **Verification:**
 
@@ -149,49 +156,57 @@ fi
 
    ```bash
    sleep 6
-   jq -c --arg id "$REQUEST_ID" 'select(.request_id == $id) | {request_id, model_used, provider, status}' "$USAGE_FILE"
+   jq -ce --arg id "$REQUEST_ID" 'select(.request_id == $id) | {request_id, model_used, provider, status}' "$USAGE_FILE" \
+     || { echo "FAIL: the sink file has no line for $REQUEST_ID"; false; }
+   rm -f export.ndjson
    for attempt in 1 2 3 4 5 6 7 8 9 10; do
-     curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-       "$STARPORT_URL/api/v1/admin/activity/export?request_id=$REQUEST_ID" > export.ndjson \
+     curl --fail-with-body -sS -o export.ndjson -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+       "$STARPORT_URL/api/v1/admin/activity/export?request_id=$REQUEST_ID" \
        && [ -s export.ndjson ] && break
      sleep 1
    done
-   jq -c '{request_id, model_used, provider, status}' export.ndjson
+   jq -se --arg id "$REQUEST_ID" 'length > 0 and all(.[]; .request_id == $id)' export.ndjson > /dev/null \
+     && jq -c '{request_id, model_used, provider, status}' export.ndjson \
+     || { echo "FAIL: the activity export has no row for $REQUEST_ID; read export.ndjson"; false; }
    ```
 
-   Each command prints one line with your request ID. The two lines are the same.
+   Each command prints one line with your request ID. The two lines are the same. A `FAIL` line names the check that did not pass.
 
 2. In your trace backend, find the trace with the ID `$TRACE_ID`. It has the span `starport.request` of the service `starport`, with the parent span `$PARENT_ID`. The spans `starport.route_plan`, `starport.attempt`, and `starport.provider_call` are below `starport.request`. An exact cache hit sends no request to a chat provider. A moderation guardrail and a semantic cache lookup send their own requests. Thus the trace of a cache hit can have these spans.
 
 3. At the receiver, find the `key.created` delivery. Its `data.key_id` is `$KEY_ID`. Save its raw body in `body.json` and its header value in `$SIGNATURE`. Then compute the signature:
 
    ```bash
-   echo "sha256=$(openssl dgst -sha256 -hmac "$STARPORT_EVENTS_WEBHOOK_SECRET" -hex < body.json | sed 's/^.*= //')"
-   echo "$SIGNATURE"
+   EXPECTED="sha256=$(openssl dgst -sha256 -hmac "$STARPORT_EVENTS_WEBHOOK_SECRET" -hex < body.json | sed 's/^.*= //')"
+   echo "computed: $EXPECTED"
+   echo "received: $SIGNATURE"
+   [ "$EXPECTED" = "$SIGNATURE" ] && echo "PASS: the signature matches" ||
+     echo "FAIL: the signature does not match the body and the secret"
    ```
 
-   The two lines are the same. To test your receiver code, use this known pair. With the secret `whsec_demo_secret` and the body `{"id":"evt-sample","type":"budget.exhausted","time":"2026-08-30T00:00:00Z","data":{"scope":"account"}}`, the header value is `sha256=45f5f4544c3390994afa396a4fe0415d0c9574a32a3e1973bd9342b3e02a5b1d`.
+   The two values are the same, and the last line starts with `PASS`. To test your receiver code, use this known pair. With the secret `whsec_demo_secret` and the body `{"id":"evt-sample","type":"budget.exhausted","time":"2026-08-30T00:00:00Z","data":{"scope":"account"}}`, the header value is `sha256=45f5f4544c3390994afa396a4fe0415d0c9574a32a3e1973bd9342b3e02a5b1d`.
 
 4. Read the audit records of the test key. The `action` filter selects one action, and the `subject` of each record is the key ID:
 
    ```bash
-   set -o pipefail
    for ACTION in key.create key.delete; do
-     curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     rm -f audit.json
+     curl --fail-with-body -sS -o audit.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
        "$STARPORT_URL/api/v1/admin/audit?action=$ACTION&limit=1000" \
-       | jq -c --arg id "$KEY_ID" '.data[] | select(.subject == $id) | {action, subject, outcome}'
+       && jq -ce --arg id "$KEY_ID" '.data[] | select(.subject == $id and .outcome == "ok") | {action, subject, outcome}' audit.json \
+       || echo "FAIL: no $ACTION record with outcome ok for $KEY_ID"
    done
    ```
 
-   The command prints two lines, one for `key.create` and one for `key.delete`. Each line has your key ID and `"outcome": "ok"`.
+   The command prints two lines, one for `key.create` and one for `key.delete`. Each line has your key ID and `"outcome": "ok"`. A `FAIL` line names the action that has no such record.
 
 **If it fails:**
 
 - A `401` from `/metrics` means that the mode is `admin`. Add the admin gateway API key as a bearer credential. A `404` means that the mode is `off`.
-- The key step shows `no key was created`: send the key request again without `jq` to read the error body. A `401` or `403` means that `$STARPORT_ADMIN_KEY` is not an admin gateway API key.
+- The key step shows `FAIL`: read the error body in `key.json`. A `401` or `403` means that `$STARPORT_ADMIN_KEY` is not an admin gateway API key.
 - The sink file has no line with your request ID: read `starport_usage_export_dropped_total`, and make sure that the gateway account can write the file.
 - The export has no row after 10 reads: the gateway did not write the durable record. Look in the gateway log for a usage record message with your request ID.
-- The audit step prints no line for an action: the list starts with the newest records, and more than 1,000 newer records have that action. Read the `next_cursor` value of the response, and send the request again with the `cursor` parameter set to that value.
+- The audit step prints a `FAIL` line for an action: the list starts with the newest records, and more than 1,000 newer records have that action. Read the `next_cursor` value of the response, and send the request again with the `cursor` parameter set to that value.
 - No trace with your trace ID arrives: make sure that the collector accepts OTLP HTTP at the endpoint, and that you set the endpoint before the gateway started.
 - No delivery arrives, and `dead_letters` increased: the receiver did not answer with success in three attempts. Starport does not send the event again.
 - The signatures differ: the receiver changed the body before the check, or the secrets differ.

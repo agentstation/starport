@@ -130,55 +130,68 @@ A refusal of a used-up budget increases `starport_budget_refusals_total` with th
 4. Send a request to the allowed model, a request to the other model, and a request after the budget is used up.
 
 ```bash
-set -o pipefail
 ALLOWED_MODEL="<provider>/<provider-model-id>"
 OTHER_MODEL="<other-provider>/<other-provider-model-id>"
 PROVIDER="${ALLOWED_MODEL%%/*}"
-
-curl -sS -X POST "$STARPORT_URL/api/v1/admin/account-templates" \
+rm -f template.json account.json
+curl --fail-with-body -sS -o template.json -X POST "$STARPORT_URL/api/v1/admin/account-templates" \
   -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-  -d "{\"id\":\"trial\",\"name\":\"Trial\",\"access\":[{\"provider\":\"$PROVIDER\",\"models\":[\"$ALLOWED_MODEL\"]}],\"limits\":{\"tokens\":{\"limit\":1,\"interval\":\"day\"}}}"
-
-curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/accounts" \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-  -d '{"id":"acme","name":"Acme","template":"trial"}' | jq '{id, access, limits}'
-
-CREATED=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
-  -d '{"name":"acme-test","account_id":"acme","scopes":["chat:write","models:read"]}') \
-  && ACME_KEY=$(jq -er '.key.key' <<<"$CREATED") \
-  && KEY_ID=$(jq -er '.key.id' <<<"$CREATED") \
-  && echo "key: $KEY_ID"
+  -d "{\"id\":\"trial\",\"name\":\"Trial\",\"access\":[{\"provider\":\"$PROVIDER\",\"models\":[\"$ALLOWED_MODEL\"]}],\"limits\":{\"tokens\":{\"limit\":1,\"interval\":\"day\"}}}" &&
+  curl --fail-with-body -sS -o account.json -X POST "$STARPORT_URL/api/v1/admin/accounts" \
+    -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
+    -d '{"id":"acme","name":"Acme","template":"trial"}' &&
+  jq '{id, access, limits}' account.json &&
+  CREATED=$(curl --fail-with-body -sS -X POST "$STARPORT_URL/api/v1/admin/keys" \
+    -H "Authorization: Bearer $STARPORT_ADMIN_KEY" -H "Content-Type: application/json" \
+    -d '{"name":"acme-test","account_id":"acme","scopes":["chat:write","models:read"]}') &&
+  ACME_KEY=$(jq -er '.key.key | select(length > 0)' <<<"$CREATED") &&
+  KEY_ID=$(jq -er '.key.id | select(length > 0)' <<<"$CREATED") &&
+  echo "key: $KEY_ID" ||
+  echo "FAIL: a setup request failed. Read the error body in template.json or account.json, or the key response above."
 ```
 
-**Expected result:** The account response shows the `access` and `limits` values from the template. The last line shows `key:` and the key ID.
+**Expected result:** The account response shows the `access` and `limits` values from the template. The last line shows `key:` and the key ID. No line starts with `FAIL`.
 
 **Verification:**
 
 ```bash
 ask() {
-  curl -sS -D - -X POST "$STARPORT_URL/v1/chat/completions" \
+  rm -f "$2-headers.txt" "$2.json"
+  curl -sS -D "$2-headers.txt" -o "$2.json" -w '%{http_code}' -X POST "$STARPORT_URL/v1/chat/completions" \
     -H "Authorization: Bearer $ACME_KEY" -H "Content-Type: application/json" \
-    -d "{\"model\":\"$1\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}]}" \
-    | grep -iE '^HTTP|^x-starport-budget-tokens|"message"'
+    -d "{\"model\":\"$1\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}]}"
 }
-ask "$ALLOWED_MODEL"
-ask "$OTHER_MODEL"
+ALLOWED_STATUS=$(ask "$ALLOWED_MODEL" allowed)
+OTHER_STATUS=$(ask "$OTHER_MODEL" other)
+echo "allowed model: $ALLOWED_STATUS $(jq -r '.error.message // empty' allowed.json)"
+echo "other model: $OTHER_STATUS"
+grep -i '^x-starport-budget-tokens' allowed-headers.txt
+[ "$ALLOWED_STATUS" = 402 ] &&
+  grep -qi '^x-starport-budget-tokens-scope: *account' allowed-headers.txt &&
+  [ "$OTHER_STATUS" = 404 ] &&
+  echo "PASS: the access rule and the account budget apply" ||
+  echo "FAIL: expected 402 with an account token budget, then 404"
 ```
+
+The last line starts with `PASS`:
 
 1. The request to the allowed model returns `402` with `The request exceeds available budget capacity.` The headers show `X-Starport-Budget-Tokens-Limit: 1` and `X-Starport-Budget-Tokens-Scope: account`. The access rule let the request through, and the token budget of 1 cannot hold the largest possible token count of the request. No provider gets the request.
 2. The request to the other model returns `404`, because the account cannot reach that model.
 
-To see the attribution of the requests, read the activity of the key:
+To see the attribution of the requests, read the activity of the key and the totals of the account:
 
 ```bash
-set -o pipefail
-curl --fail-with-body -sS "$STARPORT_URL/api/v1/admin/activity?key_id=$KEY_ID" \
-  -H "Authorization: Bearer $STARPORT_ADMIN_KEY" | jq '.data[] | {request_id, account_id, key_id, status, status_code}'
-curl -sS "$STARPORT_URL/api/v1/accounts/acme/usage/providers" -H "Authorization: Bearer $STARPORT_ADMIN_KEY"
+rm -f activity.json account-usage.json
+curl --fail-with-body -sS -o activity.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/activity?key_id=$KEY_ID" &&
+  jq '.data[] | {request_id, account_id, key_id, status, status_code}' activity.json &&
+  curl --fail-with-body -sS -o account-usage.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+    "$STARPORT_URL/api/v1/accounts/acme/usage/providers" &&
+  jq . account-usage.json ||
+  echo "FAIL: an activity or usage read failed. Read the error body in activity.json or account-usage.json."
 ```
 
-Each usage record holds `account_id`, `team_id`, and `key_id`. The last command gives the totals of the account for each provider. No response header names the account.
+Starport writes a usage record in the background, so a record can show a few seconds after the request. Each usage record holds `account_id`, `team_id`, and `key_id`. The last part of the output gives the totals of the account for each provider. No response header names the account.
 
 **If it fails:**
 
@@ -214,12 +227,15 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
 2. Send one request with your own request ID. The prompt includes the request ID, so the response cache cannot answer it:
 
    ```bash
+   rm -f budget-headers.txt budget.json
    REQUEST_ID="team-budget-$(date +%s)-$RANDOM"
-   curl -sS -D - -X POST "$STARPORT_URL/v1/chat/completions" \
+   STATUS=$(curl -sS -D budget-headers.txt -o budget.json -w '%{http_code}' -X POST "$STARPORT_URL/v1/chat/completions" \
      -H "Authorization: Bearer $TEAM_KEY" -H "Content-Type: application/json" \
      -H "X-Request-Id: $REQUEST_ID" \
-     -d "{\"model\":\"$ALLOWED_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}" \
-     | grep -iE '^HTTP|^x-starport-budget-spend|"message"'
+     -d "{\"model\":\"$ALLOWED_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word. Check $REQUEST_ID.\"}]}")
+   echo "status $STATUS"; grep -i '^x-starport-budget-spend' budget-headers.txt; jq -r '.error.message' budget.json
+   [ "$STATUS" = 402 ] && grep -qi '^x-starport-budget-spend-scope: *team' budget-headers.txt \
+     || { echo "FAIL: the team budget did not refuse the request"; false; }
    ```
 
 3. Read the usage record of that request. Starport writes the record in the background, so the loop reads the activity up to 10 times, with 1 second between reads:
@@ -231,13 +247,16 @@ Each usage record holds `account_id`, `team_id`, and `key_id`. The last command 
        && jq -e '.data | length > 0' activity.json > /dev/null && break
      sleep 1
    done
-   jq '.data[] | {request_id, team_id, status_code}' activity.json
+   jq -e --arg id "$REQUEST_ID" --arg team "$TEAM_ID" \
+     'any(.data[]; .request_id == $id and .team_id == $team and .status_code == 402)' activity.json \
+     && jq '.data[] | {request_id, team_id, status_code}' activity.json \
+     || { echo "FAIL: no usage record of $REQUEST_ID with team $TEAM_ID and status 402"; false; }
    ```
 
 **Expected result:**
 
-- Step 2 returns `402` with `The request exceeds available budget capacity.` The headers show `X-Starport-Budget-Spend-Limit: 1` and `X-Starport-Budget-Spend-Scope: team`. If a budget of the canonical account cannot hold the request, the budget headers can name the `account` scope.
-- Step 3 shows your request ID, the team ID of step 1 in `team_id`, and `"status_code": 402`.
+- Step 2 prints `status 402` and `The request exceeds available budget capacity.` The headers show `X-Starport-Budget-Spend-Limit: 1` and `X-Starport-Budget-Spend-Scope: team`. If a budget of the canonical account cannot hold the request, the budget headers can name the `account` scope, and the check prints a `FAIL` line.
+- Step 3 prints `true`, and then your request ID, the team ID of step 1 in `team_id`, and `"status_code": 402`. No step prints a `FAIL` line.
 
 **If it fails:**
 

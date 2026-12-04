@@ -1,0 +1,5 @@
+[
+  {"AccountID": "acct-alpha", "FileID": "file-94a5e65bfe0f469fbed5aabbf04d5238", "Size": 26, "Measured": true, "Bound": 10485760},
+  {"AccountID": "acct-alpha", "FileID": "file-9be0191f21c740bc9d3e4d7c11af27f2", "Size": 308, "Measured": true, "Bound": 10485760},
+  {"AccountID": "acct-alpha", "FileID": "file-cb14c35d5629458b8944c1ee5279f800", "Size": 910, "Measured": true, "Bound": 10485760}
+]
