@@ -232,7 +232,7 @@ export function CatalogChangesSection() {
                     {change.provider}/{change.provider_model_id}
                   </TableCell>
                   <TableCell kind="meta">{change.field}</TableCell>
-                  <TableCell kind="code" numeric>
+                  <TableCell kind="code" numeric className="whitespace-nowrap">
                     {formatPerM(change.previous_per_1m)} →{" "}
                     {formatPerM(change.current_per_1m)}
                   </TableCell>
