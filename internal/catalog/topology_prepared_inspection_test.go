@@ -34,7 +34,6 @@ func TestPreparedFleetIdentityRefusesInvalidBoundaryEpoch(t *testing.T) {
 }
 
 func TestPreparedCatalogInspectionClosedBoundaryAndFutureIdentity(t *testing.T) {
-	parallelFullCatalog(t)
 	f := recoveryTopologyBackupFixture(t)
 	request := topologyRequest(TopologyLocalToFleet)
 	request.DestinationBoundary = f.source.CapturedBoundary()

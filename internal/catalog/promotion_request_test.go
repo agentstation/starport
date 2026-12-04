@@ -52,7 +52,6 @@ func (f *memoryFleet) requestLifetime(t *testing.T, requests *PromotionRequests)
 }
 
 func TestPromotionRequestFollowerIgnoresTheRequest(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	follower := fleet.open(t)
@@ -103,7 +102,6 @@ func TestPromotionRequestFollowerIgnoresTheRequest(t *testing.T) {
 }
 
 func TestPromotionRequestOldBinaryLeaderRefuses(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	requests := fleet.promotionCommand()
@@ -139,7 +137,6 @@ func TestPromotionRequestOldBinaryLeaderRefuses(t *testing.T) {
 }
 
 func TestPromotionRequestRefusesAnotherPendingOperation(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	requests := fleet.promotionCommand()
@@ -178,7 +175,6 @@ func TestPromotionRequestRefusesAnotherPendingOperation(t *testing.T) {
 }
 
 func TestPromotionRequestLifetime(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	requests := fleet.promotionCommand()
@@ -218,7 +214,6 @@ func TestPromotionRequestLifetime(t *testing.T) {
 }
 
 func TestLeaseRenewalSignalsPromotionWithoutExecuting(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	lease := fleet.heldLease(t, leader)
@@ -316,7 +311,6 @@ func TestPromotionRequestLeaseLossLeavesTheRequest(t *testing.T) {
 // The test commits the republication under the grant that the leader holds, which
 // gives the same new head revision without a lease loss.
 func TestPromotionRequestAppliesAfterAnOwnershipRepublication(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	requests := fleet.promotionCommand()

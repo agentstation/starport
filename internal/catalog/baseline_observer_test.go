@@ -104,7 +104,6 @@ func openedFileInfo(path string) (fs.FileInfo, error) {
 }
 
 func TestBaselineObserverReadsWithoutTheLease(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	holder := fleet.leaseHolder(t, leader.fleet)
@@ -137,7 +136,6 @@ func TestBaselineObserverReadsWithoutTheLease(t *testing.T) {
 }
 
 func TestBaselineObserverRefusesWithoutTheFleetReplay(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, _ := promotableFleet(t)
 	ctx := t.Context()
 	holder := fleet.leaseHolder(t, leader.fleet)
@@ -220,7 +218,6 @@ func TestBaselineObserverReadsReadOnlyStorage(t *testing.T) {
 // TestBaselineObserverWritesNothingBesideALiveLeader opens a baseline observer with the
 // settings of a live leader. The observer writes no shared, KV, or gateway directory state.
 func TestBaselineObserverWritesNothingBesideALiveLeader(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet := newMemoryFleet()
 	ctx := t.Context()
 	settings := fleet.settings(t)

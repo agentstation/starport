@@ -457,7 +457,6 @@ func promotableFleet(t *testing.T) (*memoryFleet, *Runtime, BaselineReport) {
 }
 
 func TestFleetPromotionAdvancesHeadWithIncreasingRevision(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	follower := fleet.open(t)
@@ -531,7 +530,6 @@ func TestFleetPromotionAdvancesHeadWithIncreasingRevision(t *testing.T) {
 }
 
 func TestPromotionExactRetryReturnsOriginalReceipt(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	request := PromotionRequest{OperationID: "retry-1", ExpectedRevision: report.HeadRevision, Actor: "operator"}
@@ -570,7 +568,6 @@ func TestPromotionExactRetryReturnsOriginalReceipt(t *testing.T) {
 }
 
 func TestPromotionAcceptsTheHeadBeforeItsOwnTakeover(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	require.NoError(t, leader.Close(ctx))
@@ -598,7 +595,6 @@ func TestPromotionAcceptsTheHeadBeforeItsOwnTakeover(t *testing.T) {
 }
 
 func TestPromotionRefusesReusedOperationID(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	_, err := leader.PromoteBaseline(ctx, PromotionRequest{OperationID: "", Actor: "operator"})
@@ -661,7 +657,6 @@ func TestPromotionRefusesLocalRuntime(t *testing.T) {
 }
 
 func TestPromotionReceiptRequiresTheLiveGrant(t *testing.T) {
-	parallelFullCatalog(t)
 	fleet, leader, report := promotableFleet(t)
 	ctx := t.Context()
 	receipt := PromotionReceipt{OperationID: "fenced-1", DeploymentID: report.DeploymentID, Status: PromotionApplied, InertRemovals: []catalogs.CatalogRemovalTarget{}}

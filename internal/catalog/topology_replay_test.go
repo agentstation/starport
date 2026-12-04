@@ -406,7 +406,6 @@ func TestTopologyCompilerRetainsComplete96Capsules(t *testing.T) {
 }
 
 func TestTopologyFullEmbeddedRetainsAndMaterializesActualProducerEvidence(t *testing.T) {
-	parallelFullCatalog(t)
 	sourceKV := openInMemoryBadger(t)
 	settings := identityTestSettings(filepath.Join(t.TempDir(), "source-state"), "", "127.0.0.1:0")
 	settings.Values = map[string]string{catalogconfig.NetworkMode: "offline", catalogconfig.SchedulerIdentity: "source-scheduler"}
