@@ -5,7 +5,9 @@ runner through one app composition. On the v1.2.1 fixture, the binary from
 `make build` passes each acceptance item: `inspect` writes nothing, an
 interrupted `run` resumes to approve, a changed flag refuses, `rollback`
 after approve refuses, `finish` before a gateway start refuses, and a
-rollback before approve closes the operation.
+rollback before approve closes the operation. Two items need the lead's
+confirmation: the required `--key-reference` flag (finding 1) and the
+wiring outside the owned paths (finding 2).
 
 ## Environment
 
@@ -89,7 +91,9 @@ Each subcommand takes these flags:
    build version, and the catalog inspector, as SU5's fixture loader does.
 
 `withUpgradeRunner` closes the Valkey client and the SQL pool before the
-command returns, on success and on each error.
+command returns, on success and on each error. These are the only handles:
+`blob.ObjectStore` has no `Close` method, and `recovery.Witness` uses the
+SQL pool (its `Close` method closes a recovery record, not a handle).
 
 ## Acceptance
 
@@ -112,7 +116,9 @@ Then it runs the binary as a child process with a clean environment.
 
 ## Commands
 
-Code commit `64eb7d02`. Each command ran in the worktree with
+Code commit `64eb7d02`. The store-free rows (`go vet`, the three verify
+scripts, and the `cmd/starport` and `internal/cli` suites) ran again on the
+record commit, which holds the same code. Each command ran in the worktree with
 `GOTOOLCHAIN=go1.27.4 GOWORK=off`. "Store env" is `TEST_POSTGRES_URL`,
 `TEST_VALKEY_URL`, `TEST_BLOB_S3_ENDPOINT`, `MINIO_ROOT_USER`,
 `MINIO_ROOT_PASSWORD`, and `STARPORT_UPGRADE_FIXTURE` for the `su-su9`
@@ -124,10 +130,9 @@ stores.
 | `./starport upgrade --help` | exit 0; lists inspect, run, rollback, finish |
 | Store env + `STARPORT_UPGRADE_BINARY=<make build output> go test ./internal/cli ./internal/app -run Upgrade -count=1 -timeout 900s -v` | exit 0; `internal/cli` 8 tests pass (14 subtests); `internal/app` 5 tests pass (7 subtests), including `TestUpgradeCommandOnReleasedFixture` in 21.0 s and the two SU10 local-path tests that the filter also matches |
 | `go test ./internal/app -run TestUpgradeCommandOnReleasedFixture -count=1 -timeout 300s -v` without the store env | exit 0; the test skips as `UNVERIFIED` |
-| `go test ./internal/cli -count=1 -timeout 600s` | exit 0; 145 tests pass (210 subtests), 0 skip |
-| `go test ./cmd/starport -count=1 -timeout 1500s` | exit 0; 63 tests pass (18 subtests) |
+| `go test ./cmd/starport ./internal/cli -count=1 -timeout 900s` without the store env | exit 0; `internal/cli` 145 tests pass (210 subtests), 0 skip; `cmd/starport` 63 tests pass (18 subtests), 0 skip |
 | `go test ./internal/app -count=1 -timeout 1800s` without the store env (the CI form) | exit 0 in 763.7 s; 265 tests pass (411 subtests), 35 skip |
-| `go test ./internal/app -count=1 -timeout 1500s` with the store env | stopped by the 25 min timeout in the existing store test `TestRecoveryActivationExactPendingPhaseRestart`, which was still running subtests; 188 tests passed and 0 failed before the stop. No result for the remaining store tests. |
+| `go test ./internal/app -count=1 -timeout 1500s` with the store env | `UNVERIFIED`: the 25 min timeout stopped the run in the existing store test `TestRecoveryActivationExactPendingPhaseRestart`, which was still running subtests. 188 tests passed and 0 failed before the stop. The store tests after the stop have no result. |
 | `go vet ./internal/cli ./internal/app ./cmd/starport` | exit 0 |
 | `make lint` | exit 0; 0 issues (the first run found one `goconst` issue in `internal/cli/upgrade.go`, fixed with named subcommand constants) |
 | `bash scripts/verify-package-layout.sh` | exit 0 |
@@ -138,21 +143,25 @@ The test counts come from `go test -json` output.
 
 ## Findings
 
-1. **The journal root must be owner-only (0700).** The runner refuses a
+1. **`--key-reference` is a required flag. The lead must confirm it.**
+   The brief names only `--operation` and `--journal`. `upgrade.Stores`
+   refuses an empty key reference, and no configuration key holds one. The
+   precedent is `starport backup close`, which has the same required flag
+   with the same text (`internal/cli/backup.go`). All four subcommands take
+   it. `run` and `rollback` bind it in `Request.Flags`, so a resume with a
+   different value refuses.
+2. **The wiring is in `cmd/starport/run.go`, outside the owned paths.** The
+   CLI root entry needs a `Dependencies` value, and `cmd/starport` builds
+   it. The change is four closures that only convert the request type and
+   call `internal/app`.
+3. **The journal root must be owner-only (0700).** The runner refuses a
    journal root with wider permissions: `open upgrade journal root: …
    requires owner-only POSIX permissions`. The first binary run failed for
    this reason. The operator documentation must say it. The command does
    not change the permissions.
-2. **`--key-reference` is a required flag.** The brief names only
-   `--operation` and `--journal`. `upgrade.Stores` needs a key reference for
-   each bundle manifest, and no configuration key holds one, so the command
-   takes it as a flag. A resume with a different value refuses.
-3. **`--fence-evidence` is required on `run` and optional on `rollback`.**
+4. **`--fence-evidence` is required on `run` and optional on `rollback`.**
    The runner sets `Flags` to nil for rollback and finish, so it does not
    compare rollback flags.
-4. **The wiring is in `cmd/starport/run.go`.** The CLI root entry needs a
-   `Dependencies` value, and `cmd/starport` builds it. The four closures
-   only convert the request type.
 5. **Stderr carries other lines.** Before the error, stderr holds the info
    logs `connected to valkey` and `closed valkey pubsub client`, and the
    AWS SDK line `DEBUG Response has no supported checksum` from the object
