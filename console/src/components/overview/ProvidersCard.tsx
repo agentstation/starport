@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { Card, CardTitle } from "@/components/ui/Card";
-import { LoadFailed } from "@/components/ui/LoadFailed";
+import { QueryError } from "@/components/ui/QueryError";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { ApiError, type Model, type ProviderRuntimeStatus } from "@/lib/api";
@@ -144,7 +144,8 @@ export function ProvidersCard() {
       );
     }
     return (
-      <LoadFailed
+      <QueryError
+        variant="inline"
         what="provider status"
         error={status.error}
         onRetry={() => void status.refetch()}

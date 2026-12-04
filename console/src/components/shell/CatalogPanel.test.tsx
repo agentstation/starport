@@ -3,7 +3,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { CatalogPanel, PANEL_WIDTH, hopLabel, observationSummary } from "@/components/shell/CatalogPanel";
+import {
+  CatalogPanel,
+  PANEL_WIDTH,
+  hopLabel,
+  observationSummary,
+  sourceGroups,
+  sourceLabel,
+} from "@/components/shell/CatalogPanel";
 import type { CatalogAdminRead, CatalogSummaryRead } from "@/components/shell/CatalogSummary";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CatalogAdminStatus, CatalogSummary } from "@/lib/api";
@@ -147,4 +154,47 @@ test("the hop label and the observation counts are stated once", () => {
       { source: "b", status: "skipped" },
     ]),
   ).toBe("2 skipped");
+});
+
+test("an empty hop chain is stated once", () => {
+  draw({ provenance: { upstream: { chain: [] } } });
+
+  const hops = screen.getByTestId("catalog-hops");
+  expect(screen.getByTestId("catalog-hop-count").textContent).toBe("No upstream hop is reported.");
+  expect(hops.textContent).not.toContain("0 hops");
+});
+
+test("each freshness grade carries the tone of what it asks of a reader", () => {
+  draw({ freshness: { catalog: "current", channel: "critical", source_check: "warn" } });
+
+  const schedule = screen.getByTestId("catalog-schedule");
+  const tone = (text: string) =>
+    [...schedule.querySelectorAll("span[title]")].find((pill) => pill.textContent === text)?.className ?? "";
+  expect(tone("current")).toContain("text-success");
+  expect(tone("critical")).toContain("text-error");
+  expect(tone("warn")).toContain("text-warning");
+});
+
+test("the sources section names each source once, in the words a reader uses", () => {
+  const observations = [
+    { source: "models_dev_http", status: "degraded", completeness: "partial" },
+    { source: "models_dev_http", status: "degraded", completeness: "partial" },
+    ...Array.from({ length: 13 }, () => ({ source: "providers", status: "succeeded", completeness: "complete" })),
+  ];
+  draw({ snapshot: { source_observations: observations } });
+
+  expect(screen.getByTestId("catalog-source-providers").textContent).toBe(
+    "Provider APIs13 succeeded · complete",
+  );
+  expect(screen.getByTestId("catalog-source-models_dev_http").textContent).toBe(
+    "models.dev (HTTP)2 degraded · partial",
+  );
+  expect(screen.getByTestId("catalog-providers").textContent).not.toContain("models_dev_http");
+  expect(sourceLabel("some_new_source")).toBe("some new source");
+  expect(
+    sourceGroups([
+      { source: "providers", status: "succeeded", completeness: "complete" },
+      { source: "providers", status: "failed", completeness: "partial" },
+    ])[0]?.detail,
+  ).toBe("1 failed, 1 succeeded");
 });

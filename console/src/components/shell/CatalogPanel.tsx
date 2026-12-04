@@ -12,7 +12,7 @@ import {
   type CatalogSummaryRead,
 } from "@/components/shell/CatalogSummary";
 import { CopyButton } from "@/components/ui/CopyButton";
-import { Pill } from "@/components/ui/Pill";
+import { Pill, type PillTone } from "@/components/ui/Pill";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { CatalogAdminStatus, CatalogSourceObservation } from "@/lib/api";
@@ -194,40 +194,59 @@ function HopsSection({ status }: { status: CatalogAdminStatus | undefined }) {
   const chain = status?.provenance?.upstream?.chain ?? [];
   return (
     <Section title="Upstream hops" testid="catalog-hops">
-      <p data-testid="catalog-hop-count" className="mb-2 text-xs text-text-3">
-        {chain.length === 1 ? "1 hop" : `${chain.length} hops`}
-      </p>
       {chain.length === 0 ? (
-        <p className="text-xs text-text-3">No upstream hop is reported.</p>
+        // An empty chain is one fact, so the panel states it once. A count of
+        // zero beside the sentence would say it twice.
+        <p data-testid="catalog-hop-count" className="text-xs text-text-3">
+          No upstream hop is reported.
+        </p>
       ) : (
-        <ol className="flex flex-col">
-          {chain.map((hop, index) => {
-            const label = hopLabel(index);
-            return (
-              <li
-                key={`${hop.identity ?? "hop"}-${index}`}
-                data-testid={`catalog-hop-${index}`}
-                data-hop-label={label}
-                className="flex items-baseline gap-2 border-l border-border-2 py-1 pl-3 text-xs"
-              >
-                <span className="font-mono text-text-1">{hop.identity ?? "unknown"}</span>
-                <span data-testid={`catalog-hop-${index}-label`} className="text-text-3">
-                  {label === "direct" ? "Direct" : "Reported by upstream"}
-                </span>
-                {label === "direct" ? (
-                  <span data-testid="catalog-hop-health" className="text-text-2">
-                    {status?.source_health ?? hop.health ?? "unknown"}
+        <>
+          <p data-testid="catalog-hop-count" className="mb-2 text-xs text-text-3">
+            {chain.length === 1 ? "1 hop" : `${chain.length} hops`}
+          </p>
+          <ol className="flex flex-col">
+            {chain.map((hop, index) => {
+              const label = hopLabel(index);
+              return (
+                <li
+                  key={`${hop.identity ?? "hop"}-${index}`}
+                  data-testid={`catalog-hop-${index}`}
+                  data-hop-label={label}
+                  className="flex items-baseline gap-2 border-l border-border-2 py-1 pl-3 text-xs"
+                >
+                  <span className="font-mono text-text-1">{hop.identity ?? "unknown"}</span>
+                  <span data-testid={`catalog-hop-${index}-label`} className="text-text-3">
+                    {label === "direct" ? "Direct" : "Reported by upstream"}
                   </span>
-                ) : (
-                  <RelativeTime iso={hop.observed_at} className="text-text-3" />
-                )}
-              </li>
-            );
-          })}
-        </ol>
+                  {label === "direct" ? (
+                    <span data-testid="catalog-hop-health" className="text-text-2">
+                      {status?.source_health ?? hop.health ?? "unknown"}
+                    </span>
+                  ) : (
+                    <RelativeTime iso={hop.observed_at} className="text-text-3" />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </>
       )}
     </Section>
   );
+}
+
+// GRADE_TONES draws each freshness grade the gateway assigns in the tone of
+// what it asks of a reader. A grade outside the set is unknown.
+const GRADE_TONES: Record<string, PillTone> = {
+  current: "success",
+  warn: "warning",
+  critical: "error",
+};
+
+export function GradePill({ grade }: { grade: string | undefined }) {
+  const value = grade ?? "unknown";
+  return <Pill tone={GRADE_TONES[value] ?? "neutral"}>{value}</Pill>;
 }
 
 function ScheduleSection({ status }: { status: CatalogAdminStatus | undefined }) {
@@ -240,31 +259,71 @@ function ScheduleSection({ status }: { status: CatalogAdminStatus | undefined })
       <Row label="Last observed">
         <RelativeTime iso={status?.runtime?.observed_at} />
       </Row>
-      <Row label="Catalog grade">{freshness?.catalog ?? "unknown"}</Row>
-      <Row label="Channel grade">{freshness?.channel ?? "unknown"}</Row>
-      <Row label="Source check grade">{freshness?.source_check ?? "unknown"}</Row>
+      <Row label="Catalog grade">
+        <GradePill grade={freshness?.catalog} />
+      </Row>
+      <Row label="Channel grade">
+        <GradePill grade={freshness?.channel} />
+      </Row>
+      <Row label="Source check grade">
+        <GradePill grade={freshness?.source_check} />
+      </Row>
     </Section>
   );
+}
+
+// SOURCE_LABELS names the acquisition sources Starmap reports, in the words a
+// reader uses. A source outside the set keeps its own name, spaced.
+const SOURCE_LABELS: Record<string, string> = {
+  providers: "Provider APIs",
+  models_dev_http: "models.dev (HTTP)",
+  models_dev_git: "models.dev (Git)",
+  local_catalog: "Local catalog",
+};
+
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? source.replaceAll("_", " ");
+}
+
+// sourceGroups folds the observations into one row per source. Starmap records
+// one observation for each provider it read through a source, so a list of
+// raw observations repeats the same source name once for each provider.
+export function sourceGroups(
+  observations: CatalogSourceObservation[],
+): { source: string; label: string; detail: string }[] {
+  const groups = new Map<string, CatalogSourceObservation[]>();
+  for (const observation of observations) {
+    groups.set(observation.source, [...(groups.get(observation.source) ?? []), observation]);
+  }
+  return [...groups.entries()].map(([source, members]) => {
+    // A completeness every member shares is one fact about the source; mixed
+    // values say nothing at the group level and are left to the run log.
+    const completeness = new Set(members.map((member) => member.completeness ?? ""));
+    const shared = completeness.size === 1 ? [...completeness][0] : "";
+    return {
+      source,
+      label: sourceLabel(source),
+      detail: [observationSummary(members), shared].filter(Boolean).join(" · "),
+    };
+  });
 }
 
 function ProvidersSection({ status }: { status: CatalogAdminStatus | undefined }) {
   const observations = status?.snapshot?.source_observations ?? [];
   return (
-    <Section title="Providers" testid="catalog-providers">
+    <Section title="Sources" testid="catalog-providers">
       {observations.length === 0 ? (
-        <p className="text-xs text-text-3">No provider observation is recorded.</p>
+        <p className="text-xs text-text-3">No source observation is recorded.</p>
       ) : (
         <ul className="flex flex-col">
-          {observations.map((observation) => (
+          {sourceGroups(observations).map((group) => (
             <li
-              key={observation.source}
+              key={group.source}
+              data-testid={`catalog-source-${group.source}`}
               className="flex items-baseline justify-between gap-3 py-0.5 text-xs"
             >
-              <span className="font-mono text-text-1">{observation.source}</span>
-              <span className="text-text-3">
-                {observation.status ?? "unknown"}
-                {observation.completeness ? ` · ${observation.completeness}` : ""}
-              </span>
+              <span className="text-text-1">{group.label}</span>
+              <span className="text-right text-text-3">{group.detail}</span>
             </li>
           ))}
         </ul>

@@ -58,6 +58,19 @@ test("a 375 px screen gets a top bar whose trigger opens the navigation sheet", 
   fireEvent.click(trigger);
   const sheet = await screen.findByRole("dialog", { name: "Navigation" });
   expect(within(sheet).getByRole("link", { name: "Models" })).toBeTruthy();
+  // The sheet scrolls as one column. A nav that scrolled on its own would
+  // hide its last group behind the footer, out of reach of the sheet scroll.
+  const nav = within(sheet).getByRole("navigation", { name: "Console" });
+  expect(nav.className).not.toContain("overflow-y-auto");
+  expect(sheet.className).toContain("overflow-y-auto");
+  expect(within(nav).getByRole("link", { name: "Settings" })).toBeTruthy();
+  // Every row in the sheet is a 44 px touch target, the footer rows too.
+  const rows = [
+    within(nav).getByRole("link", { name: "Settings" }),
+    within(sheet).getByRole("button", { name: /theme — switch to/ }),
+    within(sheet).getByRole("link", { name: "GitHub" }),
+  ];
+  for (const row of rows) expect(row.className.split(/\s+/)).toContain("h-11");
 });
 
 test("a desktop screen keeps the sidebar and has no sheet trigger", async () => {

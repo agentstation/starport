@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { openConsole, resetGateway, stubGateway } from "@/test/console";
+import { NAV_SECTIONS } from "@/components/shell/Shell";
+import { READ_TIMEOUT_MS } from "@/lib/api";
+import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
 
 // The one model the stubbed gateway knows. Its id holds a slash, which is
 // the shape every catalog id has and the shape a path segment cannot hold
@@ -73,4 +75,168 @@ test("a model id with a slash round-trips through the address as one segment", a
   );
   expect(await screen.findByRole("heading", { name: "Claude Sonnet 5" })).toBeTruthy();
   expect(screen.getByTitle("Copy model ID").textContent).toContain("anthropic/claude-sonnet-5");
+});
+
+// hangGateway answers no read. Each fetch stays open until its signal aborts,
+// the way a browser fetch does, so the console's own read bound decides when
+// a read ends.
+function hangGateway() {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(new URL(String(input), "http://localhost").pathname);
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(init.signal?.reason ?? new DOMException("aborted", "AbortError")),
+        );
+      });
+    }),
+  );
+  return calls;
+}
+
+const PAGES: ReadonlyArray<[string, string]> = NAV_SECTIONS.flatMap((section) =>
+  section.items.filter((item) => !item.fullPage).map((item) => [item.to, item.label] as [string, string]),
+);
+
+// A gateway that never answers must not hold the console blank. The shell
+// and the page title paint at once, and the page area shows the skeleton of
+// that page while its reads wait.
+test.each(PAGES)("with every read hung, %s paints the shell and its own header within 500 ms", async (path, title) => {
+  hangGateway();
+  openConsole(path);
+
+  const nav = await screen.findByRole("navigation", { name: "Console" }, { timeout: 500 });
+  expect(nav).toBeTruthy();
+  const heading = await screen.findByRole("heading", { level: 1 }, { timeout: 500 });
+  if (path === "/") expect(heading.textContent).toBe("Status: Connecting");
+  else expect(heading.textContent).toBe(title);
+  expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
+});
+
+test("with every read hung, a detail route paints the shell and its way back within 500 ms", async () => {
+  hangGateway();
+  openConsole("/models/anthropic%2Fclaude-sonnet-5");
+
+  const nav = await screen.findByRole("navigation", { name: "Console" }, { timeout: 500 });
+  const back = await screen.findAllByRole("link", { name: "Models" }, { timeout: 500 });
+  expect(back.some((link) => !nav.contains(link))).toBe(true);
+  expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
+});
+
+// failGateway answers every gateway read with a server error and counts the
+// reads of each path.
+function failGateway() {
+  const counts = new Map<string, number>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      counts.set(path, (counts.get(path) ?? 0) + 1);
+      if (!path.startsWith("/api/v1/")) return json({});
+      return json({ error: { message: "synthetic failure", type: "server_error" } }, 500);
+    }),
+  );
+  return counts;
+}
+
+// A gateway that fails every read gets each read a bounded number of times.
+// A page that swapped to its skeleton when a failed read ran again would
+// mount, read again, and loop for as long as the gateway fails.
+test.each(PAGES)("with every read failing, %s reads each path a bounded number of times", async (path) => {
+  const counts = failGateway();
+  openConsole(path);
+  await screen.findByRole("navigation", { name: "Console" });
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  const looping = [...counts].filter(([, reads]) => reads > 3);
+  expect(looping).toEqual([]);
+});
+
+// A read that outlives the bound fails, and the page shows the failure with
+// a retry rather than its skeleton for good. The page mounts over reads its
+// loader just made, and it does not wait one more full bound for each.
+test("a read the gateway never answers ends in a failed state after the read bound", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const calls = hangGateway();
+    openConsole("/");
+    await screen.findByRole("heading", { name: "Status: Connecting" });
+
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + 100);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Status: Not ready" })).toBeTruthy());
+    const healthReads = calls.filter((path) => path === "/health/ready").length;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.filter((path) => path === "/health/ready").length).toBe(healthReads);
+
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    await waitFor(() =>
+      expect(screen.getAllByRole("alert").some((alert) => /Could not load/.test(alert.textContent ?? ""))).toBe(true),
+    );
+    expect(screen.getAllByText(/did not answer within 15 seconds/).length).toBeGreaterThan(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// A read that answers inside the pending threshold swaps page for page with
+// no skeleton between them. The router's clock is fake while the read is in
+// flight. setTimeout, Date, and performance all move together, so the
+// router's pending threshold (100 ms in router.tsx) and React's own timing
+// read one clock however busy the machine is. The clock stands still until
+// the read's timer exists, so a read issued late still answers 50 ms after
+// it starts. The clock then moves in 10 ms steps with a real turn after
+// each, so React can commit a skeleton the moment the router asks for one.
+// A read that answers at 110 ms fails this test.
+test("a fast read moves between pages without a skeleton", async () => {
+  let reads = 0;
+  stubGateway({
+    ...answers,
+    "/api/v1/models": () => {
+      reads += 1;
+      return new Promise<Response>((resolve) =>
+        setTimeout(() => resolve(json({ data: [MODEL] })), 50),
+      );
+    },
+  });
+  const router = openConsole("/settings");
+  await screen.findByRole("heading", { name: "Settings" });
+  await waitFor(() => expect(screen.queryAllByRole("status")).toHaveLength(0));
+
+  let skeleton = false;
+  const watch = new MutationObserver(() => {
+    if (document.querySelector('[role="status"][aria-busy="true"]')) skeleton = true;
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  // realTimeout is taken before the clock is faked, so each turn lets real
+  // work run while the fake clock does not move.
+  const realTimeout = setTimeout;
+  const turn = async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    await new Promise((resolve) => realTimeout(resolve, 0));
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+  try {
+    const before = reads;
+    let settled = false;
+    const navigation = router.navigate({ to: "/models" }).finally(() => {
+      settled = true;
+    });
+    for (let step = 0; reads === before && step < 500; step++) await turn();
+    expect(reads).toBeGreaterThan(before);
+    for (let ms = 0; ms < 50; ms += 10) {
+      await vi.advanceTimersByTimeAsync(10);
+      await turn();
+    }
+    for (let step = 0; !settled && step < 500; step++) await turn();
+    expect(skeleton).toBe(false);
+    expect(settled).toBe(true);
+    await navigation;
+  } finally {
+    vi.useRealTimers();
+  }
+  await screen.findByText("Claude Sonnet 5");
+  watch.disconnect();
+  expect(skeleton).toBe(false);
 });

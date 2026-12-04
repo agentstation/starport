@@ -146,3 +146,46 @@ test("the server grade decides the verdict and the console grades no age itself"
   expect(verdictOf(undefined)).toBe("unknown");
   expect(postureOf(reader({ error: new ApiError(503, "gone", null) }))).toBe("unusable");
 });
+
+test("a failed read says the catalog is unavailable and never that none exists", () => {
+  draw(reader({ summary: undefined, error: new ApiError(503, "gone", null) }), operator(undefined));
+
+  expect(screen.getByTestId("catalog-label").textContent).toBe("Catalog unavailable");
+  const name = screen.getByTestId("catalog-chip").getAttribute("aria-label") ?? "";
+  expect(name).toContain("could not read");
+  expect(name).not.toContain("No catalog");
+});
+
+test("the accessible name states each pill the chip shows", () => {
+  draw(
+    reader(),
+    operator({
+      runtime: { fallback: true, source_kind: "starmap" },
+      source_health: "unavailable",
+      snapshot: { degraded: true },
+    }),
+    true,
+  );
+
+  const name = screen.getByTestId("catalog-chip").getAttribute("aria-label") ?? "";
+  expect(name).toContain("degraded");
+  expect(name).toContain("fallback");
+  expect(name).toContain("source is down");
+});
+
+test("the dot never reads healthy beside a pill that does not", () => {
+  draw(reader(), operator({ snapshot: { degraded: true } }));
+  let dot = screen.getByTestId("catalog-freshness-dot");
+  expect(dot.getAttribute("data-verdict")).toBe("fresh");
+  expect(dot.getAttribute("data-tone")).toBe("warning");
+  expect(dot.textContent).toBe("!");
+  cleanup();
+
+  draw(reader(), operator({ source_health: "unavailable" }));
+  dot = screen.getByTestId("catalog-freshness-dot");
+  expect(dot.getAttribute("data-tone")).toBe("error");
+  cleanup();
+
+  draw(reader(), operator(undefined));
+  expect(screen.getByTestId("catalog-freshness-dot").getAttribute("data-tone")).toBe("ok");
+});
