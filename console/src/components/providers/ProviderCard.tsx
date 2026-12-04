@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 
 import { EntityLogo } from "@/components/catalog/EntityLogo";
 import { credentialSourcePill, SourcePill } from "@/components/credentials/SourcePill";
-import { termLabel } from "@/components/providers/OfferingState";
+import { credentialExists, termLabel } from "@/components/providers/OfferingState";
 import type { ProviderCatalogEntry, ProviderRuntimeStatus } from "@/lib/api";
 import { formatCount, formatRelativeTime, providerLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -108,6 +108,25 @@ export const NOT_CHECKED_HEALTH: ProviderHealth = {
   label: "not checked",
 };
 
+// sharedCredentialServes reports that a shared credential exists for the
+// provider. The runtime status names the environment credential alone, and
+// the shared count beside it is the other operator plane.
+function sharedCredentialServes(status: ProviderRuntimeStatus): boolean {
+  return (status.shared_credentials ?? 0) > 0;
+}
+
+// providerListHealth is the verdict a page leads with when it holds the
+// runtime status alone. Only when no operator credential exists did no
+// request test a circuit, so the page says not checked in place of a
+// liveness claim. An unread shared plane claims nothing either way.
+export function providerListHealth(status: ProviderRuntimeStatus): ProviderHealth {
+  const checked =
+    credentialExists(status.operator_credential) ||
+    status.shared_credentials === undefined ||
+    sharedCredentialServes(status);
+  return checked ? providerHealth(status) : NOT_CHECKED_HEALTH;
+}
+
 export function HealthBadge({ health }: { health: ProviderHealth }) {
   return (
     <span
@@ -150,7 +169,13 @@ export function ProviderCard({
   const credential = status.operator_credential;
   const offerings = status.offerings ?? [];
   const available = availableOfferings(offerings);
-  const health = providerHealth(status);
+  const health = providerListHealth(status);
+  // A shared credential serves a provider whose environment credential is not
+  // set, so a Not set pill would contradict the verdict beside it. A
+  // configured environment credential that fails still needs attention.
+  const showCredentialPill =
+    !credential?.usable &&
+    !(sharedCredentialServes(status) && !credentialExists(credential));
   const description = entry?.description;
   const credentialReason =
     credential &&
@@ -208,7 +233,7 @@ export function ProviderCard({
           {formatCount(available)} of {formatCount(offerings.length)} models
           available
         </span>
-        {!credential?.usable && <CredentialPill credential={credential} />}
+        {showCredentialPill && <CredentialPill credential={credential} />}
       </div>
     </Link>
   );
@@ -253,7 +278,7 @@ export function CatalogProviderCard({ entry }: { entry: ProviderCatalogEntry }) 
 // Credentialed providers sort first: a usable credential ranks above a
 // configured-but-broken one, which ranks above no credential at all.
 export function credentialRank(status: ProviderRuntimeStatus): number {
-  if (status.operator_credential?.usable) return 0;
+  if (status.operator_credential?.usable || sharedCredentialServes(status)) return 0;
   if (status.operator_credential?.state === "not_configured") return 2;
   return 1;
 }

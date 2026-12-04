@@ -462,6 +462,10 @@ export type ProviderRuntimeStatus = {
   // The provider's own status-page verdict, present only while the
   // provider reports an incident about itself.
   incident?: { indicator?: string; description?: string; checked_at?: string };
+  // How many shared credentials the operator holds for the provider. The
+  // operator credential above is the environment credential alone. Absent
+  // when the gateway could not read the shared plane.
+  shared_credentials?: number;
 };
 
 // ProviderStatus is the safe provider-state snapshot from

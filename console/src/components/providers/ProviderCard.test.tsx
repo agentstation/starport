@@ -11,6 +11,7 @@ import {
   credentialRank,
   ProviderCard,
   providerHealth,
+  providerListHealth,
 } from "./ProviderCard";
 
 // The cards are unit-tested outside a live router: Link renders as a
@@ -301,4 +302,51 @@ test("ranks usable credentials first and missing credentials last", () => {
   expect(
     credentialRank(runtime({ operator_credential: { state: "not_configured" } })),
   ).toBe(2);
+});
+
+test("says not checked, never healthy, beside a Not set pill when no credential exists", () => {
+  render(
+    <ProviderCard
+      status={runtime({
+        operator_credential: { state: "not_configured" },
+        shared_credentials: 0,
+      })}
+      entry={entry}
+    />,
+  );
+
+  expect(screen.getByTestId("health-badge").textContent).toBe("not checked");
+  expect(screen.getByText("Not set")).toBeDefined();
+  expect(screen.queryByText("healthy")).toBeNull();
+});
+
+test("a shared credential serves the provider: liveness shows and no Not set pill", () => {
+  render(
+    <ProviderCard
+      status={runtime({
+        operator_credential: { state: "not_configured" },
+        offerings: [{ provider_model_id: "a", state: "healthy" }],
+        shared_credentials: 2,
+      })}
+      entry={entry}
+    />,
+  );
+
+  expect(screen.getByTestId("health-badge").textContent).toBe("healthy");
+  expect(screen.queryByText("Not set")).toBeNull();
+});
+
+test("an unread shared plane claims nothing: the verdict stays on liveness", () => {
+  expect(
+    providerListHealth(runtime({ operator_credential: { state: "not_configured" } }))
+      .state,
+  ).toBe("degraded");
+});
+
+test("ranks a provider a shared credential serves with the credentialed ones", () => {
+  expect(
+    credentialRank(
+      runtime({ operator_credential: { state: "not_configured" }, shared_credentials: 1 }),
+    ),
+  ).toBe(0);
 });
