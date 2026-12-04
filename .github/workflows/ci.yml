@@ -677,6 +677,44 @@ jobs:
           go test -json -race -count=1 -timeout 5m ./internal/app \
             -run '^(TestRestoreApplicationSharedRecipe|TestRestorePublishFilesSharedRecipe|TestUnprefixedBackupRequiresValkeyBeforeOpeningStores|TestUnprefixedBackupMigratesVerifiedRecordsUnderBarriers)$' > backup-application.jsonl
           python scripts/recovery_application.py verify-legacy --results backup-application.jsonl
+      - name: Verify the v1.2.1 upgrade on released stores
+        shell: bash
+        timeout-minutes: 25
+        env:
+          TEST_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
+          TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/starport_test?sslmode=disable
+          TEST_BLOB_S3_ENDPOINT: http://127.0.0.1:9000
+          MINIO_ROOT_USER: starport-test
+          MINIO_ROOT_PASSWORD: starport-local-test-only
+          MINIO_BROWSER: 'off'
+          UPGRADE_FIXTURE_MINIO: ${{ runner.temp }}/recovery-objectstore-bin/minio
+        run: |
+          set -euo pipefail
+          # The checkout is shallow and has no tags. The fixture script builds
+          # the released source from its tag.
+          git fetch --no-tags --depth=1 origin refs/tags/v1.2.1:refs/tags/v1.2.1
+          upgrade_work="$RUNNER_TEMP/upgrade-v121"
+          mkdir -p "$upgrade_work"
+          git worktree add --detach --quiet "$upgrade_work/source" refs/tags/v1.2.1
+          (cd "$upgrade_work/source" && go build -trimpath -o "$upgrade_work/starport-v1.2.1" ./cmd/starport)
+          git worktree remove --force "$upgrade_work/source"
+          go build -trimpath -o "$upgrade_work/starport" ./cmd/starport
+          # The fixture holds test secrets. No command prints it, and it stays
+          # outside the uploaded evidence.
+          bash scripts/build-upgrade-source-fixture.sh --out "$upgrade_work/fixture"
+          "$UPGRADE_FIXTURE_MINIO" server "$RUNNER_TEMP/recovery-objectstore-data" \
+            --address "${TEST_BLOB_S3_ENDPOINT#http://}" > "$upgrade_work/objectstore.log" 2>&1 &
+          objectstore_pid=$!
+          trap 'kill "$objectstore_pid" 2>/dev/null || true; wait "$objectstore_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused \
+            --retry-delay 1 --max-time 3 "$TEST_BLOB_S3_ENDPOINT/minio/health/live"
+          STARPORT_UPGRADE_BINARY="$upgrade_work/starport" \
+            STARPORT_UPGRADE_SOURCE_BINARY="$upgrade_work/starport-v1.2.1" \
+            STARPORT_UPGRADE_FIXTURE="$upgrade_work/fixture" \
+            go test -count=1 -timeout 15m -v -run '^TestV12UpgradeOnReleasedStores$' ./internal/upgrade \
+            | tee "$upgrade_work/test.log"
+          # A skip is not a pass.
+          grep -q '^--- PASS: TestV12UpgradeOnReleasedStores ' "$upgrade_work/test.log"
       - name: Retain durable work evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
