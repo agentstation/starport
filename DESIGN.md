@@ -29,6 +29,8 @@ Titles use `1.875rem`, section headings use `1.375rem`, and code uses `0.875rem`
 Code blocks scroll inside the page and accept keyboard focus.
 Copy controls and audience tabs have a minimum height of `2.75rem`.
 Settings instructions use readable text roles even when a field cannot change.
+The website splash is dark only, by decision. The documentation follows the
+reader's color preference.
 
 ### Console laws
 
@@ -90,7 +92,7 @@ brand color in the product.
 | Theme | Fill | Fill hover | On-fill text | Link/text accent |
 |---|---|---|---|---|
 | Dark | `#f0b23e` | `#f6c35c` | `#1a1204` | `#f0b23e` |
-| Light | `#b45309` | `#92400e` | `#ffffff` | `#a16207` |
+| Light | `#b45309` | `#92400e` | `#ffffff` | `#985d07` |
 
 - Accent fills carry dark ink on dark theme (amber is a light color) and white
   ink on light theme (where the accent deepens to keep AA contrast).
@@ -107,8 +109,8 @@ and a 14%-alpha tint for pill backgrounds.
 
 | State | Solid (dark) | Solid (light) | Use |
 |---|---|---|---|
-| Success | `#4ade80` | `#15803d` | Healthy, active, ok |
-| Warning | `#fb923c` | `#c2410c` | Degraded, near limit, stale |
+| Success | `#4ade80` | `#127136` | Healthy, active, ok |
+| Warning | `#fb923c` | `#ae3a0b` | Degraded, near limit, stale |
 | Error | `#f87171` | `#b91c1c` | Unavailable, failed, exhausted |
 | Info | `#60a5fa` | `#1d4ed8` | Neutral notices |
 
@@ -192,8 +194,11 @@ report lifecycle.**
   which. Two-column grids declare `grid-cols-1` below their threshold, so an
   implicit `auto` track never widens the page past the column.
 - Dense tables declare priority columns. A column carries the table width
-  it needs. A narrower table drops the column instead of clipping it behind
-  a scrollbar.
+  it needs (`minTableWidth`), or a priority tier (`priority`, 1 the last to
+  go). A narrower table drops the column instead of clipping it behind a
+  scrollbar: `DataTable` drops the highest tier whole, then the next, until
+  the declared sizes fit the measured width. Rows are 40px, and 44px below
+  768px, where a row and a sort header are touch targets.
 
 ### Page header
 
@@ -235,14 +240,22 @@ key). Sequential content uses flat sections with hairline dividers.
 - **IDs and keys** (the console says *ID*, never *slug*): mono 13px inside a subtle chip (`--bg-raised`,
   `--border-1`, radius 6) with a copy button on hover. Copy always confirms
   ("Copied") and never truncates silently — truncated values show head and
-  tail: `STARPORT_02EH…C5KW`.
+  tail: `STARPORT_02EH…C5KW`. `MiddleTruncate` draws it: the head takes the
+  ellipsis, the tail stays whole, and the full value stays in the title.
 - **Secrets:** full value shown exactly once at creation, in a modal with a
   copy button; thereafter masked mono.
 - **Prices:** OpenRouter grammar — `$0.22 / M in · $0.88 / M out`, mono,
   tabular, right-aligned in tables. Keep significant digits for sub-cent
   values; never scientific notation. Unknown price renders `—`, not `$0`.
+  A price line shows `Free` only when the catalog marks the offering free;
+  a zero price without that mark is unknown. `formatPriceLine` owns the line.
   Per-unit prices scale to a readable denomination: tokens per 1M, document
   pages per 1K (`$1 / 1K pages`, never `0.001`).
+- **Costs:** one precision rule, `formatNanoUSD`. From $1 up, cents
+  (`$1.20`), and a whole amount drops them (`$15`). Below $1, three
+  significant digits with trailing zeros trimmed and at least two decimals
+  (`$0.22`, `$0.0197`, `$0.0031`, `$0.000685`). Zero is `$0`, and an
+  unknown cost renders `—`.
 - **Provider and author marks:** rendered through `EntityLogo`, which obeys
   the mark-treatment setting (`color` keeps each brand mark as shipped;
   `mono` flattens every mark to a single-tone glyph so the catalog reads as
@@ -252,12 +265,14 @@ key). Sequential content uses flat sections with hairline dividers.
   names the data's age.
 - **Token counts:** compact notation above 10k (`12.4k`, `1.2M`), exact below.
 - **Latency:** ms below 1s, seconds with two decimals above (`740ms`,
-  `2.81s`). Throughput as `54 tok/s`.
+  `2.81s`). The unit follows the rounded value, so 999.6ms reads `1.00s`.
+  Throughput as `54 tok/s`.
 - **Timestamps:** relative (`4m ago`) with absolute UTC in a tooltip; Usage
   rows use absolute times when a range filter is active.
 - **Status:** dot + label for liveness (`● healthy`), tint pill for lifecycle
   (`active`, `disabled`, `exhausted`). One vocabulary, defined here, used by
-  every page.
+  every page. A pill stays on one line inside its cell: a long state ends in
+  an ellipsis, and the full text stays in the title.
 - **Empty states:** icon + one sentence + one CTA + a mono snippet when the
   fix is a command (an empty Keys page shows the `curl` that creates one).
   One component, `Empty`, draws every empty state. It is framed on the page
@@ -265,9 +280,17 @@ key). Sequential content uses flat sections with hairline dividers.
   already shows the control that fills the state (an upload form above a
   list), the sentence names that control and the empty state adds no second
   CTA.
+- **Failed reads:** `QueryError` draws every read that failed, so a failure
+  never reads as an empty result. It names what did not load ("Could not load
+  models."), quotes the failure in mono, and offers "Try again" (the query's
+  refetch) and an optional fix link. It is framed or inset on `Empty`, or one
+  inline row inside a section.
 - **Charts** (Usage, Overview): Recharts via the shadcn chart wrapper.
   Neutral-step bars/lines; accent only for a selected series; area fills at
   low alpha; faint gridlines; tabular axis labels; endpoint emphasized.
+  Axes come from `niceAxis`: a domain from zero to a 1-2-5 step, one unit
+  for the whole axis (`5k`, `1.00s`, `$0.02`), no repeated tick label, and
+  an axis width that fits the longest label.
 
 ## Components
 
@@ -442,11 +465,19 @@ columns, each with its own header (icon + name), stop/retry, and stats line.
 ## Accessibility
 
 - AA contrast for all text except the documented Text 4 disabled step.
+  `styles/contrast.test.tsx` measures every readable text token on every
+  ground in both themes and fails below 4.5:1.
+- Text 4 is for disabled controls only. A Text 4 class must sit behind a
+  disabled variant (`disabled:`, `aria-disabled:`, `data-[disabled]:`,
+  `group-disabled:`). Readable secondary text uses Text 3.
 - Visible focus for every interactive element (accent two-layer ring).
 - Full keyboard paths for every flow; roving focus in menus and pickers.
 - `aria-live="polite"` with debounced announcements for streaming responses.
-- 44px minimum touch targets on mobile; the model picker becomes a bottom
-  sheet under 640px.
+- 44px minimum touch targets below 768px (the `md` breakpoint); the model
+  picker becomes a bottom sheet under 640px. The primitives own the size
+  (`max-md:min-h-11`, and `max-md:min-w-11` on an icon-only control), so a
+  call site never adds it. Above 768px the compact sizes stay. A link inside
+  a sentence is exempt; a link in a list, a card, or a row is not.
 
 ## Implementation mapping
 
@@ -469,7 +500,10 @@ columns, each with its own header (icon + name), stop/retry, and stats line.
   excepted), `no-raw-colors`, `no-inline-styles`, `no-unknown-classes`, and
   `require-static-classes`. Files under `components/ui` are exempt from the
   restyle, arbitrary-value, and static-class rules, because that is where
-  the styling lives. Configuration is `console/.oxlintrc.json`.
+  the styling lives. Configuration is `console/.oxlintrc.json`. A local
+  plugin, `console/src/styles/lint-plugin.mjs`, adds
+  `starport/text-4-disabled-only` at warning level: it reports a Text 4 class
+  outside a disabled variant. It becomes an error when no call site trips it.
 - Classes compose through `cn` from the `cn` package, never through a
   template literal, so conditional classes stay static strings the lint and
   Tailwind can read. Siblings space through `flex gap-*` or `grid gap-*`,
@@ -481,10 +515,11 @@ columns, each with its own header (icon + name), stop/retry, and stats line.
   guidance. It is project-local so every agent that works on the console
   reads the same version. Update it with `npx skills update`.
 - Direction: the remaining hand-rolled controls (`Form` buttons and fields,
-  `Select`, `Pill`, `Card`, `LoadingFailed`) migrate to their shadcn
-  counterparts (`Button` with DESIGN radii, `Field`, `NativeSelect`,
-  `Badge`, `Card`, `Empty` and `Alert`) once each has a variant set tuned
-  to this document. That work is a proposed campaign in `docs/TASKS.md`,
+  `Select`, `Pill`, `Card`) migrate to their shadcn counterparts (`Button`
+  with DESIGN radii, `Field`, `NativeSelect`, `Badge`, `Card`) once each has
+  a variant set tuned to this document. The failed-read state has moved:
+  `QueryError` draws it on `Empty`, and `LoadFailed` is its inline alias
+  until the pages that import it move to `QueryError`. That work is a proposed campaign in `docs/TASKS.md`,
   not a call-site rewrite.
 - Fonts self-hosted as woff2 (latin, 400/500/600) via `@font-face`; no
   runtime font CDN.
