@@ -6,13 +6,13 @@ import (
 )
 
 // fullCatalogSlots bounds the tests that open the full embedded catalog at the
-// same time. Under the race detector, each one uses about one core and holds
-// several gigabytes. Two at a time raised the maximum resident set from 3.5 GB
-// to 5.8 GB at three CPUs, so the 3-core, 7 GB macOS runner runs them one at a
-// time. The width keeps two cores free for the race and garbage-collector work
-// and is at most 4: 1 at three CPUs, 2 at four CPUs, and 4 at six or more. The
-// width does not change with -parallel.
-var fullCatalogSlots = make(chan struct{}, min(max(runtime.GOMAXPROCS(0)-2, 1), 4))
+// same time. Under the race detector, each one uses about one core and adds
+// 0.5 GB to 3 GB to a peak footprint of about 7 GB. The width keeps one core
+// free for the race and garbage-collector work: 2 on the 3-core, 7 GB macOS
+// runner, and 3 on a 4-core, 16 GB runner. The width is at most 4, because
+// the speed gain per slot decreases and the memory increases. The width does
+// not change with -parallel.
+var fullCatalogSlots = make(chan struct{}, min(max(runtime.GOMAXPROCS(0)-1, 1), 4))
 
 // parallelFullCatalog runs a test that opens the full embedded catalog in
 // parallel with the other such tests, at most cap(fullCatalogSlots) at a time.
