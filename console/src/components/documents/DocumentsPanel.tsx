@@ -319,7 +319,23 @@ export function DocumentsPanel() {
           catalog’s declared page or token billing units. Input estimates exclude
           output and never determine the billed amount.
         </p>
-        <RecognitionPrices offerings={recognitionOfferings(models.data ?? [])} />
+        {/* A failed catalog read is not a catalog without recognition. */}
+        {models.data ? (
+          <RecognitionPrices offerings={recognitionOfferings(models.data)} />
+        ) : models.error ? (
+          models.error instanceof ApiError && models.error.needsKey ? (
+            <p className="text-sm text-text-3">{accessMessage(models.error, "models:read")}</p>
+          ) : (
+            <QueryError
+              what="the model catalog"
+              error={models.error}
+              onRetry={() => void models.refetch()}
+              variant="inline"
+            />
+          )
+        ) : (
+          enabled && <p className="text-sm text-text-3">Reading the catalog…</p>
+        )}
       </section>
     </div>
   );

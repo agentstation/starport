@@ -212,6 +212,16 @@ test.each(ROUTES)("with every read failing, %s names the failed read", async (pa
   expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
 });
 
+// A count stands for a read that answered. With the catalog read failed,
+// the models toolbar states no "0 of 0 models" beside the failure.
+test("with every read failing, the models list shows no count", async () => {
+  breakGateway();
+  openConsole("/models");
+
+  await waitFor(() => expect(couldNotLoad()).toBe(true));
+  expect(screen.queryByText(/ of .* models$/)).toBeNull();
+});
+
 // failGateway answers every gateway read with a server error and counts the
 // reads of each path.
 function failGateway() {
