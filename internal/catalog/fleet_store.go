@@ -183,6 +183,10 @@ func (s *FleetStore) Get(ctx context.Context, id string) (catalogs.Generation, e
 }
 
 // CommitPublication checks the original live grant and predecessor in one native transaction.
+// It reads and decodes a retained publication with the same head or generation
+// before it takes the maintenance lock, because that read can take longer than
+// the lock lifetime. Under the lock, it confirms the same retained entry before
+// it writes.
 func (s *FleetStore) CommitPublication(ctx context.Context, publication runtime.FleetPublication) (runtime.FleetHead, error) {
 	if err := publication.Validate(); err != nil {
 		return runtime.FleetHead{}, err
@@ -200,21 +204,27 @@ func (s *FleetStore) CommitPublication(ctx context.Context, publication runtime.
 	if err != nil {
 		return runtime.FleetHead{}, err
 	}
+	read, err := s.readCommitRetained(ctx, head, publication.Generation, encoded)
+	if err != nil {
+		return runtime.FleetHead{}, err
+	}
 	m, err := s.maintain(ctx)
 	if err != nil {
 		return runtime.FleetHead{}, err
 	}
 	defer m.finish()
 	if committed, ok := m.publication(head); ok {
-		prior, readErr := m.read(ctx, committed)
-		if readErr != nil {
-			return runtime.FleetHead{}, readErr
+		if read.receipt == nil {
+			// A concurrent commit selected this head after the read, as an
+			// identical retry does. This path writes nothing, so a comparison
+			// under the lock cannot write a value that the lock did not confirm.
+			if read.sameRequest, err = sameCommittedRequest(ctx, m, committed, encoded); err != nil {
+				return runtime.FleetHead{}, err
+			}
+		} else if err := m.confirmCommitRead(ctx, read.receipt); err != nil {
+			return runtime.FleetHead{}, err
 		}
-		original, marshalErr := json.Marshal(prior)
-		if marshalErr != nil {
-			return runtime.FleetHead{}, marshalErr
-		}
-		if bytes.Equal(original, encoded) {
+		if read.sameRequest {
 			return head, nil
 		}
 		return runtime.FleetHead{}, fleetStoreConflict("the retained receipt identifies a different request")
@@ -236,14 +246,11 @@ func (s *FleetStore) CommitPublication(ctx context.Context, publication runtime.
 		}
 		return runtime.FleetHead{}, err
 	}
-	if existing, ok := m.generation(head.GenerationID); ok {
-		prior, err := m.read(ctx, existing)
-		if err != nil {
+	if _, ok := m.generation(head.GenerationID); ok {
+		if err := m.confirmCommitRead(ctx, read.generation); err != nil {
 			return runtime.FleetHead{}, err
 		}
-		before, _ := json.Marshal(prior.Publication.Generation)
-		after, _ := json.Marshal(publication.Generation)
-		if !bytes.Equal(before, after) {
+		if !read.sameGeneration {
 			return runtime.FleetHead{}, fleetStoreConflict("the generation ID already identifies different content")
 		}
 	}
@@ -282,6 +289,88 @@ func (s *FleetStore) CommitPublication(ctx context.Context, publication runtime.
 		return runtime.FleetHead{}, fleetStoreConflict("the original live grant, maintenance lease, or exact predecessor changed")
 	}
 	return runtime.FleetHead{}, err
+}
+
+// fleetCommitRead holds the retained publications that a commit reads and
+// decodes before it takes the maintenance lock.
+type fleetCommitRead struct {
+	// receipt is the retained publication at the new head, as for a retry.
+	receipt     *fleetBlob
+	sameRequest bool
+	// generation is a retained publication with the same generation ID.
+	generation     *fleetBlob
+	sameGeneration bool
+}
+
+// readCommitRetained reads the retained publications that a commit compares
+// without the maintenance lock. A full read can take longer than the lock
+// lifetime under load, and an expired lock refuses the write. The commit
+// confirms each returned entry under the lock before it uses the comparison.
+func (s *FleetStore) readCommitRetained(ctx context.Context, head runtime.FleetHead, generation catalogs.Generation, encoded []byte) (fleetCommitRead, error) {
+	reader := &fleetMaintenance{owner: s}
+	if err := reader.load(ctx); err != nil {
+		return fleetCommitRead{}, err
+	}
+	var read fleetCommitRead
+	if committed, ok := reader.publication(head); ok {
+		same, err := sameCommittedRequest(ctx, reader, committed, encoded)
+		if err != nil {
+			return fleetCommitRead{}, err
+		}
+		read.receipt, read.sameRequest = &committed, same
+		return read, nil
+	}
+	if existing, ok := reader.generation(head.GenerationID); ok {
+		prior, err := readCommitPublication(ctx, reader, existing)
+		if err != nil {
+			return fleetCommitRead{}, err
+		}
+		before, _ := json.Marshal(prior.Publication.Generation)
+		after, _ := json.Marshal(generation)
+		read.generation, read.sameGeneration = &existing, bytes.Equal(before, after)
+	}
+	return read, nil
+}
+
+// sameCommittedRequest reports whether the retained publication at a head
+// holds the same encoded request.
+func sameCommittedRequest(ctx context.Context, reader *fleetMaintenance, committed fleetBlob, encoded []byte) (bool, error) {
+	prior, err := readCommitPublication(ctx, reader, committed)
+	if err != nil {
+		return false, err
+	}
+	original, err := json.Marshal(prior)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(original, encoded), nil
+}
+
+func readCommitPublication(ctx context.Context, reader *fleetMaintenance, blob fleetBlob) (runtime.FleetSnapshot, error) {
+	snapshot, err := reader.read(ctx, blob)
+	if errors.Is(err, storage.ErrNotFound) {
+		// A collection that started after the inventory read removed the publication.
+		return snapshot, fleetCommitReadChanged()
+	}
+	return snapshot, err
+}
+
+// confirmCommitRead confirms under the maintenance lock that a commit read the
+// same retained publication that the lock now protects. A publication that
+// the commit did not read, or one that changed after the read, refuses the commit.
+func (m *fleetMaintenance) confirmCommitRead(ctx context.Context, blob *fleetBlob) error {
+	if blob == nil {
+		return fleetCommitReadChanged()
+	}
+	err := m.confirmRetained(ctx, *blob)
+	if errors.Is(err, starmaperrors.ErrConflict) {
+		return fleetCommitReadChanged()
+	}
+	return err
+}
+
+func fleetCommitReadChanged() error {
+	return fleetStoreConflict("the retained publications changed during the commit read")
 }
 
 func (s *FleetStore) publicationKey(head runtime.FleetHead) string {
