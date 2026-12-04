@@ -56,6 +56,10 @@ describe("presets", () => {
       expect.stringContaining("Modelopenai/gpt-w"),
     ]);
     expect(rows[1]?.textContent).not.toContain("gpt-x");
+    // A plain table names its header cells as column headers (CPL-V27).
+    for (const header of within(dialog).getAllByRole("columnheader")) {
+      expect(header.getAttribute("scope")).toBe("col");
+    }
   });
 
   // A restore lands as a new head, so the confirmation names the head the
