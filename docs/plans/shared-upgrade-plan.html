@@ -1,0 +1,2120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared deployment upgrade</title>
+<!-- The plans skill owns this style block and the script block below.
+     A plan never edits them. An upgrade replaces each block whole. -->
+<style data-plans="2">
+  :root {
+    color-scheme: light dark;
+    --ink: #1a1e24; --muted: #5c6570; --line: #d8dde3; --soft: #f4f6f8;
+    --page: #ffffff; --accent: #2563eb; --hl: #e4ecfb;
+    --done: #15803d; --on-done: #ffffff;
+    --in-progress: #eab308; --on-in-progress: #1a1e24;
+    --blocked: #dc2626; --on-blocked: #ffffff;
+    --removed: #9ca3af; --on-removed: #1a1e24;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e5e9ee; --muted: #9aa4af; --line: #333a43; --soft: #1b2027;
+      --page: #11151a; --accent: #60a5fa; --hl: #1b2a40;
+      --done: #4ade80; --on-done: #1a1e24;
+      --in-progress: #facc15; --on-in-progress: #1a1e24;
+      --blocked: #f87171; --on-blocked: #1a1e24;
+      --removed: #6b7280; --on-removed: #ffffff;
+    }
+  }
+  /* A terminal plan is history: its status colors turn grey. The script
+     sets the class; :has() covers a page without the script. */
+  body.plan-frozen {
+    --done: var(--removed); --on-done: var(--on-removed);
+    --in-progress: var(--removed); --on-in-progress: var(--on-removed);
+    --blocked: var(--removed); --on-blocked: var(--on-removed); }
+  body:has(#status-line [data-plan-status^="complete"],
+    #status-line [data-plan-status^="superseded"],
+    #status-line [data-plan-status^="abandoned"]) {
+    --done: var(--removed); --on-done: var(--on-removed);
+    --in-progress: var(--removed); --on-in-progress: var(--on-removed);
+    --blocked: var(--removed); --on-blocked: var(--on-removed); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 1080px;
+    background: var(--page); color: var(--ink);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+      sans-serif;
+  }
+  a, a:visited { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
+    border-radius: 3px; }
+  /* Anchored targets clear the sticky plan bar and the ledger header. */
+  [id] { scroll-margin-top: calc(var(--pb-h, 0px) + 0.75rem); }
+  #ledger tbody tr[id] { scroll-margin-top:
+    calc(var(--pb-h, 0px) + var(--th-h, 2.4rem) + 0.5rem); }
+  tr:target > td, h2:target, h3:target, h4:target { background: var(--hl); }
+  [id^="task-"]:target > h2:first-child, [id^="task-"]:target > h3:first-child,
+  [id^="task-"]:target > h4:first-child { background: var(--hl); }
+  tr:target > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  h1 { font-size: 1.6rem; margin: 0 0 0.25rem; }
+  h2 { font-size: 1.15rem; margin: 2rem 0 0.5rem; border-bottom: 1px solid
+    var(--line); padding-bottom: 0.25rem; }
+  h3 { font-size: 1rem; margin: 1.25rem 0 0.4rem; }
+  code { background: var(--soft); border: 1px solid var(--line);
+    border-radius: 4px; padding: 0.05rem 0.35rem; font-size: 0.85em; }
+  pre { background: var(--soft); border: 1px solid var(--line);
+    border-radius: 6px; padding: 0.9rem 1rem; overflow-x: auto;
+    line-height: 1.45; }
+  pre code { background: none; border: none; padding: 0; }
+  blockquote { margin: 0.75rem 0; padding: 0.6rem 1rem; border-left: 3px
+    solid var(--accent); background: var(--soft); }
+  table { border-collapse: collapse; width: 100%; margin: 0.75rem 0;
+    font-size: 0.92rem; }
+  th, td { border: 1px solid var(--line); padding: 0.35rem 0.55rem;
+    text-align: left; vertical-align: top; overflow-wrap: break-word; }
+  th { background: var(--soft); }
+  /* Chrome lets break-word shrink an auto-layout column, so the label
+     column keeps whole words. */
+  th:first-child, td:first-child { overflow-wrap: normal; }
+  button, input, select { font: inherit; color: inherit; }
+  #status-line { color: var(--muted); font-size: 0.92rem; margin: 0 0 1rem; }
+  .lifecycle { margin: 0 0 1rem; padding: 0.6rem 0.9rem; border: 1px solid
+    var(--line); border-left: 4px solid var(--muted); border-radius: 4px;
+    background: var(--soft); }
+  /* Progress bar, left to right: done, in_progress, blocked, todo (the
+     empty track), then deferred, no-action, and rejected. */
+  .bar { display: flex; height: 0.9rem; border: 1px solid var(--muted);
+    border-radius: 999px; overflow: hidden; background: var(--soft); }
+  .bar > span { width: 0; height: 100%; }
+  .bar > span + span { box-shadow: inset 2px 0 0 var(--page); }
+  [data-seg="done"] { --seg: var(--done); }
+  [data-seg="in_progress"] { --seg: var(--in-progress); }
+  [data-seg="blocked"] { --seg: var(--blocked); }
+  [data-seg="todo"] { --seg: transparent; }
+  [data-seg="removed"] { --seg: var(--removed); }
+  .bar > span, .swatch { background-color: var(--seg);
+    print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .bar > [data-seg="blocked"], [data-seg="blocked"] .swatch,
+  .swatch[data-seg="blocked"] {
+    background-image: repeating-linear-gradient(135deg, transparent 0 4px,
+      rgb(255 255 255 / 0.45) 4px 6px); }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem;
+    list-style: none; margin: 0.5rem 0 0; padding: 0; font-size: 0.88rem; }
+  .legend li { display: flex; align-items: center; gap: 0.4rem; }
+  .swatch { display: inline-block; flex: none; width: 0.85rem;
+    height: 0.85rem; border: 1px solid var(--muted); border-radius: 3px; }
+  [data-seg="todo"] .swatch, .swatch[data-seg="todo"] {
+    background-color: var(--soft); }
+  .swatch[data-seg="unknown"] { background: none; border: 1.5px dashed
+    var(--blocked); }
+  /* A zero count stays readable; only its swatch fades. */
+  .legend .zero, .seg-group .zero { color: var(--muted); }
+  .legend .zero .swatch, .seg-group .zero .swatch { opacity: 0.35; }
+  .counts { color: var(--muted); font-size: 0.92rem; margin: 0.4rem 0 0; }
+  /* The percentage, the fraction, and the legend share the title row. */
+  .progress-head { display: flex; flex-wrap: wrap; align-items: baseline;
+    gap: 0.3rem 1.1rem; margin: 2rem 0 0.6rem; padding-bottom: 0.25rem;
+    border-bottom: 1px solid var(--line); }
+  .progress-head h2 { margin: 0; padding: 0; border: 0; }
+  .progress-head .pct { margin-left: 0.35rem; font-variant-numeric:
+    tabular-nums; }
+  .progress-head .frac { color: var(--muted); font-size: 0.88rem; }
+  .progress-head .legend { margin: 0; }
+  .legend button { display: inline-flex; align-items: center; gap: 0.4rem;
+    margin: -0.1rem -0.3rem; padding: 0.1rem 0.3rem; border: 1px solid
+    transparent; border-radius: 4px; background: none; cursor: pointer; }
+  .legend button:hover { background: var(--soft); border-color: var(--line); }
+  .legend button[aria-pressed="true"] { background: var(--hl);
+    border-color: var(--accent); }
+  .legend .unknown-btn { margin-left: -0.25rem; }
+  /* Phase progress, one small bar per phase. */
+  .phases { display: grid; grid-template-columns: repeat(auto-fill,
+    minmax(12.5rem, 1fr)); gap: 0.15rem 1rem; list-style: none;
+    margin: 0.6rem 0 0; padding: 0; font-size: 0.82rem; }
+  .phases button { display: grid; grid-template-columns: 4.25rem 1fr auto;
+    align-items: center; gap: 0.5rem; width: 100%; padding: 0.15rem 0.35rem;
+    border: 1px solid transparent; border-radius: 5px; background: none;
+    text-align: left; cursor: pointer; }
+  .phases button:hover { background: var(--soft); border-color: var(--line); }
+  .phases button[aria-pressed="true"] { background: var(--hl);
+    border-color: var(--accent); }
+  .phases .key { font-weight: 600; }
+  .phases .frac { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar.thin { height: 0.45rem; }
+  .bar.thin > span + span, .bar.mini > span + span {
+    box-shadow: inset 1px 0 0 var(--page); }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit,
+    minmax(280px, 1fr)); gap: 1rem; }
+  figure { margin: 0; border: 1px solid var(--line); border-radius: 8px;
+    padding: 0.75rem; background: var(--soft); }
+  figcaption { font-weight: 600; margin-bottom: 0.5rem; }
+  figure svg { max-width: 100%; height: auto; }
+  figure pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* The resume row that holds the next action. */
+  #current-resume-state tr.next > td:first-child { font-weight: 700;
+    box-shadow: inset 3px 0 0 var(--accent); }
+  .age { color: var(--muted); }
+  /* Ledger status tokens use the bar colors. */
+  tr[data-status] td:nth-child(3) code, .chip code { font-weight: 600; }
+  tr[data-status^="done"] td:nth-child(3) code,
+  .chip[data-status^="done"] code {
+    background: var(--done); color: var(--on-done); border-color: transparent; }
+  tr[data-status^="in_progress"] td:nth-child(3) code,
+  .chip[data-status^="in_progress"] code {
+    background: var(--in-progress); color: var(--on-in-progress);
+    border-color: transparent; }
+  tr[data-status^="blocked"] td:nth-child(3) code,
+  .chip[data-status^="blocked"] code {
+    background: var(--blocked); color: var(--on-blocked);
+    border-color: transparent; }
+  tr[data-status^="deferred"] td:nth-child(3) code,
+  tr[data-status^="no-action"] td:nth-child(3) code,
+  tr[data-status^="rejected"] td:nth-child(3) code,
+  .chip[data-status^="deferred"] code, .chip[data-status^="no-action"] code,
+  .chip[data-status^="rejected"] code {
+    background: var(--removed); color: var(--on-removed);
+    border-color: transparent; }
+  tr[data-status] td:nth-child(3) code, .chip code {
+    print-color-adjust: exact; -webkit-print-color-adjust: exact;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  /* A status outside the format counts as todo and shows a dashed mark. */
+  tr.unknown-status td:nth-child(3) code, .chip.unknown-status code {
+    outline: 1.5px dashed var(--blocked); outline-offset: 1px; }
+  .chip { margin-left: 0.5rem; font-size: 0.8rem; font-weight: 400;
+    text-decoration: none; vertical-align: 0.1em; white-space: nowrap; }
+  .chip:hover code { outline: 1px solid var(--accent); }
+  /* Ledger layout: fixed columns, a sticky header, clamped evidence. */
+  /* Fixed columns: long tokens may break anywhere. */
+  #ledger table, #execution-log table { table-layout: fixed; }
+  #ledger td, #execution-log td { overflow-wrap: anywhere; }
+  #ledger th:nth-child(1) { width: 6.5rem; }
+  #ledger th:nth-child(2) { width: 28%; }
+  #ledger th:nth-child(3) { width: 8.5rem; }
+  /* Collapsed borders stay behind a sticky cell, so the header slides
+     2px under the plan bar to close the gap. */
+  #ledger thead th { position: sticky; top: calc(var(--pb-h, 0px) - 2px);
+    z-index: 2; box-shadow: inset 0 -1px 0 var(--line); }
+  .ev.clamp:not(.open) { max-height: 6.2em; overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 55%, transparent);
+    mask-image: linear-gradient(#000 55%, transparent); }
+  .ev-all .ev.clamp { max-height: none; -webkit-mask-image: none;
+    mask-image: none; }
+  .ev-all .ev-toggle { display: none; }
+  .ev-toggle, .link-btn { padding: 0; border: 0; background: none;
+    color: var(--accent); font-size: 0.85rem; text-decoration: underline;
+    cursor: pointer; }
+  .ev-toggle { margin-top: 0.2rem; }
+  .filtered-out { display: none; }
+  /* Ledger toolbar. */
+  .ledger-tools { margin: 0.6rem 0 0.25rem; font-size: 0.86rem; }
+  .seg-group, .tool-row { display: flex; flex-wrap: wrap; align-items: center;
+    gap: 0.35rem 0.4rem; }
+  .tool-row { gap: 0.5rem 0.9rem; margin-top: 0.5rem; }
+  .tool { display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.2rem 0.6rem; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--page); cursor: pointer; white-space: nowrap; }
+  .tool:hover { border-color: var(--muted); }
+  .tool[aria-pressed="true"] { background: var(--hl); border-color:
+    var(--accent); font-weight: 600; }
+  .tool .n { color: var(--muted); font-variant-numeric: tabular-nums;
+    font-weight: 400; }
+  .tool[aria-pressed="true"] .n { color: inherit; }
+  .field { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .field > span { color: var(--muted); }
+  .field input, .field select { padding: 0.2rem 0.5rem; border: 1px solid
+    var(--line); border-radius: 6px; background: var(--page); }
+  .field input { width: 15rem; max-width: 52vw; }
+  .search { position: relative; }
+  .search kbd { position: absolute; right: 0.45rem; padding: 0 0.3rem;
+    border: 1px solid var(--line); border-radius: 3px; color: var(--muted);
+    font: 0.75rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+    pointer-events: none; }
+  .search input:focus + kbd, .search input:not(:placeholder-shown) + kbd {
+    display: none; }
+  .row-count { margin: 0 0 0 auto; color: var(--muted);
+    font-variant-numeric: tabular-nums; }
+  /* Sticky plan bar, built by the script from the page sections. */
+  .planbar { position: sticky; top: 0; z-index: 10; display: flex;
+    flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem;
+    margin: -2rem 0 1.25rem; padding: 0.45rem 0; background: var(--page);
+    border-bottom: 1px solid var(--line); font-size: 0.86rem; }
+  .pb-id { display: flex; align-items: center; gap: 0.65rem; min-width: 0;
+    flex: 1 1 18rem; }
+  .pb-title, .pb-title:visited { min-width: 0; overflow: hidden;
+    color: var(--ink); font-weight: 600; text-decoration: none;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .pb-title:hover { text-decoration: underline; }
+  .pb-id code { flex: none; }
+  .pb-progress { display: inline-flex; flex: none; align-items: center;
+    gap: 0.4rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bar.mini { width: 4.5rem; height: 0.5rem; }
+  .pb-upd { flex: none; color: var(--muted); white-space: nowrap; }
+  .pb-upd.aging::before { content: ""; display: inline-block; width: 0.5rem;
+    height: 0.5rem; margin-right: 0.35rem; border-radius: 50%;
+    background: var(--in-progress); }
+  .pb-upd.stale { padding: 0 0.45rem; border: 1px solid var(--blocked);
+    border-radius: 999px; color: var(--ink); }
+  .pb-nav { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
+  .pb-nav ul { display: flex; gap: 0.1rem; min-width: 0; margin: 0;
+    padding: 0; overflow-x: auto; list-style: none; scrollbar-width: none; }
+  .pb-nav a, .pb-nav a:visited, .pb-more > summary { display: block;
+    padding: 0.15rem 0.5rem; border-radius: 5px; color: var(--muted);
+    text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .pb-nav a:hover, .pb-more > summary:hover { background: var(--soft);
+    color: var(--ink); }
+  .pb-nav a[aria-current="true"], .pb-more.has-current > summary {
+    background: var(--soft); color: var(--ink); font-weight: 600; }
+  .pb-more { position: relative; }
+  .pb-more > summary { list-style: none; }
+  .pb-more > summary::-webkit-details-marker { display: none; }
+  .pb-more > summary::after { content: ""; display: inline-block;
+    margin-left: 0.35rem; border: 0.25rem solid transparent;
+    border-top-color: currentColor; vertical-align: -0.05rem; }
+  .pb-more ul { position: absolute; top: calc(100% + 0.35rem); right: 0;
+    display: block; min-width: 14rem; max-height: 60vh; padding: 0.3rem;
+    overflow-y: auto; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--page); box-shadow: 0 6px 20px rgb(0 0 0 / 0.14); }
+  /* Execution log columns: Action and Evidence share the rest. */
+  #execution-log th:nth-child(1) { width: 9.5rem; }
+  #execution-log th:nth-child(2) { width: 7rem; }
+  #execution-log td:nth-child(1) { white-space: nowrap; }
+  /* Narrow screens stack each ledger and log row. */
+  @media (max-width: 640px) {
+    body { padding: 1.25rem 0.9rem 3rem; }
+    .planbar { margin-top: -1.25rem; }
+    .pb-id { flex-basis: 100%; }
+    .pb-nav { flex-basis: 100%; }
+    .row-count { flex-basis: 100%; margin: 0; }
+    #ledger table, #ledger tbody, #execution-log table,
+    #execution-log tbody { display: block; }
+    #ledger thead, #execution-log thead { position: absolute; width: 1px;
+      height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    #ledger tbody tr, #execution-log tbody tr { display: grid;
+      grid-template-columns: minmax(0, 1fr) auto; gap: 0.2rem 0.6rem;
+      padding: 0.55rem 0.15rem; border-top: 1px solid var(--line); }
+    #ledger tbody tr.filtered-out { display: none; }
+    #ledger td, #execution-log td { padding: 0; border: 0; }
+    #ledger td:nth-child(1), #execution-log td:nth-child(1) {
+      grid-area: 1 / 1; font-weight: 600; }
+    #ledger td:nth-child(3), #execution-log td:nth-child(2) {
+      grid-area: 1 / 2; }
+    #ledger td:nth-child(2), #ledger td:nth-child(4),
+    #execution-log td:nth-child(3), #execution-log td:nth-child(4) {
+      grid-column: 1 / -1; }
+    #ledger td:nth-child(4):not(:empty)::before,
+    #execution-log td:nth-child(4):not(:empty)::before { content: "Evidence";
+      display: block; color: var(--muted); font-size: 0.75rem;
+      letter-spacing: 0.04em; text-transform: uppercase; }
+    tr:target { background: var(--hl); }
+  }
+  @page { margin: 0.7in 0.6in; size: letter; }
+  @media print {
+    :root {
+      --ink: #1a1e24; --muted: #5c6570; --line: #d8dde3; --soft: #f4f6f8;
+      --page: #ffffff; --accent: #2563eb; --hl: #e4ecfb;
+      --done: #15803d; --on-done: #ffffff;
+      --in-progress: #eab308; --on-in-progress: #1a1e24;
+      --blocked: #dc2626; --on-blocked: #ffffff;
+      --removed: #9ca3af; --on-removed: #1a1e24;
+    }
+    body { max-width: none; padding: 0; }
+    .planbar, .ledger-tools, .ev-toggle, .phases, .age {
+      display: none !important; }
+    .legend button[aria-pressed="true"] { background: none;
+      border-color: transparent; }
+    .ev.clamp { max-height: none !important; overflow: visible !important;
+      -webkit-mask-image: none !important; mask-image: none !important; }
+    #ledger tbody tr.filtered-out { display: table-row; }
+    #ledger thead th { position: static; }
+    /* Paper is narrow: smaller type and narrower fixed columns. */
+    html { font-size: 13px; }
+    body { font-size: 1rem; }
+    #ledger th:nth-child(1), #execution-log th:nth-child(2) { width: 5.5em; }
+    #ledger th:nth-child(2) { width: 22%; }
+    #ledger th:nth-child(3) { width: 7.5em; }
+    #execution-log th:nth-child(1) { width: 8.5em; }
+    thead { display: table-header-group; }
+  }
+</style>
+<script data-plans="2">
+  // Progress, the plan summary, and the page tools. The status ledger is
+  // the source of truth: every derived view reads data-status and the page.
+  document.addEventListener("DOMContentLoaded", function () {
+    // Each bare task status maps to one bar segment.
+    var segmentOf = { "done": "done", "in_progress": "in_progress",
+      "blocked": "blocked", "todo": "todo", "deferred": "removed",
+      "no-action": "removed", "rejected": "removed" };
+    var terminal = { "done": 1, "no-action": 1, "rejected": 1 };
+    var order = ["done", "in_progress", "blocked", "todo", "removed"];
+    var names = { "done": "Done", "in_progress": "In progress",
+      "blocked": "Blocked", "todo": "To do",
+      "removed": "Deferred, no-action, or rejected" };
+    var planTerminal = { "complete": 1, "superseded": 1, "abandoned": 1 };
+    var planNotes = {
+      "superseded": "Superseded. This plan is history, not a control plane.",
+      "complete": "Complete. Every row is terminal.",
+      "abandoned": "Abandoned. This plan is history, not a control plane.",
+      "draft": "Draft. Not an execution target.",
+      "proposed": "Proposed. Needs an owner decision.",
+      "deferred": "Deferred until its trigger." };
+    var own = Object.prototype.hasOwnProperty;
+    function text(node) {
+      return node ? node.textContent.replace(/\s+/g, " ").trim() : "";
+    }
+    function bare(value) { return String(value || "").split("(")[0].trim(); }
+    function newCounts() {
+      return { "done": 0, "in_progress": 0, "blocked": 0, "todo": 0,
+        "removed": 0 };
+    }
+    function el(tag, attrs, kids) {
+      var node = document.createElement(tag);
+      Object.keys(attrs || {}).forEach(function (key) {
+        if (key === "text") { node.textContent = attrs[key]; }
+        else if (key === "class") { node.className = attrs[key]; }
+        else { node.setAttribute(key, attrs[key]); }
+      });
+      (kids || []).forEach(function (kid) {
+        node.appendChild(typeof kid === "string" ?
+          document.createTextNode(kid) : kid);
+      });
+      return node;
+    }
+    function fillBar(bar, counts, total) {
+      bar.querySelectorAll("[data-seg]").forEach(function (seg) {
+        var n = counts[seg.getAttribute("data-seg")] || 0;
+        seg.style.width = total ? (n / total) * 100 + "%" : "0";
+      });
+    }
+    function makeBar(kind, counts, total) {
+      var bar = el("span", { "class": "bar " + kind, "aria-hidden": "true" });
+      order.forEach(function (key) {
+        bar.appendChild(el("span", { "data-seg": key }));
+      });
+      fillBar(bar, counts, total);
+      return bar;
+    }
+
+    // Read the ledger once. Phases exist only when an ID has a dot.
+    var rows = [].slice.call(
+      document.querySelectorAll("#ledger tbody tr[data-status]"));
+    var dotted = rows.some(function (row) { return row.id.indexOf(".") >= 0; });
+    var items = [], byId = {}, counts = newCounts(), closed = 0;
+    var running = [], blocked = [], unknown = [], phases = [], phaseOf = {};
+    rows.forEach(function (row) {
+      var status = bare(row.getAttribute("data-status"));
+      var known = own.call(segmentOf, status);
+      var item = { row: row, status: status, known: known,
+        seg: known ? segmentOf[status] : "todo", phase: "", hay: null };
+      var entry = { id: row.id, task: text(row.cells[1]),
+        status: text(row.cells[2]) };
+      counts[item.seg] += 1;
+      if (terminal[status]) { closed += 1; }
+      if (!known) { unknown.push(entry); }
+      if (status === "in_progress") { running.push(entry); }
+      if (status === "blocked") { blocked.push(entry); }
+      if (dotted) {
+        // NM2.4 is in NM2. NPC.5 is in NPC. Other IDs go to Other.
+        var match = /^[A-Z]+\d+/.exec(row.id) || /^([^.]+)\./.exec(row.id);
+        item.phase = match ? (match[1] || match[0]) : "Other";
+        var phase = phaseOf[item.phase];
+        if (!phase) {
+          phase = phaseOf[item.phase] = { key: item.phase, total: 0,
+            terminal: 0, counts: newCounts() };
+          phases.push(phase);
+        }
+        phase.total += 1;
+        phase.counts[item.seg] += 1;
+        if (terminal[status]) { phase.terminal += 1; }
+      }
+      items.push(item);
+      if (row.id) { byId[row.id] = item; }
+    });
+    // One phase is the whole plan, so it adds nothing.
+    if (phases.length < 2) {
+      phases = [];
+      items.forEach(function (item) { item.phase = ""; });
+    }
+    var total = rows.length;
+    // Round down, so 100% means that every row is terminal.
+    var pct = total ? Math.floor((closed / total) * 100) : 0;
+
+    var statusLine = document.getElementById("status-line");
+    var state = (statusLine && statusLine.querySelector("[data-plan-status]")) ||
+      document.querySelector("[data-plan-status]");
+    var planStatus = state ? bare(state.getAttribute("data-plan-status")) : "";
+    var frozen = own.call(planTerminal, planStatus);
+    if (frozen) { document.body.classList.add("plan-frozen"); }
+
+    // Render the progress section.
+    var progress = document.getElementById("progress");
+    var todoOnly = counts.todo - unknown.length;
+    if (progress) {
+      var summary = [];
+      progress.querySelectorAll(".bar > [data-seg]").forEach(function (seg) {
+        var key = seg.getAttribute("data-seg"), n = counts[key];
+        var label = names[key] + " " + n +
+          (key === "todo" && unknown.length ?
+            " (" + unknown.length + " unknown)" : "");
+        seg.style.width = total ? (n / total) * 100 + "%" : "0";
+        seg.title = label;
+        summary.push(label);
+      });
+      progress.querySelectorAll(".legend [data-seg]").forEach(function (item) {
+        var key = item.getAttribute("data-seg"), count = item.querySelector("b");
+        if (count) { count.textContent = key === "todo" ? todoOnly : counts[key]; }
+        if (!counts[key]) { item.classList.add("zero"); }
+        if (key === "todo" && unknown.length) {
+          item.appendChild(el("span", { "class": "unknown-n",
+            text: "+ " + unknown.length + " unknown" }));
+        }
+      });
+      var pctNode = progress.querySelector(".pct");
+      if (pctNode) {
+        pctNode.textContent = frozen ? "frozen at " + pct + "%" : pct + "%";
+      }
+      var frac = progress.querySelector(".frac");
+      if (frac) { frac.textContent = closed + " of " + total + " tasks terminal"; }
+      var mainBar = progress.querySelector(".bar");
+      if (mainBar) {
+        mainBar.setAttribute("aria-label", pct + "% terminal, " + closed +
+          " of " + total + " tasks. " + summary.join(", ") + ".");
+      }
+      // The line under the bar links each running, blocked, and unknown row.
+      var line = progress.querySelector(".counts");
+      if (line) {
+        line.textContent = "";
+        var linkRows = function (label, list) {
+          if (!list.length) { return; }
+          line.appendChild(document.createTextNode(
+            (line.childNodes.length ? " " : "") + label + ": "));
+          list.forEach(function (item, i) {
+            if (i) { line.appendChild(document.createTextNode(", ")); }
+            line.appendChild(el("a", { href: "#" + item.id, text: item.id }));
+          });
+          line.appendChild(document.createTextNode("."));
+        };
+        linkRows(frozen ? "Left in progress" : "In progress", running);
+        linkRows(frozen ? "Left blocked" : "Blocked", blocked);
+        linkRows("Unknown status, counted as to do", unknown);
+        if (!line.childNodes.length) {
+          line.textContent = "No task is in progress or blocked.";
+        }
+      }
+    }
+
+    // Read the resume state: the Updated stamp and the next action row.
+    var resume = document.getElementById("current-resume-state");
+    var stamp = /Updated:?\s*(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2}| UTC)?)/;
+    var updatedMatch = stamp.exec(text(resume));
+    var updated = updatedMatch ? updatedMatch[1] : "";
+    var next = "", nextRow = null;
+    if (resume) {
+      resume.querySelectorAll("tr").forEach(function (row) {
+        if (!nextRow && /^next action$/i.test(text(row.cells[0]))) {
+          nextRow = row;
+          next = text(row.cells[1]);
+        }
+      });
+    }
+    var lineText = text(statusLine);
+    if (!next) {
+      var fromLine = /Next action:\s*(.*)$/.exec(lineText);
+      next = fromLine ? fromLine[1] : "";
+    }
+
+    // A plans index loads this page in a hidden frame and reads this message.
+    if (window.parent !== window) {
+      var owner = /Owner:\s*(.+?)\s*(?:·|\.\s+[A-Z][A-Za-z ()]*:|\.?$)/
+        .exec(lineText);
+      var outcome = document.getElementById("outcome");
+      window.parent.postMessage({ type: "plan-summary", version: 2, summary: {
+        title: text(document.querySelector("h1")) || document.title,
+        status: planStatus, statusToken: text(state),
+        updated: updated, modified: document.lastModified,
+        owner: owner ? owner[1] : "",
+        outcome: outcome ? text(outcome.querySelector("blockquote")) : "",
+        nextAction: next,
+        total: total, terminal: closed, percent: pct, counts: counts,
+        inProgress: running, blocked: blocked, unknown: unknown,
+        phases: phases
+      } }, location.protocol === "file:" ? "*" : location.origin);
+      // A hidden frame needs only the message. Build the tools on display.
+      // A frame that shows later gets no resize event, so watch the root.
+      if (!window.innerWidth) {
+        var started = false, watcher = null;
+        var start = function () {
+          if (started || !window.innerWidth) { return; }
+          started = true;
+          window.removeEventListener("resize", start);
+          if (watcher) { watcher.disconnect(); }
+          enhance();
+        };
+        if ("ResizeObserver" in window) {
+          watcher = new ResizeObserver(start);
+          watcher.observe(document.documentElement);
+        }
+        window.addEventListener("resize", start);
+        return;
+      }
+    }
+    enhance();
+
+    // Everything below adds navigation and filters. Without the script the
+    // page is complete; print hides these tools and undoes the clamps.
+    function enhance() {
+      var root = document.documentElement;
+      var ledger = document.getElementById("ledger");
+      var tasks = {};
+      document.querySelectorAll("[id^='task-']").forEach(function (node) {
+        tasks[node.id.slice(5)] = node;
+      });
+      var DAY = 86400000;
+      var updatedAt = (function () {
+        if (!updated) { return NaN; }
+        var v = updated.replace(/ UTC$/, "Z").replace(" ", "T");
+        if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { v += "T00:00Z"; }
+        return Date.parse(v);
+      })();
+      var ageMs = Date.now() - updatedAt;
+      function ago(ms) {
+        var minutes = Math.round(ms / 60000);
+        if (minutes < 60) { return minutes + " min"; }
+        if (minutes < 2880) { return Math.round(minutes / 60) + " h"; }
+        return Math.round(minutes / 1440) + " d";
+      }
+      var hasAge = !isNaN(updatedAt) && ageMs >= 0;
+
+      // Lifecycle banner for every plan that is not active.
+      if (statusLine && planStatus && planStatus !== "active") {
+        var note = el("p", { "class": "lifecycle", role: "note" });
+        var sentence = planNotes[planStatus] ||
+          "Unknown plan status: " + text(state) + ".";
+        var dot = sentence.indexOf(". ");
+        note.appendChild(el("strong", { text: dot > 0 ?
+          sentence.slice(0, dot + 1) : sentence }));
+        if (dot > 0) { note.appendChild(document.createTextNode(sentence.slice(dot + 1))); }
+        var successor = null, qualifier = (/\(([^)]*)\)/.exec(
+          state.getAttribute("data-plan-status") + text(state)) || [])[1];
+        statusLine.querySelectorAll("a").forEach(function (link) {
+          var before = link.previousSibling ? link.previousSibling.textContent : "";
+          if (!successor && (/Successor:?\s*$/.test(before) ||
+            (qualifier && (link.getAttribute("href") || "").indexOf(qualifier) >= 0))) {
+            successor = link;
+          }
+        });
+        if (successor && planStatus === "superseded") {
+          note.appendChild(document.createTextNode(" Read "));
+          note.appendChild(successor.cloneNode(true));
+          note.appendChild(document.createTextNode("."));
+        }
+        statusLine.parentNode.insertBefore(note, statusLine.nextSibling);
+      }
+
+      // Resume state: mark the next action and show the stamp's age.
+      if (nextRow) { nextRow.classList.add("next"); }
+      if (resume && hasAge) {
+        var walker = document.createTreeWalker(resume, NodeFilter.SHOW_TEXT);
+        for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+          var hit = stamp.exec(node.data);
+          if (hit) {
+            node.splitText(hit.index + hit[0].length);
+            node.parentNode.insertBefore(el("span", { "class": "age",
+              text: " (" + ago(ageMs) + " ago)" }), node.nextSibling);
+            break;
+          }
+        }
+      }
+
+      // Ledger rows: unknown marks, links to task bodies, evidence clamps.
+      var clamps = [];
+      items.forEach(function (item) {
+        var row = item.row, cells = row.cells;
+        if (!item.known) {
+          row.classList.add("unknown-status");
+          var code = cells[2] && cells[2].querySelector("code");
+          if (code) {
+            code.title = item.status + " is not a task status. It counts as to do.";
+          }
+        }
+        if (cells[0] && tasks[row.id] && !cells[0].querySelector("a")) {
+          var link = el("a", { href: "#task-" + row.id });
+          while (cells[0].firstChild) { link.appendChild(cells[0].firstChild); }
+          cells[0].appendChild(link);
+        }
+        var cell = cells[3];
+        if (!cell) { return; }
+        var words = cell.textContent.split(/\s+/).filter(Boolean).length;
+        // Short cells never clamp, so only long ones are measured.
+        if (words < 36) { return; }
+        var wrap = el("div", { "class": "ev clamp", id: "ev-" + row.id });
+        while (cell.firstChild) { wrap.appendChild(cell.firstChild); }
+        var toggle = el("button", { type: "button", "class": "ev-toggle",
+          "aria-expanded": "false", "aria-controls": wrap.id, hidden: "" });
+        var clamp = { row: row, wrap: wrap, button: toggle, open: false,
+          label: "Show all (" + words.toLocaleString("en") + " words)" };
+        toggle.textContent = clamp.label;
+        toggle.addEventListener("click", function () { setOpen(clamp, !clamp.open); });
+        cell.appendChild(wrap);
+        cell.appendChild(toggle);
+        clamps.push(clamp);
+      });
+      function setOpen(clamp, open) {
+        clamp.open = open;
+        clamp.wrap.classList.toggle("open", open);
+        clamp.button.setAttribute("aria-expanded", String(open));
+        clamp.button.textContent = open ? "Show less" : clamp.label;
+        if (!open && clamp.button.getBoundingClientRect().top < 0) {
+          clamp.row.scrollIntoView();
+        }
+      }
+
+      // Task bodies: a status chip that links back to the ledger row.
+      Object.keys(tasks).forEach(function (id) {
+        var item = byId[id], body = tasks[id];
+        if (!item) { return; }
+        var heading = /^H[1-6]$/.test(body.tagName) ? body :
+          body.querySelector("h2, h3, h4, h5, h6");
+        var token = text(item.row.cells[2]) || item.status;
+        var chip = el("a", { "class": "chip" + (item.known ? "" : " unknown-status"),
+          href: "#" + id, "data-status": item.row.getAttribute("data-status"),
+          title: "Ledger row " + id + ": " + token,
+          "aria-label": "Ledger row " + id + ", status " + token },
+          [el("code", { text: token })]);
+        if (heading) { heading.appendChild(chip); }
+        else { body.insertBefore(chip, body.firstChild); }
+      });
+
+      // Execution log: link each Item token that names a ledger row.
+      document.querySelectorAll("#execution-log table tbody tr").forEach(function (row) {
+        var cell = row.cells[1];
+        if (!cell) { return; }
+        var walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        var found = [];
+        for (var n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!(n.parentNode.closest && n.parentNode.closest("a"))) { found.push(n); }
+        }
+        found.forEach(function (textNode) {
+          var source = textNode.data, last = 0, frag = null, m;
+          var token = /[A-Za-z][A-Za-z0-9]*(?:[.-][A-Za-z0-9]+)*/g;
+          while ((m = token.exec(source))) {
+            if (!own.call(byId, m[0])) { continue; }
+            frag = frag || document.createDocumentFragment();
+            frag.appendChild(document.createTextNode(source.slice(last, m.index)));
+            frag.appendChild(el("a", { href: "#" + m[0], text: m[0] }));
+            last = m.index + m[0].length;
+          }
+          if (!frag) { return; }
+          frag.appendChild(document.createTextNode(source.slice(last)));
+          textNode.parentNode.replaceChild(frag, textNode);
+        });
+      });
+
+      // Filter state lives in the query string; the hash stays for rows.
+      var view = { status: "all", q: "", phase: "" };
+      var filterKeys = ["all", "done", "in_progress", "blocked", "todo",
+        "removed", "unknown"];
+      try {
+        var params = new URLSearchParams(location.search);
+        if (filterKeys.indexOf(params.get("status")) > 0) {
+          view.status = params.get("status");
+        }
+        view.q = (params.get("q") || "").trim();
+        if (own.call(phaseOf, params.get("phase"))) { view.phase = params.get("phase"); }
+      } catch (e) { /* An old browser keeps the default view. */ }
+      var pressers = [];
+
+      // Progress: legend items and phase rows become ledger filters.
+      if (progress && ledger) {
+        progress.querySelectorAll(".legend li[data-seg]").forEach(function (li) {
+          var key = li.getAttribute("data-seg");
+          var extra = li.querySelector(".unknown-n");
+          if (extra) { li.removeChild(extra); }
+          var button = el("button", { type: "button", "data-filter": key,
+            "aria-pressed": "false",
+            title: "Show " + names[key].toLowerCase() + " rows in the ledger" });
+          while (li.firstChild) { button.appendChild(li.firstChild); }
+          li.appendChild(button);
+          pressers.push(button);
+          if (extra) {
+            var more = el("button", { type: "button", "class": "unknown-btn",
+              "data-filter": "unknown", "aria-pressed": "false",
+              title: "Show rows with a status outside the format" }, [extra]);
+            li.appendChild(more);
+            pressers.push(more);
+          }
+        });
+        if (phases.length) {
+          var list = el("ul", { "class": "phases", "aria-label": "Phase progress" });
+          phases.forEach(function (phase) {
+            var button = el("button", { type: "button", "data-phase": phase.key,
+              "aria-pressed": "false",
+              "aria-label": phase.key + ": " + phase.terminal + " of " +
+                phase.total + " terminal, " + phase.counts.in_progress +
+                " in progress, " + phase.counts.blocked + " blocked" },
+              [el("span", { "class": "key", text: phase.key }),
+                makeBar("thin", phase.counts, phase.total),
+                el("span", { "class": "frac", text: phase.terminal + "/" + phase.total })]);
+            list.appendChild(el("li", {}, [button]));
+            pressers.push(button);
+          });
+          var anchor = progress.querySelector(".counts");
+          progress.insertBefore(list, anchor && anchor.parentNode === progress ?
+            anchor : null);
+        }
+      }
+
+      // Ledger toolbar.
+      var tools = null, search = null, phaseSelect = null, rowCount = null;
+      var clearButton = null, expandButton = null;
+      if (ledger && rows.length) {
+        var filterCounts = { all: total, todo: todoOnly, unknown: unknown.length };
+        var group = el("div", { "class": "seg-group", role: "group",
+          "aria-label": "Filter rows by status" });
+        ["all"].concat(order, unknown.length ? ["unknown"] : []).forEach(function (key) {
+          var n = own.call(filterCounts, key) ? filterCounts[key] : counts[key];
+          var label = key === "all" ? "All" : key === "unknown" ? "Unknown" :
+            key === "removed" ? "Deferred, no-action, rejected" : names[key];
+          var kids = key === "all" ? [] :
+            [el("span", { "class": "swatch", "data-seg": key, "aria-hidden": "true" })];
+          var button = el("button", { type: "button", "class": "tool" +
+            (n ? "" : " zero"), "data-filter": key, "aria-pressed": "false" },
+            kids.concat([label + " ", el("span", { "class": "n", text: String(n) })]));
+          group.appendChild(button);
+          pressers.push(button);
+        });
+        search = el("input", { type: "search", placeholder: "Search ledger",
+          autocomplete: "off", spellcheck: "false", "aria-keyshortcuts": "/" });
+        var row = el("div", { "class": "tool-row" }, [
+          el("label", { "class": "field search" },
+            [el("span", { text: "Search" }), search, el("kbd", { text: "/" })])]);
+        if (phases.length) {
+          phaseSelect = el("select", {}, [el("option", { value: "", text: "All phases" })]);
+          phases.forEach(function (phase) {
+            phaseSelect.appendChild(el("option", { value: phase.key,
+              text: phase.key + " (" + phase.terminal + "/" + phase.total + ")" }));
+          });
+          row.appendChild(el("label", { "class": "field" },
+            [el("span", { text: "Phase" }), phaseSelect]));
+        }
+        if (clamps.length) {
+          expandButton = el("button", { type: "button", "class": "tool",
+            "aria-pressed": "false", text: "Expand all evidence" });
+          row.appendChild(expandButton);
+        }
+        clearButton = el("button", { type: "button", "class": "link-btn",
+          text: "Clear filters", hidden: "" });
+        rowCount = el("p", { "class": "row-count", role: "status",
+          "aria-live": "polite" });
+        row.appendChild(clearButton);
+        row.appendChild(rowCount);
+        tools = el("div", { "class": "ledger-tools" }, [group, row]);
+        var table = ledger.querySelector("table");
+        if (table) { table.parentNode.insertBefore(tools, table); }
+
+        var timer = 0;
+        search.addEventListener("input", function () {
+          clearTimeout(timer);
+          timer = setTimeout(function () { view.q = search.value.trim(); apply(); }, 120);
+        });
+        search.addEventListener("keydown", function (event) {
+          if (event.key !== "Escape") { return; }
+          event.preventDefault();
+          if (search.value) { search.value = ""; view.q = ""; apply(); }
+          else { search.blur(); }
+        });
+        if (phaseSelect) {
+          phaseSelect.addEventListener("change", function () {
+            view.phase = phaseSelect.value; apply();
+          });
+        }
+        if (expandButton) {
+          expandButton.addEventListener("click", function () {
+            var on = !ledger.classList.contains("ev-all");
+            ledger.classList.toggle("ev-all", on);
+            expandButton.setAttribute("aria-pressed", String(on));
+            if (!on) { measure(); }
+          });
+        }
+        clearButton.addEventListener("click", function () {
+          view = { status: "all", q: "", phase: "" };
+          apply();
+          search.focus();
+        });
+      }
+      pressers.forEach(function (button) {
+        button.addEventListener("click", function () {
+          var key = button.getAttribute("data-filter");
+          var phase = button.getAttribute("data-phase");
+          if (key) { view.status = view.status === key && key !== "all" ? "all" : key; }
+          if (phase) { view.phase = view.phase === phase ? "" : phase; }
+          apply();
+          // Legend and phase buttons sit above the ledger: go to it.
+          if (!button.closest(".ledger-tools")) { ledger.scrollIntoView(); }
+        });
+      });
+
+      function matches(item) {
+        var want = view.status;
+        if (want === "unknown" && item.known) { return false; }
+        if (want === "todo" && (!item.known || item.seg !== "todo")) { return false; }
+        if (want !== "all" && want !== "unknown" && want !== "todo" &&
+          item.seg !== want) { return false; }
+        if (view.phase && item.phase !== view.phase) { return false; }
+        if (!view.q) { return true; }
+        item.hay = item.hay || item.row.textContent.toLowerCase();
+        return view.q.toLowerCase().split(/\s+/).every(function (word) {
+          return item.hay.indexOf(word) >= 0;
+        });
+      }
+      function apply() {
+        var shown = 0;
+        items.forEach(function (item) {
+          var ok = matches(item);
+          item.row.classList.toggle("filtered-out", !ok);
+          if (ok) { shown += 1; }
+        });
+        pressers.forEach(function (button) {
+          var key = button.getAttribute("data-filter");
+          var phase = button.getAttribute("data-phase");
+          button.setAttribute("aria-pressed", String(key ? view.status === key :
+            view.phase === phase));
+        });
+        var filtered = view.status !== "all" || view.q || view.phase;
+        if (search && search.value.trim() !== view.q) { search.value = view.q; }
+        if (phaseSelect) { phaseSelect.value = view.phase; }
+        if (clearButton) { clearButton.hidden = !filtered; }
+        if (rowCount) {
+          rowCount.textContent = !filtered ? "Showing all " + total + " rows." :
+            shown ? "Showing " + shown + " of " + total + " rows." :
+            "No row matches. " + total + " rows hidden.";
+        }
+        try {
+          var query = new URLSearchParams(location.search);
+          [["status", view.status === "all" ? "" : view.status],
+            ["q", view.q], ["phase", view.phase]].forEach(function (pair) {
+            if (pair[1]) { query.set(pair[0], pair[1]); } else { query.delete(pair[0]); }
+          });
+          var qs = query.toString();
+          history.replaceState(history.state, "",
+            (qs ? "?" + qs : location.pathname) + location.hash);
+        } catch (e) { /* The view still works without the URL. */ }
+      }
+
+      // A link to a hidden row clears the filter first.
+      function reveal(id) {
+        var target = id && document.getElementById(id);
+        if (!target) { return null; }
+        var row = target.closest && target.closest("#ledger tbody tr");
+        if (row && row.classList.contains("filtered-out")) {
+          view = { status: "all", q: "", phase: "" };
+          apply();
+        }
+        clamps.forEach(function (clamp) {
+          if (clamp.wrap.contains(target) && !clamp.open) { setOpen(clamp, true); }
+        });
+        return target;
+      }
+      function hashId() {
+        try { return decodeURIComponent(location.hash.slice(1)); }
+        catch (e) { return location.hash.slice(1); }
+      }
+
+      // Sticky plan bar built from the top-level sections.
+      var sections = [].slice.call(document.querySelectorAll("section[id]"))
+        .filter(function (section) {
+          return !section.parentNode.closest("section[id]") &&
+            section.querySelector("h2");
+        });
+      var primary = { "progress": "Progress", "current-resume-state": "Resume",
+        "ledger": "Ledger", "tasks": "Tasks", "execution-log": "Log" };
+      var navLinks = [];
+      var planbar = el("div", { "class": "planbar" });
+      var heading = document.querySelector("h1");
+      var idBox = el("div", { "class": "pb-id" }, [
+        el("a", { "class": "pb-title",
+          href: document.getElementById("overview") ? "#overview" : "#",
+          title: "Back to the top", text: text(heading) || document.title })]);
+      if (planStatus) {
+        idBox.appendChild(el("code", { title: "Plan status: " + text(state),
+          text: planStatus }));
+      }
+      if (total) {
+        idBox.appendChild(el("span", { "class": "pb-progress",
+          title: closed + " of " + total + " tasks terminal" },
+          [makeBar("mini", counts, total), pct + "%"]));
+      }
+      if (hasAge) {
+        var days = ageMs / DAY;
+        // Only an active plan goes stale: other states wait by design.
+        var live = planStatus === "active" || !planStatus;
+        var tier = !live ? "" : days >= 7 ? " stale" : days >= 3 ? " aging" : "";
+        idBox.appendChild(el("span", { "class": "pb-upd" + tier,
+          title: "Updated: " + updated,
+          text: tier === " stale" ? "Stale · " + Math.floor(days) + " d" :
+            "Updated " + ago(ageMs) + " ago" }));
+      }
+      planbar.appendChild(idBox);
+      var nav = el("nav", { "class": "pb-nav", "aria-label": "Plan sections" });
+      var mainList = el("ul"), moreList = el("ul");
+      sections.forEach(function (section) {
+        var label = primary[section.id] || text(section.querySelector("h2"));
+        var link = el("a", { href: "#" + section.id, "data-section": section.id,
+          text: label });
+        (primary[section.id] ? mainList : moreList).appendChild(el("li", {}, [link]));
+        navLinks.push(link);
+      });
+      nav.appendChild(mainList);
+      var more = null;
+      if (moreList.children.length) {
+        more = el("details", { "class": "pb-more" },
+          [el("summary", { text: "More" }), moreList]);
+        nav.appendChild(more);
+      }
+      if (sections.length) { planbar.appendChild(nav); }
+      document.body.insertBefore(planbar, document.body.firstChild);
+
+      // One read pass, then one write pass: no layout thrash.
+      function measure() {
+        if (ledger && ledger.classList.contains("ev-all")) { return; }
+        var live = clamps.filter(function (clamp) {
+          return !clamp.open && !clamp.row.classList.contains("filtered-out");
+        });
+        live.forEach(function (clamp) { clamp.wrap.classList.add("clamp"); });
+        var over = live.map(function (clamp) {
+          return clamp.wrap.scrollHeight > clamp.wrap.clientHeight + 2;
+        });
+        live.forEach(function (clamp, i) {
+          clamp.wrap.classList.toggle("clamp", over[i]);
+          clamp.button.hidden = !over[i];
+        });
+      }
+      function sizes() {
+        var thead = ledger && ledger.querySelector("thead");
+        var barHeight = planbar.offsetHeight;
+        var headHeight = thead ? thead.offsetHeight : 0;
+        root.style.setProperty("--pb-h", barHeight + "px");
+        if (headHeight) { root.style.setProperty("--th-h", headHeight + "px"); }
+        return barHeight;
+      }
+      measure();
+      var barHeight = sizes();
+      apply();
+      var initial = reveal(hashId());
+      if (initial) { initial.scrollIntoView(); }
+
+      var width = window.innerWidth, resizeTimer = 0;
+      window.addEventListener("resize", function () {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function () {
+          sizes();
+          if (window.innerWidth !== width) { width = window.innerWidth; measure(); }
+        }, 200);
+      });
+
+      // Mark the section in view.
+      if ("IntersectionObserver" in window && sections.length) {
+        var seen = {};
+        var observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            seen[entry.target.id] = entry.isIntersecting;
+          });
+          var current = "";
+          for (var i = 0; i < sections.length; i += 1) {
+            if (seen[sections[i].id]) { current = sections[i].id; break; }
+          }
+          navLinks.forEach(function (link) {
+            if (link.getAttribute("data-section") === current) {
+              link.setAttribute("aria-current", "true");
+            } else { link.removeAttribute("aria-current"); }
+          });
+          if (more) {
+            more.classList.toggle("has-current",
+              !!more.querySelector("[aria-current]"));
+          }
+        }, { rootMargin: "-" + (barHeight + 8) + "px 0px -55% 0px" });
+        sections.forEach(function (section) { observer.observe(section); });
+      }
+
+      // Keyboard and link handling.
+      document.addEventListener("click", function (event) {
+        var link = event.target.closest && event.target.closest("a[href^='#']");
+        if (more && more.open && !more.contains(event.target)) { more.open = false; }
+        if (!link) { return; }
+        if (more && more.contains(link)) { more.open = false; }
+        var id = link.getAttribute("href").slice(1);
+        try { id = decodeURIComponent(id); } catch (e) { /* Keep the raw id. */ }
+        reveal(id);
+      }, true);
+      window.addEventListener("hashchange", function () {
+        var target = reveal(hashId());
+        if (target) { target.scrollIntoView(); }
+      });
+      document.addEventListener("keydown", function (event) {
+        var field = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) ||
+          event.target.isContentEditable;
+        if (event.key === "Escape" && more && more.open) {
+          more.open = false;
+          more.querySelector("summary").focus();
+        } else if (event.key === "/" && search && !field && !event.ctrlKey &&
+          !event.metaKey && !event.altKey) {
+          event.preventDefault();
+          search.focus();
+          search.select();
+        }
+      });
+    }
+  });
+</script>
+</head>
+<body>
+
+<header id="overview">
+  <h1>Shared deployment upgrade</h1>
+  <p id="status-line">
+    Status: <code data-plan-status="active">active</code> ·
+    Owner: this plan ·
+    Created: 2026-12-02 ·
+    Baseline: main @ 2d3b5d77 ·
+    Proof root: <code>proof/shared-upgrade/</code> ·
+    Next action: see <a href="#current-resume-state">Current resume state</a>
+  </p>
+
+  <!-- Progress comes first. The script computes it from the ledger. -->
+  <section id="progress">
+    <div class="progress-head">
+      <h2>Progress <span class="pct"></span></h2>
+      <span class="frac"></span>
+      <ul class="legend">
+        <li data-seg="done"><span class="swatch" aria-hidden="true"></span>Done <b></b></li>
+        <li data-seg="in_progress"><span class="swatch" aria-hidden="true"></span>In progress <b></b></li>
+        <li data-seg="blocked"><span class="swatch" aria-hidden="true"></span>Blocked <b></b></li>
+        <li data-seg="todo"><span class="swatch" aria-hidden="true"></span>To do <b></b></li>
+        <li data-seg="removed"><span class="swatch" aria-hidden="true"></span>Deferred, no-action, or rejected <b></b></li>
+      </ul>
+    </div>
+    <div class="bar" role="img" aria-label="Progress appears when the page loads.">
+      <span data-seg="done"></span><span data-seg="in_progress"></span><span data-seg="blocked"></span><span data-seg="todo"></span><span data-seg="removed"></span>
+    </div>
+    <p class="counts">Progress appears here when the page loads. The status
+      ledger below is the source of truth.</p>
+  </section>
+
+  <section id="current-resume-state">
+    <h2>Current resume state</h2>
+    <p>Updated: 2026-12-03T16:00Z.</p>
+    <table>
+      <thead><tr><th>Field</th><th>Current state</th></tr></thead>
+      <tbody>
+        <tr><td>Next action</td><td>Wave 2 runs. When each lane reports, the lead reviews it, runs the pre-PR review, and opens its pull request. Then <a href="#SU5">SU5</a> composes the steps and converters, and <a href="#SU9">SU9</a> adds the command.</td></tr>
+        <tr><td>In progress</td><td>Wave 1 is in review: <a href="#SU1">SU1</a> with <a href="#SU0">SU0</a> (#564), <a href="#SU2">SU2</a> (#565), <a href="#SU3">SU3</a> (#566), and <a href="#SU7">SU7</a> (#567). Wave 2 started 2026-12-03: <a href="#SU4a">SU4a</a>, <a href="#SU4b">SU4b</a>, <a href="#SU4c">SU4c</a>, <a href="#SU4d">SU4d</a>, <a href="#SU6">SU6</a>, <a href="#SU7b">SU7b</a>, <a href="#SU8">SU8</a>, and <a href="#SU10">SU10</a> (stacked on <code>codex/su3-sql-source</code>). Each lane writes only its own files and its own proof file. The lead owns this ledger.</td></tr>
+        <tr><td>Worktree</td><td>Each lane uses <code>.worktrees/&lt;branch suffix&gt;</code>. The plan itself is on <code>codex/upgrade-design</code>.</td></tr>
+        <tr><td>Verification</td><td>Wave 1: H3 and H6 confirmed (census). The fixture builder gives the same digest on two runs. The lead ran the <code>internal/upgrade</code> and <code>UpgradeNamespace</code> service tests against a separate PostgreSQL and Valkey: 40 pass, 0 skip. The pre-PR review of each wave-1 branch is clean.</td></tr>
+        <tr><td>Running processes</td><td>The wave-2 lanes. Each uses its own compose project and ports.</td></tr>
+        <tr><td>Required reads</td><td><a href="#design">Design</a>, <a href="#contract">Upgrade contract</a>, <a href="#invariants">Invariants</a>, the census in <code>proof/shared-upgrade/census.md</code>, and the task block of each task you start. Where the census and a task block differ, the census wins.</td></tr>
+        <tr><td>Unresolved</td><td>None of Q1–Q7. Q3 and Q4 use the lead defaults; the owner can change them before SU9.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="outcome">
+    <h2>Outcome</h2>
+    <blockquote>
+      An operator upgrades a fenced shared deployment of v1.2.0 or v1.2.1
+      (PostgreSQL, standalone Valkey, and a file store) in place to the
+      current release with one resumable command. The command recognizes
+      the source release, runs ordered idempotent steps on the same stores,
+      and opens the deployment only after the unchanged normal capture check
+      passes on the upgraded stores. Until that approval, a rollback returns
+      the stores to a state that v1.2.1 runs on. Later releases add a source
+      by adding one path to the same contract. CI proves the upgrade with
+      PostgreSQL and Valkey fixtures that the v1.2.1 binary writes.
+    </blockquote>
+  </section>
+
+  <section id="architecture">
+    <h2>Architecture</h2>
+    <div class="pair">
+      <figure>
+        <figcaption>Before</figcaption>
+        <svg viewBox="0 0 320 170" role="img" aria-label="Before: v1.2.1 stores have no path to the current gateway">
+          <rect x="10" y="10" width="140" height="150" rx="8" fill="none" stroke="currentColor"/>
+          <text x="80" y="34" text-anchor="middle" fill="currentColor">v1.2.1 stores</text>
+          <text x="80" y="62" text-anchor="middle" fill="currentColor">SQL 0001–0007</text>
+          <text x="80" y="84" text-anchor="middle" fill="currentColor">no recovery record</text>
+          <text x="80" y="106" text-anchor="middle" fill="currentColor">unprefixed Valkey</text>
+          <text x="80" y="128" text-anchor="middle" fill="currentColor">no file layout receipt</text>
+          <rect x="170" y="10" width="140" height="150" rx="8" fill="none" stroke="currentColor"/>
+          <text x="240" y="34" text-anchor="middle" fill="currentColor">current gateway</text>
+          <text x="240" y="62" text-anchor="middle" fill="currentColor">migrates SQL,</text>
+          <text x="240" y="84" text-anchor="middle" fill="currentColor">then refuses</text>
+          <text x="240" y="118" text-anchor="middle" fill="currentColor">capture refuses</text>
+          <text x="240" y="140" text-anchor="middle" fill="currentColor">(no closed record)</text>
+        </svg>
+      </figure>
+      <figure>
+        <figcaption>After</figcaption>
+        <svg viewBox="0 0 320 170" role="img" aria-label="After: the upgrade path converts the same stores and the recovery owner approves them">
+          <defs>
+            <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <rect x="10" y="10" width="140" height="150" rx="8" fill="none" stroke="currentColor"/>
+          <text x="80" y="34" text-anchor="middle" fill="currentColor">internal/upgrade</text>
+          <text x="80" y="58" text-anchor="middle" fill="currentColor">source fingerprint</text>
+          <text x="80" y="80" text-anchor="middle" fill="currentColor">path: ordered steps</text>
+          <text x="80" y="102" text-anchor="middle" fill="currentColor">journal + fence</text>
+          <text x="80" y="130" text-anchor="middle" fill="currentColor">converters stay in</text>
+          <text x="80" y="148" text-anchor="middle" fill="currentColor">their owning packages</text>
+          <rect x="170" y="10" width="140" height="150" rx="8" fill="none" stroke="currentColor"/>
+          <text x="240" y="34" text-anchor="middle" fill="currentColor">same stores</text>
+          <text x="240" y="58" text-anchor="middle" fill="currentColor">SQL current, closed</text>
+          <text x="240" y="80" text-anchor="middle" fill="currentColor">namespaced Valkey</text>
+          <text x="240" y="102" text-anchor="middle" fill="currentColor">layout receipt</text>
+          <text x="240" y="130" text-anchor="middle" fill="currentColor">normal capture check</text>
+          <text x="240" y="148" text-anchor="middle" fill="currentColor">then recovery approval</text>
+          <line x1="150" y1="85" x2="166" y2="85" stroke="currentColor" marker-end="url(#arrow)"/>
+        </svg>
+      </figure>
+    </div>
+    <p>The new seam is <code>internal/upgrade</code>. It owns source
+      recognition, the path registry, the step order, the journal, and
+      the fence checks. It owns no record format. Each record format keeps
+      one owner, and that owner exports the converter for its own records.</p>
+  </section>
+</header>
+
+<main>
+  <section id="scope">
+    <h2>Scope</h2>
+    <p><strong>Owns:</strong> register item 9 ("Unprefixed Valkey capture
+      with a v1.2.1 SQL schema"). This includes the upgrade contract, the
+      v1.2 source path, the converters it needs, the startup refusal that
+      protects the source, the CLI, the operator docs, and the CI proof.</p>
+    <p><strong>Does not own:</strong> the move from local storage to the
+      shared recipe, which <code>backup create</code> and
+      <code>backup prepare</code> already own. The upgrade between two
+      releases that both have the namespace (v1.3.0 and later), which
+      <code>docs/site/storage/migration.md</code> already documents. Release
+      tags and publication, which the lead owns.</p>
+    <p><strong>Non-goals:</strong> MySQL and Valkey cluster mode as a shared
+      source, because <code>InitializeFleet</code> accepts only PostgreSQL
+      and standalone Valkey (<code>internal/app/fleet_initialization.go</code>).
+      Sources older than v1.2.0 (see Q5). A gateway that reads legacy
+      formats at runtime. A change to the normal capture check.</p>
+  </section>
+
+  <section id="promotion-gate">
+    <h2>Promotion gate</h2>
+    <p>Promote this plan to <code>active</code> only when every item
+      holds:</p>
+    <ul>
+      <li>The owner answers Q1 to Q7. A "no" to Q1 needs a re-plan before
+        activation.</li>
+      <li>Every task states verifiable acceptance criteria.</li>
+      <li>SU0, the first task after activation, creates the proof
+        root.</li>
+      <li>The owner approves activation.</li>
+    </ul>
+  </section>
+
+  <section id="facts">
+    <h2>Verified facts</h2>
+    <p>Each fact was read at baseline <code>2d3b5d77</code> or at the named
+      tag. Hypotheses are listed separately. SU1 must prove or refute
+      them.</p>
+    <ol>
+      <li>v1.2.0 and v1.2.1 apply the same SQL migrations, 0001–0007.
+        The files are byte-identical in the current tree. The current tree
+        adds 0008–0015. v1.1.0 has 0001–0005. v1.0.3–v1.0.5 have no
+        <code>internal/sqlstore</code>.</li>
+      <li>The v1.2.1 migrator checks only its own file names. It does not
+        refuse names that it does not know
+        (<code>git show v1.2.1:internal/sqlstore/migrate.go</code>, lines
+        46–60).</li>
+      <li>Migrations 0008–0015 change only three old tables. 0010 adds a
+        column with a default to <code>catalog_recovery</code>. 0014 adds
+        columns with defaults to <code>audit_log</code>. 0015 adds
+        nullable columns to <code>users</code>.</li>
+      <li><code>0001_baseline.sql</code> creates <code>sqlstore_meta</code>.
+        Thus the SQL startup preflight passes on a v1.2.1 schema. A current
+        gateway runs <code>db.Migrate</code> and then the audit chain
+        <code>Prepare</code> before any recovery check can refuse
+        (<code>internal/app/app.go</code>, <code>openSQLStore</code>).</li>
+      <li><code>backup close</code> calls <code>Witness.Initialize</code>.
+        This writes a closed epoch-1 record when the
+        <code>catalog_recovery</code> table exists without a row. That
+        table comes from 0009.</li>
+      <li><code>Witness.ApproveAuthority</code>
+        (<code>internal/recovery/authority.go</code>) opens a closed record
+        of any epoch. It first writes the KV authority record (an absent
+        record is permitted), then opens the SQL record. A partial result
+        stays closed, and an exact retry finishes it. It does not require a
+        prior approval. Its only production caller is
+        <code>catalog.AdoptFleet</code>, which requires a source approval
+        and a fleet head. A v1.2.1 source has neither.</li>
+      <li>Each witness update (<code>replaceWith</code>) sets
+        <code>bootstrap_allowed</code> to 0. Only
+        <code>InitializeFresh</code> sets it to 1, and that requires an
+        empty SQL schema and <code>DBSIZE</code> 0. Thus no existing path
+        permits the first catalog generation on a populated deployment that
+        has no fleet head.</li>
+      <li><code>Witness.Close</code> increments the epoch. Only
+        <code>Witness.Initialize</code> writes a closed record at epoch 1.
+        A closed epoch-1 record therefore marks a deployment that was never
+        approved.</li>
+      <li>The gateway runs <code>checkRecoveryStartup</code>, which reads
+        the KV namespace barrier, before <code>openSQLStore</code>. A
+        gateway that has no open approval refuses at
+        <code>Witness.OpenAuthority</code>, which runs after
+        <code>Migrate</code> and the audit chain <code>Prepare</code>.</li>
+      <li><code>recovery.BackupBundle</code> does no reference check. It
+        refuses a SQL import marker and a boundary that is not the expected
+        closed record. "The caller owns … reference validation."</li>
+      <li>Budget history IDs occur in three scopes. Account and key limits
+        carry <code>limits.Limits.HistoryID</code> in KV records. Team
+        budgets carry <code>history_id</code> in the SQL table
+        <code>team_budget_origins</code>, which 0011 creates with an empty
+        history ID for each existing team.</li>
+      <li>The unprefixed capture refuses each key that starts with
+        <code>{starport:</code>
+        (<code>internal/storage/transfer_unprefixed.go</code>).</li>
+      <li>The capture reference check refuses
+        <code>limits:v1:stored_bytes:</code> records with
+        <code>ErrStorageHistoryUnknown</code>. It counts account budgets
+        without a history as <code>UnknownAccountBudgetHistories</code>
+        (<code>internal/recovery/references.go</code>).
+        <code>reservation.EstablishWindow</code> installs a budget history
+        only from supplied consumption evidence.</li>
+      <li>v1.2.1 and the current tree use the same object key,
+        <code>prefix + "/" + key</code>. The current object store requires
+        the receipt <code>.starport/layout</code>. A populated prefix
+        without the receipt returns <code>ErrLayoutMigrationRequired</code>.
+        No code writes the receipt for a populated prefix.</li>
+      <li>v1.2.1 and the current tree both set the Valkey client name
+        <code>starport</code>. A client name cannot tell the releases
+        apart.</li>
+      <li>v1.2.1 declares <code>go 1.26.0</code> with toolchain
+        <code>go1.26.5</code>. The pinned <code>go1.27.4</code> toolchain
+        can build it. The CI checkouts that need tags use
+        <code>fetch-depth: 0</code>.</li>
+      <li><code>docs/ARCHITECTURE.md</code> line 354 states that a released
+        schema change must use an explicit migration and a new
+        version.</li>
+    </ol>
+    <p><strong>Hypotheses for SU1.</strong> H1: the current strict decoders
+      for accounts, credentials, identity, files, jobs, batches, and presets
+      accept v1.2.1 records. H2: <code>limits:v1:outstanding_jobs:</code>
+      records pass <code>jobslots</code> inspection. H3: v1.2.1 runs on the
+      forward-migrated schema and ignores <code>.starport/layout</code>.
+      H4: v1.2.1 catalog records pass
+      <code>catalog.InspectCapturedCatalog</code>, or a drop with a bootstrap
+      publication replaces them. H5: the filesystem file store needs the
+      same layout receipt as the object store. H6: the normal
+      <code>backup create</code> inspectors accept a namespaced capture at a
+      closed epoch-1 record with no KV authority record.</p>
+  </section>
+
+  <section id="design">
+    <h2>Design</h2>
+    <p>The comparison axis is the store set: convert the same stores, or
+      move the data to other stores.</p>
+    <table>
+      <thead><tr><th>Design</th><th>Decision</th><th>Reason</th></tr></thead>
+      <tbody>
+        <tr><td>A. Same stores. Convert in place under a fence, prove with the normal capture check, then approve with the existing <code>ApproveAuthority</code>.</td><td>Chosen</td><td>It is the only design that meets the owner decision "in place". It uses the existing migrator, close, capture, bundle check, import barrier, and approval. Each new part has one owner. Rollback before approval is a delete of keys that the journal lists. The one new authority is the first catalog generation (Q1).</td></tr>
+        <tr><td>B. Capture, convert the bundle, then <code>backup prepare</code> and <code>activate</code> into new empty stores.</td><td>Rejected</td><td>It needs a new Valkey database, a new PostgreSQL database, a new bucket prefix, and a configuration change. That is not in place.</td></tr>
+        <tr><td>C. Empty the same stores, then import the converted bundle into them.</td><td>Rejected</td><td>It deletes the only live copy before the import proves itself, and it uploads every file object again.</td></tr>
+        <tr><td>D. Chain the upgrade through v1.3.0.</td><td>Rejected</td><td>v1.3.0 has no path from v1.2.1 either.</td></tr>
+        <tr><td>E. Let the gateway read legacy formats at runtime.</td><td>Rejected</td><td><code>CLAUDE.md</code> forbids compatibility paths, and the capture check would still refuse the stores.</td></tr>
+      </tbody>
+    </table>
+    <p><strong>Step order of the v1.2 path.</strong> Each step has
+      <code>Inspect</code> (pending, done, or refused), <code>Apply</code>,
+      and <code>Verify</code>. A step that inspects as done is skipped. The
+      steps run in this order:</p>
+    <ol>
+      <li><code>fence</code>: record the operator's fencing evidence. Refuse
+        when another client is connected to the Valkey database or another
+        session is open on the PostgreSQL database. The tool connects with
+        the client name <code>starport-upgrade</code>. Record the digest of
+        the unprefixed keyspace.</li>
+      <li><code>sql-schema</code>: apply migrations 0008 and later with the
+        existing <code>Migrate</code>. Do not run the audit chain
+        <code>Prepare</code>.</li>
+      <li><code>closed-boundary</code>: write the closed epoch-1 record with
+        the existing <code>Witness.Initialize</code>, then read it back with
+        <code>Witness.Current</code>.</li>
+      <li><code>capture-source</code>: write a raw unprefixed bundle to the
+        journal with the existing <code>recovery.BackupBundle</code>. Skip
+        the reference check, because v1.2.1 formats fail it. Record the
+        bundle digest. A resume reuses the bundle by digest and never
+        captures again.</li>
+      <li><code>convert</code>: run each owner's converter over the source
+        image. In one SQL transaction, write the team budget history IDs
+        into <code>team_budget_origins</code>. Then write a converted bundle
+        from the converted KV records and a new SQL snapshot. Its manifest
+        binds the source bundle digest, the path ID, the converter set, and
+        the conversion time. Then run the unchanged
+        <code>InspectBundleReferences</code> on the converted bundle.</li>
+      <li><code>install-kv</code>: set the namespace import barrier, write
+        the converted records into the deployment namespace of the same
+        Valkey database, verify them, then remove the barrier. A write
+        creates a key or accepts an equal value. Unprefixed keys stay in
+        place.</li>
+      <li><code>install-files</code>: verify that each file record has its
+        object. Plan the object move with <code>PlanUpgradeLayout</code>,
+        persist the manifest in the journal, then run
+        <code>UpgradeLayout</code> (SU6), which moves each flat object to
+        its portable address and writes the layout receipt.</li>
+      <li><code>proof</code>: run the normal capture (namespaced, no
+        <code>--unprefixed-valkey</code>) against the live stores at the
+        closed boundary. Require that its KV record set equals the converted
+        bundle, that the normal reference check passes, and that the
+        unprefixed keyspace digest equals the digest from step 1. The proof
+        digest reads through the SU7b connection with an enumeration that
+        skips this deployment's namespace and its import barrier and refuses
+        any other namespaced key.</li>
+      <li><code>approve</code>: call <code>Witness.ApproveUpgrade</code>
+        (SU8) with the evidence
+        <code>upgrade:&lt;path&gt;:&lt;converted digest&gt;:&lt;proof
+        digest&gt;</code>. It uses the same two-store order as the existing
+        <code>ApproveAuthority</code>: it writes the namespaced KV authority
+        record, then opens the SQL record. Because each witness update sets
+        <code>bootstrap_allowed</code> to 0, the same SQL update also sets
+        it to 1 when Q1 is approved. If SU4e converts the v1.2.1 catalog
+        into a fleet head, the existing <code>ApproveAuthority</code> is
+        sufficient and SU8 closes as <code>no-action</code>.</li>
+    </ol>
+    <p><strong>Gateway exclusion during the upgrade.</strong> From
+      <code>sql-schema</code> to <code>closed-boundary</code>, the v1.2
+      fingerprint is no longer exact, so SU10 also refuses a schema that is
+      partly forward-migrated without a <code>catalog_recovery</code> row.
+      From <code>closed-boundary</code> to <code>approve</code>, SU10
+      refuses the closed epoch-1 record (fact 8). Both checks run before
+      <code>Migrate</code> and the audit chain <code>Prepare</code>.</p>
+    <p>After the first gateway start on the upgraded stores, the separate
+      command <code>finish</code> deletes the unprefixed keys whose digest
+      equals the source capture.</p>
+  </section>
+
+  <section id="contract">
+    <h2>Upgrade contract</h2>
+    <ul>
+      <li><strong>Source recognition.</strong> A source fingerprint
+        includes three items: the exact set of names in
+        <code>schema_migrations</code>, no <code>catalog_recovery</code>
+        table or no row in it, and the Valkey keyspace shape (no
+        <code>{starport:</code> key). Each path declares the fingerprints
+        it accepts. An unknown fingerprint refuses with no change. After
+        the first step, a resume compares the stores with the journal, not
+        with the source fingerprint.</li>
+      <li><strong>Path registry.</strong> <code>internal/upgrade</code>
+        holds one table of paths. A path has an ID, the source releases it
+        accepts, and an ordered step list. A later release adds a path or
+        removes a path. Removing a path also removes its converters.</li>
+      <li><strong>Converters.</strong> A converter is an exported function
+        in the package that owns the record format. Its name starts with
+        <code>Upgrade</code>. It is the only code that decodes the old
+        format. A converter maps one source record to zero or more current
+        records, or it reports a refusal with the record digest. A
+        converter that derives records from many sources (stored bytes,
+        budgets) receives a read-only view of the source image.</li>
+      <li><strong>Journal.</strong> The operation ID and a private journal
+        directory follow the <code>migrate runtime</code> pattern
+        (<code>internal/cli/migration.go</code>). The journal binds the
+        fingerprint, the path ID, the bundle digests, and each step result.
+        A resume runs the same command with the same operation ID. A
+        changed fingerprint or a changed flag refuses. No new SQL table is
+        necessary.</li>
+      <li><strong>Deterministic conversion.</strong> The journal records
+        the conversion time before <code>convert</code> runs. Each new
+        history ID is a digest of the operation ID, the scope, the holder,
+        and the meter. A resume thus writes the same converted bundle
+        digest.</li>
+      <li><strong>Dry run.</strong> <code>inspect</code> reads the stores,
+        runs the converters in memory, and reports counts, refusals, and the
+        planned writes. It writes only to the journal.</li>
+      <li><strong>Rollback.</strong> <code>rollback</code> is permitted
+        before <code>approve</code> only. It deletes the namespaced keys
+        that the journal lists and the layout receipt that the upgrade
+        wrote, and moves the flat objects back from their copies with the
+        persisted manifest. It keeps the forward SQL schema and the closed record, which
+        v1.2.1 ignores (facts 2 and 3, H3). After <code>approve</code>,
+        rollback needs the operator's dumps from before the upgrade.
+        Rollback also closes its operation in the journal. After a rollback,
+        v1.2.1 can write again, so a later upgrade must use a new operation
+        ID. It must not reuse the old capture. The rolled-back fingerprint
+        (migrations through 0015, a closed epoch-1 record, no
+        <code>{starport:</code> key, and no layout receipt) is a second
+        source fingerprint that the v1.2 path accepts. A resume of the
+        rolled-back operation refuses and names the new-operation
+        command.</li>
+      <li><strong>Final proof.</strong> The <code>proof</code> step result
+        is the evidence that <code>approve</code> binds.</li>
+    </ul>
+  </section>
+
+  <section id="owner-questions">
+    <h2>Owner questions</h2>
+    <ol>
+      <li><strong>Q1. First catalog generation.</strong> The existing
+        <code>ApproveAuthority</code> opens the upgraded deployment, but no
+        existing path permits the first catalog generation on a populated
+        deployment with no fleet head (fact 7). Design A adds
+        <code>Witness.ApproveUpgrade</code> in
+        <code>internal/recovery</code>. It opens only the closed epoch-1
+        record, only with the proof digest, and sets
+        <code>bootstrap_allowed</code> to 1 in the same SQL update. Approve
+        this new grant? If
+        SU1 shows that the v1.2.1 catalog converts to a valid fleet head,
+        SU8 closes as <code>no-action</code>. If the answer is "no", the
+        upgraded deployment has no catalog until an operator runs a fleet
+        adoption, and the design needs a re-plan. Blocks SU8.<br><em>Answer (owner, 2026-12-03): grant.</em> v1.2.1 writes no fleet head (census H4), so SU8 builds the grant and SU4e closes <code>no-action</code>.</li>
+      <li><strong>Q2. Budget opening balance.</strong> v1.2.1 budgets have
+        no history ID. The converter must give
+        <code>EstablishWindow</code> a consumed amount for the current
+        window. Recommended: the sum of the v1.2.1 <code>usage:v1:</code>
+        records in the current window. The other choice is zero, which lets
+        each holder spend a full window again. Blocks SU4b.<br><em>Answer (owner, 2026-12-03): carry the v1.2.1 usage of the current window.</em></li>
+      <li><strong>Q3. Legacy decoders.</strong> Converters decode v1.2.1
+        formats. Recommended: permit this only in <code>Upgrade</code>
+        functions, under <code>docs/ARCHITECTURE.md</code> line 354, and
+        delete them with their path. Confirm.<br><em>Lead default (not asked): only <code>Upgrade*</code> functions decode v1.2.1 formats.</em></li>
+      <li><strong>Q4. Command surface.</strong> Recommended:
+        <code>starport upgrade inspect|run|rollback|finish</code>, with the
+        flags <code>--operation</code>, <code>--journal</code>,
+        <code>--fencing-evidence</code>, <code>--key-reference</code>, and
+        <code>--json</code>. The other choice is
+        <code>starport backup upgrade …</code>. Blocks SU9.<br><em>Lead default (not asked): <code>starport upgrade inspect|run|rollback|finish</code>.</em></li>
+      <li><strong>Q5. Source releases.</strong> Recommended: v1.2.0 and
+        v1.2.1, because they share one SQL migration set. v1.1.0 has
+        0001–0005 and v1.0.x has no SQL store. Each needs its own census
+        and path. Replace "or earlier" in the docs with the supported
+        list?<br><em>Answer (owner, 2026-12-03): v1.2.0 and v1.2.1.</em> The census adds that the source must use the object store: the current release refuses Valkey with filesystem bytes or with SQLite (H5).</li>
+      <li><strong>Q6. Unprefixed keys and the fence.</strong> Recommended:
+        the docs require a rotation of the store credentials before the
+        upgrade, because the stores cannot stop a v1.2.1 replica that still
+        has valid credentials. <code>finish</code> deletes the unprefixed
+        keys after the first gateway start. Confirm both.<br><em>Answer (owner, 2026-12-03): require the rotation, and <code>finish</code> deletes the unprefixed keys that match the capture.</em></li>
+      <li><strong>Q7. Store scope.</strong> The plan supports PostgreSQL and
+        standalone Valkey only, because <code>InitializeFleet</code>
+        accepts only those. A shared v1.2.x deployment on MySQL or Valkey
+        cluster mode gets no path. Confirm.<br><em>Answer (owner, 2026-12-03): PostgreSQL and Valkey only.</em></li>
+    </ol>
+  </section>
+
+  <section id="risks">
+    <h2>Open risks</h2>
+    <ol>
+      <li><strong>Unfenced replica.</strong> A v1.2.1 process that keeps
+        valid credentials can connect after the fence check. The client
+        name cannot identify it (fact 15). Only the credential rotation
+        (Q6) closes this risk.</li>
+      <li><strong>Rollback window.</strong> Rollback works only before
+        <code>approve</code>. After that, or after the first gateway start
+        (audit chain adoption and namespaced writes), recovery needs the
+        operator's dumps from before the upgrade.</li>
+      <li><strong>Census unknowns.</strong> H1 to H6 can each add a
+        converter or a refusal. A refused prefix that no converter can fix
+        stops the path for that deployment.</li>
+      <li><strong>Foreign objects.</strong> A file store prefix can hold an
+        object whose name is not a SHA-256 key. SU6 refuses it, and the
+        operator must move it before the upgrade.</li>
+      <li><strong>Disk use.</strong> The journal holds the source bundle,
+        the converted bundle, and the proof capture. Each one copies every
+        file object. The journal directory needs about three times the
+        file store size, and <code>inspect</code> must report this.</li>
+      <li><strong>Catalog availability.</strong> If Q1 is "no" and H4 is
+        refuted, the upgraded gateway starts with no catalog.</li>
+    </ol>
+  </section>
+
+  <section id="invariants">
+    <h2>Invariants</h2>
+    <ol>
+      <li>The normal capture check and <code>InspectBundleReferences</code>
+        do not change. The upgrade runs them on the converted bundle and on
+        the live upgraded stores.</li>
+      <li>No step opens the witness except <code>approve</code>, and
+        <code>approve</code> requires the <code>proof</code> result.</li>
+      <li>No namespaced write happens before the source bundle digest is in
+        the journal.</li>
+      <li>Each step is idempotent. A process exit at any point and a rerun
+        with the same operation ID reaches the same end state.</li>
+      <li>The gateway runtime reads no legacy format. Only
+        <code>Upgrade</code> converters decode v1.2.1 records.</li>
+      <li>The upgrade deletes no unprefixed key before <code>finish</code>,
+        and <code>finish</code> deletes only keys whose digest equals the
+        source capture.</li>
+      <li>A current gateway refuses v1.2.x stores, and stores at any point
+        before <code>approve</code>, before it changes them (SU10).</li>
+    </ol>
+  </section>
+
+  <section id="ledger">
+    <h2>Status ledger</h2>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Task</th><th>Status</th><th>Evidence</th></tr>
+      </thead>
+      <tbody>
+        <tr id="SU0" data-status="in_progress"><td>SU0</td><td>Baseline: create the proof root and record fail-before evidence. No production change.</td><td><code>in_progress</code></td><td>Folded into SU1. In review: #564.</td></tr>
+        <tr id="SU1" data-status="in_progress"><td>SU1</td><td>Fixture builder and census: build v1.2.1, seed through its API, classify each key prefix, and test H1–H6. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #564 (<code>codex/su1-fixture</code>). H3 and H6 confirmed.</td></tr>
+        <tr id="SU2" data-status="in_progress"><td>SU2</td><td>Contract and runner in <code>internal/upgrade</code>: fingerprint, path registry, step runner, journal, fence. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #565 (<code>codex/su2-runner</code>).</td></tr>
+        <tr id="SU3" data-status="in_progress"><td>SU3</td><td>SQL source fingerprint and schema step in <code>internal/sqlstore</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #566 (<code>codex/su3-sql-source</code>).</td></tr>
+        <tr id="SU4a" data-status="in_progress"><td>SU4a</td><td>Stored-byte converter in <code>internal/limits/storedbytes</code>. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4a-storedbytes</code>.</td></tr>
+        <tr id="SU4b" data-status="in_progress"><td>SU4b</td><td>Budget history converters for the account, key, and team scopes in <code>internal/limits/reservation</code>, <code>internal/account</code>, <code>internal/apikey</code>, and <code>internal/identity</code>. Depends on SU1 and Q2.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4b-budgets</code>. Q2 answered. Adds a usage reader in <code>internal/usage</code>.</td></tr>
+        <tr id="SU4c" data-status="in_progress"><td>SU4c</td><td>Job, batch, and job-slot converters in <code>internal/jobs</code> and <code>internal/limits/jobslots</code>. May close <code>no-action</code> on SU1 evidence. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4c-jobs</code>. Census: all three prefixes convert.</td></tr>
+        <tr id="SU4d" data-status="in_progress"><td>SU4d</td><td>Record converters for credentials, identity, files, and presets. May close <code>no-action</code> on SU1 evidence. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4d-files</code>. Census: only files convert; credentials, identity, and presets copy.</td></tr>
+        <tr id="SU4e" data-status="no-action"><td>SU4e</td><td>Catalog record decision and converter in <code>internal/catalog</code>. Depends on SU1.</td><td><code>no-action</code></td><td>Census H4: both catalog prefixes copy and pass the inspector. v1.2.1 writes no fleet head, so SU8 grants the first publication (Q1).</td></tr>
+        <tr id="SU5" data-status="todo"><td>SU5</td><td>The v1.2 path: step wiring, prefix table, convert, proof, and approve steps. Depends on SU2, SU3, SU4a–SU4e, SU6, SU7, SU7b, SU8.</td><td><code>todo</code></td><td></td></tr>
+        <tr id="SU6" data-status="in_progress"><td>SU6</td><td>File layout adoption in <code>internal/blob</code>. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su6-layout</code>. Object store only; copies the flat objects (census finding 3).</td></tr>
+        <tr id="SU7" data-status="in_progress"><td>SU7</td><td>Namespace install, rollback delete, and finish delete in <code>internal/storage</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #567 (<code>codex/su7-namespace</code>).</td></tr>
+        <tr id="SU7b" data-status="in_progress"><td>SU7b</td><td>The upgrade tool's single Valkey connection, named <code>starport-upgrade</code>, with the client view and the keyspace source that the fence reads, in <code>internal/storage</code>. Depends on SU2.</td><td><code>in_progress</code></td><td>Added 2026-12-03 from the SU2 finding. Wave 2, branch <code>codex/su7b-connection</code>.</td></tr>
+        <tr id="SU8" data-status="in_progress"><td>SU8</td><td>Upgrade approval with the first catalog grant in <code>internal/recovery</code>. Depends on Q1 and SU0. Closes <code>no-action</code> if SU4e yields a fleet head.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su8-approval</code>. Q1 answered: grant.</td></tr>
+        <tr id="SU9" data-status="todo"><td>SU9</td><td>CLI in <code>internal/cli/upgrade.go</code> and app composition in <code>internal/app/upgrade.go</code>. Depends on SU5, SU8, and Q4.</td><td><code>todo</code></td><td>Q4 uses the lead default.</td></tr>
+        <tr id="SU10" data-status="in_progress"><td>SU10</td><td>Startup refusal: a current gateway refuses a v1.2 schema, a partly upgraded schema, and a closed epoch-1 record before <code>Migrate</code>. Depends on SU3.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su10-startup</code>, stacked on <code>codex/su3-sql-source</code>. The PR waits for SU9, because its message names the command.</td></tr>
+        <tr id="SU11" data-status="todo"><td>SU11</td><td>CI proof with real PostgreSQL, Valkey, and MinIO fixtures from v1.2.1. Depends on SU1, SU9, SU10.</td><td><code>todo</code></td><td></td></tr>
+        <tr id="SU12" data-status="todo"><td>SU12</td><td>Operator docs and the task record. Depends on SU9.</td><td><code>todo</code></td><td></td></tr>
+        <tr id="SU13" data-status="todo"><td>SU13</td><td>Cleanup after the final pull request merges: delete this plan, its proof root, and its index entry.</td><td><code>todo</code></td><td></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="tasks">
+    <h2>Tasks</h2>
+    <p>File ownership is disjoint. A task changes only the paths in its
+      block. SU0 runs first. Then {SU1, SU2, SU3, SU7, SU8} run in parallel.
+      {SU4a–SU4e, SU6} run in parallel after SU1, and SU10 after SU3. SU5,
+      SU9, SU11, and SU12 follow their dependencies.</p>
+
+    <h3 id="task-SU0">SU0 Baseline</h3>
+    <ul>
+      <li><strong>Problem:</strong> the plan needs a proof root and
+        recorded fail-before evidence.</li>
+      <li><strong>Owning seam and paths:</strong> create the directory
+        <code>docs/plans/proof/shared-upgrade/</code>, and own
+        <code>baseline.md</code> in it. Later tasks own their own proof
+        files there.</li>
+      <li><strong>Steps:</strong> 1. Create the proof root. 2. On a v1.2.1
+        PostgreSQL schema (migrations 0001–0007 only), run
+        <code>starport backup close</code> and record the refusal. 3. Start a
+        current gateway on the same schema and record that
+        <code>schema_migrations</code> grows to 0015 before the gateway
+        refuses.</li>
+      <li><strong>Acceptance:</strong>
+        <code>proof/shared-upgrade/baseline.md</code> records both results
+        with commands and exit codes.</li>
+      <li><strong>Fail-before:</strong> both observations are the
+        fail-before evidence for SU3, SU5, and SU10.</li>
+      <li><strong>Verification:</strong> <code>bash
+        scripts/verify-doc-links.sh</code>.</li>
+    </ul>
+
+    <h3 id="task-SU1">SU1 Fixture builder and census</h3>
+    <ul>
+      <li><strong>Problem:</strong> the converters need evidence of the real
+        v1.2.1 bytes, not records that the current code writes.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>scripts/build-upgrade-source-fixture.sh</code>, new
+        <code>scripts/upgrade_source_seed.sh</code>, and
+        <code>docs/plans/proof/shared-upgrade/census.md</code>.</li>
+      <li><strong>Steps:</strong> 1. Build v1.2.1 from the tag in a
+        temporary <code>git worktree</code>. 2. Run it against PostgreSQL,
+        Valkey, and MinIO. 3. Through its own admin and public API, create
+        accounts with budgets, gateway keys, shared and BYOK credentials,
+        users and teams, files, jobs, batches, presets, usage, and a
+        catalog generation. 4. Stop it and dump the stores to fixture
+        files. 5. For each unprefixed prefix, run the current decoder and
+        record "copy", "convert", or "drop" with a reason. 6. Test H1–H6. For
+        H3, start v1.2.1 again on the forward-migrated schema with a
+        layout receipt present. 7. Record which accounts, keys, and teams
+        have budgets or limits.</li>
+      <li><strong>Acceptance:</strong> <code>census.md</code> lists every
+        prefix that the fixture holds, with one decision each. These
+        prefixes must appear: <code>authmode:v1:</code>,
+        <code>usage:v1:</code>, <code>provider-health:instance:</code>,
+        <code>provider-latency:instance:</code>, <code>response:</code>,
+        <code>extraction:</code>, <code>ratelimit:v1:subject:</code>,
+        <code>limits:v1:outstanding_jobs:</code>, and
+        <code>limits:v1:stored_bytes:</code>. Each of H1–H6 is marked
+        confirmed or refuted with a command.</li>
+      <li><strong>Fail-before:</strong> the current
+        <code>backup create --unprefixed-valkey</code> on the fixture fails,
+        and the census records the first refused prefix.</li>
+      <li><strong>Verification:</strong> <code>bash
+        scripts/build-upgrade-source-fixture.sh --out "$TMPDIR/fx"</code>
+        exits 0 twice in a row with equal fixture digests.</li>
+    </ul>
+
+    <h3 id="task-SU2">SU2 Contract and runner</h3>
+    <ul>
+      <li><strong>Problem:</strong> no owner exists for source recognition,
+        step order, resume, or the fence.</li>
+      <li><strong>Owning seam and paths:</strong> new package
+        <code>internal/upgrade</code> (<code>upgrade.go</code>,
+        <code>path.go</code>, <code>journal.go</code>, <code>fence.go</code>,
+        and their tests), plus the package entry in the approved layout for
+        <code>TestApprovedInternalPackageLayout</code> in
+        <code>internal/architecture</code>.</li>
+      <li><strong>Steps:</strong> 1. Define <code>Fingerprint</code>,
+        <code>Path</code>, and <code>Step</code> (<code>Inspect</code>,
+        <code>Apply</code>, <code>Verify</code>). 2. Write the runner. It
+        skips done steps, stops at the first refusal, and writes each result
+        to the journal before the next step. 3. Write the journal with the
+        operation ID and directory rules of
+        <code>catalog.RuntimeMigration</code>. 4. Write the fence check
+        (other Valkey clients, other PostgreSQL sessions, keyspace
+        digest).</li>
+      <li><strong>Acceptance:</strong> tests show these results. A runner
+        killed after each step resumes to the same end state. A changed
+        fingerprint or flag on resume refuses. An unknown fingerprint
+        refuses with no store change. A second connected Valkey client
+        refuses the fence.</li>
+      <li><strong>Fail-before:</strong> not applicable (new package). The
+        layout test fails before the approved entry is added.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/upgrade
+        ./internal/architecture</code>, <code>bash
+        scripts/verify-package-layout.sh</code>, <code>bash
+        scripts/verify-dependency-direction.sh</code>.</li>
+    </ul>
+
+    <h3 id="task-SU3">SU3 SQL fingerprint and schema step</h3>
+    <ul>
+      <li><strong>Problem:</strong> no code reads the source migration set
+        or prepares a v1.2.1 schema without the audit chain adoption.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/sqlstore/upgrade_source.go</code> and its test.</li>
+      <li><strong>Steps:</strong> 1. Export
+        <code>ReadUpgradeSource</code>: the applied migration names and the
+        presence of <code>catalog_recovery</code>, read-only. 2. Export
+        <code>UpgradeSchema</code>: it requires the expected source set, then
+        calls <code>Migrate</code>. It does not touch
+        <code>audit_log</code> rows.</li>
+      <li><strong>Acceptance:</strong> on PostgreSQL with 0001–0007 applied,
+        <code>ReadUpgradeSource</code> returns the v1.2 set.
+        <code>UpgradeSchema</code> reaches 0015, and a second call changes
+        nothing. All <code>audit_log.seq</code> values stay 0.</li>
+      <li><strong>Fail-before:</strong> SU0 step 2.</li>
+      <li><strong>Verification:</strong> <code>TEST_POSTGRES_URL=… go test
+        ./internal/sqlstore -run Upgrade</code>.</li>
+    </ul>
+
+    <h3 id="task-SU4a">SU4a Stored-byte converter</h3>
+    <ul>
+      <li><strong>Problem:</strong> <code>limits:v1:stored_bytes:</code>
+        records fail capture, and no code derives the v2 totals.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/limits/storedbytes/upgrade.go</code> and its test.</li>
+      <li><strong>Steps:</strong> export
+        <code>UpgradeStoredBytes(view)</code>. It derives the v2 totals and
+        claims from the file records and drops the v1 records.</li>
+      <li><strong>Acceptance:</strong> on the SU1 fixture, the converted
+        image passes <code>newBackupStoredByteIndex</code>
+        verification, and each account total equals the sum of its file
+        sizes.</li>
+      <li><strong>Fail-before:</strong> the capture reference check on the
+        fixture returns <code>ErrStorageHistoryUnknown</code>.</li>
+      <li><strong>Verification:</strong> <code>go test
+        ./internal/limits/storedbytes -run Upgrade</code>.</li>
+    </ul>
+
+    <h3 id="task-SU4b">SU4b Budget history converter</h3>
+    <ul>
+      <li><strong>Problem:</strong> v1.2.1 budgets have no history ID, and
+        admission refuses with <code>ErrHistoryUnknown</code>.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>upgrade.go</code> and its test in each of
+        <code>internal/limits/reservation</code>,
+        <code>internal/account</code>, <code>internal/apikey</code>, and
+        <code>internal/identity</code>.</li>
+      <li><strong>Steps:</strong> 1. The account and key converters assign
+        a deterministic history ID to each limit (see the contract). 2. The
+        identity converter writes the history ID of each team budget into
+        <code>team_budget_origins</code> and <code>teams.record</code> in one
+        SQL transaction. It takes the history IDs from a callback, because
+        <code>internal/identity</code> cannot import
+        <code>internal/limits/reservation</code>. 3. The
+        reservation converter writes the history head and the current
+        window for each scope through the <code>EstablishWindow</code>
+        rules, with the Q2 opening balance, the journal conversion time,
+        and the proof <code>upgrade:&lt;operation&gt;</code>. It also writes
+        the <code>budget:v1:holder:</code> markers and the
+        <code>budget:v1:team-origin:</code> receipts, which
+        <code>InitializeTeamHistory</code> needs.<br><em>Census correction
+        (SU4b, 2026-12-03): account and identity records that hold a limit
+        convert, not copy. Only the history ID changes; the revision stays.
+        After a rollback, a new operation gives new account and key history
+        IDs, and a team keeps the history ID in its origin row.</em></li>
+      <li><strong>Acceptance:</strong> the converted fixture reports
+        <code>unknown_account_budget_histories: 0</code>, and the team and
+        key history checks pass. A reservation on an upgraded account, key,
+        and team succeeds below the limit and returns
+        <code>ErrExhausted</code> above it. Two runs with the same
+        operation ID give the same bytes.</li>
+      <li><strong>Fail-before:</strong> the reference report on the fixture
+        shows <code>unknown_account_budget_histories</code> above 0.</li>
+      <li><strong>Verification:</strong> <code>go test
+        ./internal/limits/reservation ./internal/account -run
+        Upgrade</code>.</li>
+    </ul>
+
+    <h3 id="task-SU4c">SU4c Job, batch, and job-slot converters</h3>
+    <ul>
+      <li><strong>Problem:</strong> H2 and H1 for jobs and batches are not
+        proven.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/jobs/upgrade.go</code> and new
+        <code>internal/limits/jobslots/upgrade.go</code>, with tests.</li>
+      <li><strong>Steps:</strong> write a converter only for each prefix
+        that SU1 marks "convert". Otherwise close the task
+        <code>no-action</code> with the census line.</li>
+      <li><strong>Acceptance:</strong> the converted fixture passes
+        <code>slots.Verify</code> and the job and batch reference checks
+        with 0 refusals.</li>
+      <li><strong>Fail-before:</strong> the census refusal for the prefix, if
+        any.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/jobs
+        ./internal/limits/jobslots -run Upgrade</code>.</li>
+    </ul>
+
+    <h3 id="task-SU4d">SU4d Record converters</h3>
+    <ul>
+      <li><strong>Problem:</strong> H1 is not proven for credentials,
+        identity, files, and presets.</li>
+      <li><strong>Owning seam and paths:</strong> one new
+        <code>upgrade.go</code> each in <code>internal/credentials</code>,
+        <code>internal/identity</code>, <code>internal/files</code>, and
+        <code>internal/presets</code>, only where SU1 marks "convert".</li>
+      <li><strong>Steps:</strong> as SU4c.</li>
+      <li><strong>Acceptance:</strong> the converted fixture passes the
+        strict decoders with 0 refusals. Credential values decrypt with the
+        same master key.</li>
+      <li><strong>Fail-before:</strong> the census refusal for the prefix, if
+        any.</li>
+      <li><strong>Verification:</strong> <code>go test</code> on each
+        changed package with <code>-run Upgrade</code>.</li>
+    </ul>
+
+    <h3 id="task-SU4e">SU4e Catalog records</h3>
+    <ul>
+      <li><strong>Problem:</strong> H4 is not proven. A wrong catalog
+        decision blocks the first publication.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/catalog/upgrade.go</code> and its test.</li>
+      <li><strong>Steps:</strong> convert the v1.2.1 catalog generation, or
+        drop it and state that <code>approve</code> sets
+        <code>bootstrap_allowed</code> to 1. SU1 evidence decides.</li>
+      <li><strong>Acceptance:</strong> the converted fixture passes
+        <code>catalog.InspectCapturedCatalog</code>. A gateway on the
+        upgraded fixture serves a catalog generation within its startup
+        timeout.</li>
+      <li><strong>Fail-before:</strong> the census result for the catalog
+        prefixes.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/catalog
+        -run Upgrade</code>.</li>
+    </ul>
+
+    <h3 id="task-SU5">SU5 The v1.2 path</h3>
+    <ul>
+      <li><strong>Problem:</strong> the steps and converters need one
+        ordered path with one prefix decision table.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/upgrade/path_v12.go</code>,
+        <code>internal/upgrade/convert.go</code>, and their tests.</li>
+      <li><strong>Steps:</strong> 1. Declare the v1.2 fingerprint. 2. Wire
+        the nine steps of <a href="#design">Design</a>. 3. Put the census
+        decision for each prefix in one table. An unlisted prefix refuses.
+        4. Write the converted bundle with the existing bundle writer, and
+        run <code>InspectBundleReferences</code> on it.</li>
+      <li><strong>Acceptance:</strong> on the SU1 fixture, the path reaches
+        <code>approve</code> with 0 refusals. A process exit after each
+        step, then a resume, reaches the same converted bundle digest and
+        the same approved record. A
+        <code>{starport:</code> key in the source before
+        <code>capture-source</code> refuses. An unlisted prefix
+        refuses.</li>
+      <li><strong>Fail-before:</strong> SU1 fail-before.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/upgrade
+        -run V12</code> with the CI service variables.</li>
+    </ul>
+
+    <h3 id="task-SU6">SU6 File layout adoption</h3>
+    <ul>
+      <li><strong>Problem:</strong> a populated v1.2.1 prefix has no layout
+        receipt, and no code writes one (fact 14).</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/blob/upgrade_layout.go</code> and its test.</li>
+      <li><strong>Steps:</strong> export <code>UpgradeLayout</code> for the
+        object store only (census H5: the filesystem store needs nothing).
+        It lists the prefix, maps each flat v1.2.1 object with the existing
+        <code>legacyBlobAddress</code>, and refuses any other object name.
+        It moves each object: <code>PlanUpgradeLayout</code> returns a
+        manifest (name, address, size, SHA-256), the caller persists it in
+        the journal before the first delete, and
+        <code>UpgradeLayout</code> copies and verifies each object, writes
+        the receipt with <code>IfNoneMatch</code>, and then deletes each
+        flat original. <code>RollbackUpgradeLayout</code> copies each flat
+        original back from its copy and then deletes the copies and the
+        receipt. After <code>approve</code> the move is final, so
+        <code>finish</code> has nothing to do in the object store.<br><em>Lead
+        decision 2026-12-03 (SU6 gate): copy-only failed, because
+        <code>blob.Backup</code> and the populated restore claim refuse a
+        prefix that holds flat originals, and the <code>proof</code> step
+        runs that unchanged capture before <code>approve</code>. A sibling
+        rollback prefix is not general, because an empty configured prefix
+        is legal. <code>blobAddress</code> hashes the key, so the manifest
+        carries the flat names.</em></li>
+      <li><strong>Acceptance:</strong> after <code>UpgradeLayout</code> on
+        the fixture, <code>checkPopulatedLayout</code> returns nil. A
+        foreign object refuses. A second call changes nothing.</li>
+      <li><strong>Fail-before:</strong>
+        <code>ErrLayoutMigrationRequired</code> on the fixture.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/blob -run
+        UpgradeLayout</code> with the MinIO service.</li>
+    </ul>
+
+    <h3 id="task-SU7">SU7 Namespace install</h3>
+    <ul>
+      <li><strong>Problem:</strong> each import path requires a Valkey
+        database with <code>DBSIZE</code> 0, and the source keys stay in the
+        same database.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/storage/upgrade_namespace.go</code> and its
+        test.</li>
+      <li><strong>Steps:</strong> 1. Export an install that sets the
+        namespace import barrier, writes records that are absent or equal,
+        and refuses a different value. 2. Export a rollback delete of the
+        namespaced keys that the journal lists. 3. Export a finish delete
+        of the unprefixed keys whose value digest equals the capture.</li>
+      <li><strong>Acceptance:</strong> while the barrier is set,
+        <code>storage.InspectRecoveryStartup</code> refuses. A rerun writes
+        nothing. Rollback leaves <code>DBSIZE</code> equal to the source
+        count. Finish refuses a changed unprefixed key.</li>
+      <li><strong>Fail-before:</strong> not applicable (new code).</li>
+      <li><strong>Verification:</strong> <code>TEST_VALKEY_URL=… go test
+        ./internal/storage -run UpgradeNamespace</code>.</li>
+    </ul>
+
+    <h3 id="task-SU7b">SU7b The upgrade connection</h3>
+    <ul>
+      <li><strong>Problem:</strong> every Valkey connection is named
+        <code>starport</code>, no code reads the client list, and the
+        snapshot source opens its own client, which the fence counts as a
+        second client (SU2 finding).</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/storage/upgrade_connection.go</code> and its
+        test.</li>
+      <li><strong>Steps:</strong> export an opener for one connection named
+        <code>starport-upgrade</code>. Its value gives
+        <code>ClientView</code> (CLIENT INFO and CLIENT LIST without the
+        RESP3 prefix) and a <code>storage.RecordSource</code> of the
+        unprefixed keyspace, both on that connection.</li>
+      <li><strong>Acceptance:</strong> during a full keyspace read, CLIENT
+        LIST shows one connection with that name, and its ID equals the ID
+        in the client view. The source returns the same records as
+        <code>OpenUnprefixedValkeySnapshotSource</code>.</li>
+      <li><strong>Fail-before:</strong> not applicable (new code).</li>
+      <li><strong>Verification:</strong> <code>TEST_VALKEY_URL=… go test
+        ./internal/storage -run UpgradeValkey</code>.</li>
+    </ul>
+
+    <h3 id="task-SU8">SU8 Upgrade approval with the first catalog grant</h3>
+    <ul>
+      <li><strong>Problem:</strong> the existing
+        <code>ApproveAuthority</code> opens the record but leaves
+        <code>bootstrap_allowed</code> at 0, so a deployment with no fleet
+        head gets no catalog (fact 7).</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/recovery/upgrade_approval.go</code> and its
+        test.</li>
+      <li><strong>Steps:</strong> export
+        <code>Witness.ApproveUpgrade</code>. It requires the closed epoch-1
+        record and the proof digest. It reuses
+        <code>prepareAuthority</code> for the KV authority record. Then one
+        SQL update opens the record with the evidence
+        <code>upgrade:&lt;path&gt;:&lt;converted digest&gt;:&lt;proof
+        digest&gt;</code> and sets <code>bootstrap_allowed</code> to 1.</li>
+      <li><strong>Acceptance:</strong> a record at epoch 2 or later refuses.
+        An open record refuses. After success, <code>Witness.Current</code>
+        is open, <code>CheckBootstrap</code> permits one publication, and
+        <code>OpenAuthority</code> succeeds. A process exit after the KV
+        write and before the SQL update leaves the record closed, and an
+        exact retry finishes with the same record.</li>
+      <li><strong>Fail-before:</strong> after <code>ApproveAuthority</code>
+        on the converted fixture, <code>CheckBootstrap</code>
+        refuses.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/recovery
+        -run ApproveUpgrade</code>.</li>
+    </ul>
+
+    <h3 id="task-SU9">SU9 CLI and composition</h3>
+    <ul>
+      <li><strong>Problem:</strong> operators need one command with a dry
+        run, resume, rollback, and finish.</li>
+      <li><strong>Owning seam and paths:</strong> new
+        <code>internal/cli/upgrade.go</code>, new
+        <code>internal/app/upgrade.go</code>, their tests, and the command
+        entry in the CLI root.</li>
+      <li><strong>Steps:</strong> compose the stores from configuration,
+        call the <code>internal/upgrade</code> runner, and print the phase
+        and journal like <code>migrate runtime</code>.</li>
+      <li><strong>Acceptance:</strong> <code>inspect</code> writes no store
+        key. <code>run</code> with the same flags resumes.
+        <code>rollback</code> after <code>approve</code> refuses.
+        <code>--json</code> output has a stable schema with a test.</li>
+      <li><strong>Fail-before:</strong> the command does not exist.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/cli
+        ./internal/app -run Upgrade</code>, <code>make build</code>.</li>
+    </ul>
+
+    <h3 id="task-SU10">SU10 Startup refusal</h3>
+    <ul>
+      <li><strong>Problem:</strong> a current gateway migrates a v1.2.1
+        schema and chains its audit records before it refuses (fact 4).
+        That changes the source and closes the rollback window.</li>
+      <li><strong>Owning seam and paths:</strong>
+        <code>internal/app/app.go</code> (<code>openSQLStore</code>) and a
+        new test file
+        <code>internal/app/upgrade_startup_test.go</code>.</li>
+      <li><strong>Steps:</strong> call <code>ReadUpgradeSource</code> before
+        <code>Migrate</code>. Refuse, with a message that names
+        <code>starport upgrade</code>, in three cases: the v1.2 migration
+        set, a set that includes 0009 with no <code>catalog_recovery</code>
+        row, and a closed epoch-1 record (fact 8).</li>
+      <li><strong>Acceptance:</strong> on a 0001–0007 schema, startup
+        refuses and <code>schema_migrations</code> keeps 7 rows. In each of
+        the other two cases, startup refuses and no
+        <code>audit_log.seq</code> value changes. A fresh database, a
+        current open database, and a database after
+        <code>backup close</code> then approval start as before. The
+        existing <code>internal/app</code> tests pass unchanged.</li>
+      <li><strong>Fail-before:</strong> SU0 step 3.</li>
+      <li><strong>Verification:</strong> <code>go test ./internal/app -run
+        UpgradeStartup</code>.</li>
+    </ul>
+
+    <h3 id="task-SU11">SU11 CI proof</h3>
+    <ul>
+      <li><strong>Problem:</strong> the existing unprefixed tests seed
+        records that the current code writes. They do not prove v1.2.1
+        bytes or a v1.2.1 schema.</li>
+      <li><strong>Owning seam and paths:</strong>
+        <code>.github/workflows/ci.yml</code> (one new step after the step
+        "Verify durable work and complete backup storage", in the same job) and new
+        <code>internal/upgrade/v12_integration_test.go</code>.</li>
+      <li><strong>Steps:</strong> 1. Build the fixture with the SU1 script.
+        2. Run <code>upgrade run</code>, with a process exit after
+        <code>install-kv</code> and a resume. 3. Run the normal
+        <code>backup create</code> and <code>backup verify</code>. 4. Start a
+        current gateway. Check a key login, a file download, a credential
+        decrypt, and a budget refusal. 5. In a second run, roll back before
+        <code>approve</code> and start v1.2.1 again. Write one new record
+        through v1.2.1, stop it, and upgrade again with a new operation ID.</li>
+      <li><strong>Acceptance:</strong> the CI step passes on PostgreSQL,
+        Valkey, and MinIO. The rollback run serves the seeded records from
+        v1.2.1. The second upgrade after the rollback reaches
+        <code>approve</code>, and the gateway serves the record that v1.2.1
+        wrote after the rollback. A resume of the rolled-back operation
+        refuses.</li>
+      <li><strong>Fail-before:</strong> the test fails at baseline at
+        <code>backup close</code>.</li>
+      <li><strong>Verification:</strong> the CI job, and <code>bash
+        scripts/verify-action-pins.sh</code>.</li>
+    </ul>
+
+    <h3 id="task-SU12">SU12 Operator docs</h3>
+    <ul>
+      <li><strong>Problem:</strong> the docs say the upgrade is "Not
+        supported".</li>
+      <li><strong>Owning seam and paths:</strong>
+        <code>docs/site/storage/migration.md</code>,
+        <code>docs/site/operate-starport/upgrades.md</code>,
+        <code>docs/site/storage/backup-and-restore.md</code>, and
+        <code>docs/TASKS.md</code>.</li>
+      <li><strong>Steps:</strong> replace the refusal with the procedure:
+        dump the stores, rotate the credentials, stop every v1.2.x process,
+        run <code>inspect</code>, run <code>run</code>, start the gateways,
+        then run <code>finish</code>. State the rollback window and the
+        supported sources from Q5.</li>
+      <li><strong>Acceptance:</strong> no page contains "Not supported" for
+        a supported source. Each command in the docs matches
+        <code>starport upgrade --help</code>.</li>
+      <li><strong>Fail-before:</strong> <code>migration.md</code> line 33
+        reads "Not supported".</li>
+      <li><strong>Verification:</strong> <code>bash
+        scripts/verify-doc-links.sh</code>, <code>bash
+        scripts/test-doc-link-verifier.sh</code>.</li>
+    </ul>
+
+    <h3 id="task-SU13">SU13 Cleanup</h3>
+    <ul>
+      <li><strong>Problem:</strong> a merged plan must not stay as a stale
+        control plane.</li>
+      <li><strong>Owning seam and paths:</strong> this plan file,
+        <code>docs/plans/proof/shared-upgrade/</code>, and the entry in
+        <code>docs/plans/README.md</code>.</li>
+      <li><strong>Steps:</strong> confirm the merge of the final pull
+        request. Move the durable outcome to <code>docs/TASKS.md</code>. Then
+        delete the plan, the proof root, and the index entry.</li>
+      <li><strong>Acceptance:</strong> <code>git grep
+        shared-upgrade-plan</code> returns nothing.</li>
+      <li><strong>Fail-before:</strong> not applicable.</li>
+      <li><strong>Verification:</strong> <code>bash
+        scripts/verify-doc-links.sh</code>.</li>
+    </ul>
+  </section>
+
+  <section id="goal">
+    <h2>Goal</h2>
+    <pre><code>Execute this plan to completion. This is a whole-plan goal, not a
+single-task goal. Read the compact plan fully, then the in-progress task
+contracts and the relevant current proof. Required reference owners:
+CLAUDE.md, docs/TASKS.md, docs/ARCHITECTURE.md, internal/recovery/README.md,
+docs/site/storage/migration.md. Work in a worktree at
+.worktrees/&lt;task&gt; on branch codex/&lt;task&gt;. Chat history is not
+progress state. Resume from Current resume state, the ledger, and verified
+git state. Read history only for a named evidence question.
+If compaction happens, continue from the plan and git state rather than
+restarting. Loop: run independent tasks in parallel. Mark each running task
+in_progress with its named owner and its own worktree and branch. A task
+starts only when its dependencies are terminal. For each task, implement at
+the owning seam, capture fail-before evidence, run the verification commands,
+commit the work, write the proof file, append the execution log with the
+work commit, mark the task terminal with evidence, commit the plan update,
+then start the next eligible task. Decide rather than ask, except for the
+owner questions Q1 to Q7. Mark a wrong or already-satisfied task no-action
+with a one-line reason. Record a blocker and continue with the next eligible
+task. Binding constraints: the Invariants section, the Scope non-goals, and
+GOTOOLCHAIN=go1.27.4 GOWORK=off. Commit policy: one pull request per task;
+the lead pushes, opens, and merges. Stop only at a valid stop state from the
+plans skill. Before you stop, update the ledger and the log, and replace
+Current resume state. The goal is met when SU11 passes in CI on main, SU12
+is merged, and every ledger row is terminal.</code></pre>
+  </section>
+
+  <section id="execution-log">
+    <h2>Execution log</h2>
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Item</th><th>Action</th><th>Evidence</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>2026-12-02</td><td>meta</td><td>authored</td><td>Design lane for register item 9. Plan authored as <code>proposed</code> at baseline <code>2d3b5d77</code>. No implementation started.</td></tr>
+        <tr><td>2026-12-02</td><td>SU0, SU1, SU2, SU3, SU7</td><td>started</td><td>Wave 1 lanes started. The rollback contract gains a second source fingerprint (upgrade after a rollback).</td></tr>
+        <tr><td>2026-12-03</td><td>meta</td><td>promoted</td><td>The owner answered Q1, Q2, Q5, Q6, and Q7. Q3 and Q4 use the lead defaults. Status <code>active</code>.</td></tr>
+        <tr><td>2026-12-03</td><td>SU0, SU1, SU2, SU3, SU7</td><td>in review</td><td>PRs #564–#567. Pre-PR review clean on each. Lead service-test run for #565 and #567: 40 pass, 0 skip. Census: H3, H4, H6 confirmed; H1 refuted for files, jobs, and batches; H2 refuted; H5 refuted (object store only).</td></tr>
+        <tr><td>2026-12-03</td><td>SU4e</td><td>no-action</td><td>Census H4. The catalog prefixes copy. SU8 grants the first publication.</td></tr>
+        <tr><td>2026-12-03</td><td>SU4a–SU4d, SU6, SU7b, SU8, SU10</td><td>started</td><td>Wave 2 lanes started. SU7b added from the SU2 finding. Converters are pure functions over <code>[]storage.TransferRecord</code>; data owned by another package arrives as a typed input.</td></tr>
+        <tr><td>2026-12-03</td><td>SU6</td><td>decided</td><td>Gate: <code>backup create</code> and the populated restore claim refuse the receipt plus flat originals, so copy-only breaks the <code>proof</code> step (Invariant 1). SU6 now moves the objects with a persisted manifest and rolls back from the copies. No object-store work in <code>finish</code>.</td></tr>
+        <tr><td>2026-12-03</td><td>SU7b</td><td>decided</td><td>SU7b finding: after <code>install-kv</code>, the record source refuses this deployment's namespaced keys, so the <code>proof</code> digest needs a second enumeration that skips them (option a). The <code>fence</code> step keeps the strict enumeration.</td></tr>
+        <tr><td>2026-12-03</td><td>SU4b</td><td>in review</td><td>Census correction: account and identity records with a limit convert (history ID only), and <code>teams.record</code> changes with <code>team_budget_origins</code>. Two new record kinds: <code>budget:v1:holder:</code> and <code>budget:v1:team-origin:</code>. The fixture team ID is <code>cbb37fe3-…</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+</body>
+</html>
