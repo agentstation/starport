@@ -40,8 +40,10 @@ replica needs `SOURCE_TOKEN`. Refer to
 GitHub limits unauthenticated requests to 60 an hour for each originating IP
 address. A request with a personal access token counts against the limit of
 the token's user, 5,000 requests an hour. That limit also counts the requests
-that apps make for the same user. GitHub also applies secondary limits, and no
-header reports their state.
+that apps make for the same user. The source sends conditional requests. An
+authenticated request that gets `304 Not Modified` does not count against that
+primary limit. GitHub also applies secondary limits, which count points for
+each minute and for each endpoint. No header reports their state.
 
 Do not size a fleet from the published limits alone. Read the
 `x-ratelimit-limit`, `x-ratelimit-used`, `x-ratelimit-remaining`, and
@@ -55,12 +57,15 @@ reaches 80 percent of `limit`.
 [Central Starmap server with replica acquisition](site/architecture/topologies.md#central-starmap-server-with-replica-acquisition)
 gives the settings. Size the server for these connections:
 
-- The lease holder of a deployment opens a subscription. The subscription
+- With automatic source reads, the lease holder of a deployment opens a
+  subscription. Automatic reads need no generation pin, the `automatic` source
+  refresh mode, and a network mode that permits the source. The subscription
   outlives the refresh run, and a lease transfer does not close it. Plan for up
-  to one open subscription for each replica of each deployment.
+  to one open subscription for each replica of each deployment. In the
+  `manual` mode, a replica opens no subscription.
 - Under the `require_authority` startup policy, each replica reads its
-  permission from the server every minute. A replica without the lease reads
-  it too.
+  permission from the server every minute, except in the `offline` network
+  mode. A replica without the lease reads it too.
 - Each new publication causes a burst of reads.
 
 The bandwidth for a given deployment count is not yet measured. A server
@@ -92,10 +97,12 @@ lease cannot advance the head. A holder that loses the lease cancels its run
 inside one renewal interval, drops the results, reports `lease_lost`, and
 retries at the next phase.
 
-A plain shared filesystem volume gives neither property, so it supports one
-writer. Run one active server and one standby, and start the standby only after
-the active server stops. Two servers that write one volume at the same time
-corrupt the generation record.
+A plain shared filesystem volume gives the compare-and-swap: a commit takes a
+file lock and checks the expected generation ID. It gives no distributed
+refresh lease, so nothing fences a second server, and both servers run each
+refresh. A file lock on a network filesystem can also fail to exclude another
+host. Thus the volume supports one writer. Run one active server and one
+standby, and start the standby only after the active server stops.
 
 Each subscribing replica connects through the load balancer. A failover ends
 the stream, and the replica connects again through the load balancer. The
@@ -118,8 +125,12 @@ lock:
 These checks do not stop a copy. A cloned volume or a disk image can give a
 replica a copy of the directory of another replica. That replica has the same
 seed and the same owner tuple. When it also has the same deployment and
-instance names, it derives the same identity. The lease then fences nothing. Give each replica a new empty state directory and its own
-`STARPORT_INSTANCE_ID`.
+instance names, or the same `STARPORT_SCHEDULER_IDENTITY`, it derives the same
+identity. The fleet lease refuses a second process that asks for the lease
+under the identity of the live holder, with `another process uses this
+instance ID`. That check runs only while a holder has the lease. Give each
+replica a new empty state directory, its own `STARPORT_INSTANCE_ID`, and its
+own `STARPORT_SCHEDULER_IDENTITY` when you set one.
 
 ## Related documents
 

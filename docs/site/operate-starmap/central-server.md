@@ -128,26 +128,52 @@ On the server, alert on `channel_freshness`, `source_check_freshness`, and `fall
    ```
 
 6. Restart each replica.
-7. Read the server readiness and the server manifest with the replica credential. Then read the readiness and the catalog status of each replica. Set `$STARPORT_CATALOG_SOURCE_API_KEY` from the secret store. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
+7. Read the server readiness and the server manifest. Then read the readiness and the catalog status of one replica. Set `$STARPORT_CATALOG_SOURCE_API_KEY` from the secret store. Set `$STARPORT_URL` to the replica address, and get an [admin gateway API key](../start/keys-and-roles.md#use-an-admin-gateway-api-key) in `$STARPORT_ADMIN_KEY`.
 
    ```bash
-   curl -fsS https://starmap.internal.example/api/v1/ready
-   curl -fsS -o manifest.json -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" \
-     https://starmap.internal.example/api/v1/catalog/manifest \
-     && jq -er '.generation_id' manifest.json
-   curl -fsS "$STARPORT_URL/health/ready"
-   curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-     "$STARPORT_URL/api/v1/admin/catalog/status" \
-     && jq '{source: .runtime.source_kind, lease: .runtime.lease, source_health, check: .freshness.source_check, accepted: .route_validation.accepted.generation_id}' status.json
+   STARMAP="https://starmap.internal.example/api/v1"
+   rm -f manifest.json status.json
+   curl -fsS -o /dev/null "$STARMAP/ready" &&
+     ANONYMOUS=$(curl -sS -o /dev/null -w '%{http_code}' "$STARMAP/catalog/manifest") &&
+     { [ "$ANONYMOUS" = 401 ] || { echo "FAIL: the manifest route answered $ANONYMOUS without a credential"; false; }; } &&
+     curl -fsS -o manifest.json -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" "$STARMAP/catalog/manifest" &&
+     jq -er '.generation_id | select(length > 0)' manifest.json &&
+     curl -fsS -o /dev/null "$STARPORT_URL/health/ready" &&
+     curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+       "$STARPORT_URL/api/v1/admin/catalog/status" &&
+     jq '{source: .runtime.source_kind, lease: .runtime.lease, source_health, check: .freshness.source_check, accepted: .route_validation.accepted.generation_id}' status.json &&
+     jq -e '.runtime.source_kind == "starmap" and .route_validation.state == "accepted" and (.route_validation.accepted.generation_id // "") != ""' status.json
    ```
 
-**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. Both readiness requests succeed. The manifest request prints the generation ID of the server.
+8. To prove that a replica accepts a new server publication, check a known fact of that publication on the replica that shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway. In the `manual` mode, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) first. Use the check for the startup policy of the replica.
 
-This request is the credential proof, because the manifest route refuses a request without a valid credential. The server readiness route is public, and a replica stays ready on its accepted head. On each replica, the last command shows `"source": "starmap"` and the generation ID of the accepted head. Starport makes its own generation from the server generation, so the two IDs are different.
+   - The default policy: Starport makes its own generation from the server generation, so the two IDs are different. Set `EXPECTED_MODEL` to the ID of a model that the new server generation adds. Get a gateway API key with the `models:read` scope in `$STARPORT_API_KEY`, from an account that the model access policy lets read that model. The [discovery route](../catalog-lifecycle/discovery.md) lists the models of the accepted head.
 
-The replica status does not prove a current read of the server. After one successful read, `source_health` can stay `ok` and `check` can stay `current` while the server fails. To prove publication, use the replica that shows `"lease": "lease_held"`, or `"lease_not_required"` on a single gateway.
+     ```bash
+     EXPECTED_MODEL="<model-that-the-new-server-generation-adds>"
+     rm -f discovery.json
+     curl --fail-with-body -sS -o discovery.json -H "Authorization: Bearer $STARPORT_API_KEY" \
+       "$STARPORT_URL/api/v1/catalog/discovery" &&
+       jq -e --arg model "$EXPECTED_MODEL" 'any(.models[]; .id == $model)' discovery.json
+     ```
 
-Record the accepted generation ID of that replica. When the manifest request shows a new generation ID, make sure that the accepted ID of that replica changes too. In the `manual` mode, start a [refresh run](../operate-starport/catalog-updates.md#refresh-the-catalog-and-read-the-run) first. The provider observations of the replica can also change the accepted ID.
+   - The `require_authority` policy: the replica keeps the generation ID of the authority. Read the manifest again, and compare its ID with the accepted head.
+
+     ```bash
+     rm -f manifest.json status.json
+     curl -fsS -o manifest.json -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" "$STARMAP/catalog/manifest" &&
+       curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+         "$STARPORT_URL/api/v1/admin/catalog/status" &&
+       jq -e --slurpfile manifest manifest.json '.route_validation.state == "accepted" and .route_validation.accepted.generation_id == $manifest[0].generation_id' status.json
+     ```
+
+**Expected result:** `starmap admin init` and `starmap admin create` each print one JSON object with `id`, `audience`, and `credential`. The step 7 block prints the generation ID of the server, the replica status, and `true` on the last line.
+
+The step 7 block proves the credential: the manifest route refuses a request without a credential with `401`, and it accepts the replica credential. If the server runs without authentication, the block prints a `FAIL` line. The server readiness route is public, and a replica stays ready on its accepted head. The last line proves that the replica reads the `starmap` source and routes on an accepted head.
+
+The replica status does not prove a current read of the server. After one successful read, `source_health` can stay `ok` and `check` can stay `current` while the server fails. A changed accepted ID is also not a proof, because the provider observations of the replica change it too.
+
+The step 8 check prints `true` when the replica routes on the new publication. If it prints `false`, wait one source poll interval or start a refresh run, and run the check again. A `rejected` validation state means that Starport refused the generation. Read [Catalog failures](../troubleshoot/catalog-failures.md#rejected-generation).
 
 **If it fails:**
 
