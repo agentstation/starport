@@ -298,7 +298,7 @@ const ACCOUNT_COLUMNS = accountColumns.columns([
         <button
           type="button"
           onClick={() => accountsMeta(table).select(row.original.id)}
-          className="-my-0.5 min-h-6 min-w-0 truncate font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:-my-2.5 max-md:min-h-11"
+          className="-my-0.5 min-h-6 min-w-6 truncate text-left font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:-my-2.5 max-md:min-h-11 max-md:min-w-11"
         >
           {row.original.id}
         </button>

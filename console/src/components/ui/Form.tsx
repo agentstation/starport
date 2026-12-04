@@ -81,6 +81,34 @@ export function Field({
   );
 }
 
+// CheckboxField is a checkbox with its label. The whole label is the
+// target: 24px tall at least, 44px below md (DESIGN.md), so a 16px box is
+// not the only place a pointer can land.
+export function CheckboxField({
+  checked,
+  onChange,
+  disabled,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex min-h-6 cursor-pointer items-center gap-2 text-sm text-text-2 has-disabled:cursor-default has-disabled:opacity-50 max-md:min-h-11">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="size-4 shrink-0 accent-(--accent)"
+      />
+      <span>{children}</span>
+    </label>
+  );
+}
+
 export function GhostButton({
   children,
   ...props

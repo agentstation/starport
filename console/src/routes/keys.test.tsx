@@ -82,6 +82,38 @@ describe("scope pills", () => {
     ).toBeTruthy();
     expect(screen.getByTestId("few").textContent).toBe("chat:writemodels:read");
   });
+
+  // The count was a 20px chip that was also the button. The button is now a
+  // 24px target, 44px below md, around the same 20px chip, and negative
+  // margins hold the row at the chip's height.
+  it("gives the folded count a 24px target, 44px below md", async () => {
+    const { ScopePills } = await import("./keys");
+    render(<ScopePills scopes={["a:read", "b:read", "c:read", "d:read", "e:read"]} />);
+    const count = screen.getByRole("button", { name: "1 more scopes: e:read" });
+    const classes = count.className.split(" ");
+    for (const size of ["min-h-6", "min-w-6", "-my-0.5", "max-md:min-h-11", "max-md:min-w-11", "max-md:-my-3"]) {
+      expect(classes, size).toContain(size);
+    }
+    const chip = count.firstElementChild as HTMLElement;
+    expect(chip.className.split(" ")).toContain("h-5");
+    expect(chip.textContent).toBe("+1");
+  });
+});
+
+describe("new key dialog", () => {
+  // The admin scope checkbox was a 13px box. Its label is the target now.
+  it("makes the admin scope label a full-size target that sets the scope", async () => {
+    stubGateway({ "/api/v1/admin/keys": { keys: [] }, "/api/v1/models": MODELS });
+    openConsole("/keys");
+
+    fireEvent.click(await screen.findByRole("button", { name: /New key/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New API key" });
+    const admin = within(dialog).getByRole("checkbox", { name: /Admin scope/ });
+    const label = admin.closest("label") as HTMLElement;
+    expect(label.className.split(" ")).toEqual(expect.arrayContaining(["min-h-6", "max-md:min-h-11"]));
+    fireEvent.click(within(label).getByText(/can manage keys/));
+    expect((admin as HTMLInputElement).checked).toBe(true);
+  });
 });
 
 describe("keys table on a phone", () => {
