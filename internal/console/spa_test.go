@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -447,6 +448,83 @@ func TestInlineScriptsFindsOnlyScriptsWithoutSrc(t *testing.T) {
 	inline := inlineScripts(page)
 	if len(inline) != 2 {
 		t.Fatalf("inline = %q, want the two scripts without src", inline)
+	}
+}
+
+var linkTag = regexp.MustCompile(`(?i)<link\b[^>]*>`)
+var linkAttr = regexp.MustCompile(`(?i)\b(rel|href)="([^"]*)"`)
+
+// iconHrefs returns the href of each <link rel="icon"> in a page.
+func iconHrefs(page string) []string {
+	var hrefs []string
+	for _, tag := range linkTag.FindAllString(page, -1) {
+		attrs := map[string]string{}
+		for _, match := range linkAttr.FindAllStringSubmatch(tag, -1) {
+			attrs[strings.ToLower(match[1])] = match[2]
+		}
+		if attrs["rel"] == "icon" {
+			hrefs = append(hrefs, attrs["href"])
+		}
+	}
+	return hrefs
+}
+
+// TestBuiltDocsDeclareTheConsoleIcon holds the docs site to the console's
+// one icon. A page that declares none makes the browser ask for
+// /favicon.ico, which the gateway does not serve, and the console then logs
+// a 404 on every first docs visit. Each built docs page must link one icon
+// inside the docs tree, so the pages also work from a directory on disk, and
+// that file must be console/src/favicon.svg. Without a build the test skips.
+func TestBuiltDocsDeclareTheConsoleIcon(t *testing.T) {
+	want, err := os.ReadFile(filepath.Join("..", "..", "console", "src", "favicon.svg"))
+	if err != nil {
+		t.Fatalf("read console/src/favicon.svg: %v", err)
+	}
+	docs, err := fs.Sub(distFiles, "dist/"+docsDir)
+	if err != nil {
+		t.Fatalf("docs: %v", err)
+	}
+	if _, err := fs.Stat(docs, "index.html"); err != nil {
+		t.Skip("the docs are not built in this checkout")
+	}
+	pages := 0
+	err = fs.WalkDir(docs, ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() || !strings.HasSuffix(name, ".html") {
+			return walkErr
+		}
+		data, err := fs.ReadFile(docs, name)
+		if err != nil {
+			return err
+		}
+		pages++
+		hrefs := iconHrefs(string(data))
+		if len(hrefs) != 1 {
+			t.Errorf("built docs page %s declares %d icons, want 1", name, len(hrefs))
+			return nil
+		}
+		target := path.Join(path.Dir(name), hrefs[0])
+		icon, err := fs.ReadFile(docs, target)
+		if err != nil {
+			t.Errorf("built docs page %s links icon %q, which the build does not hold: %v", name, hrefs[0], err)
+			return nil
+		}
+		if string(icon) != string(want) {
+			t.Errorf("built docs page %s links icon %s, which is not console/src/favicon.svg", name, target)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk docs: %v", err)
+	}
+	t.Logf("checked %d built docs pages", pages)
+}
+
+func TestIconHrefsFindsOnlyIconLinks(t *testing.T) {
+	page := `<link rel="stylesheet" href="assets/a.css"/><link rel="icon" type="image/svg+xml" href="../assets/favicon-1.svg"/>` +
+		`<LINK HREF="x.svg" REL="icon">`
+	got := iconHrefs(page)
+	if len(got) != 2 || got[0] != "../assets/favicon-1.svg" || got[1] != "x.svg" {
+		t.Fatalf("iconHrefs = %q, want the two icon hrefs", got)
 	}
 }
 

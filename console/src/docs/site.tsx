@@ -13,9 +13,11 @@ export type BuildFacts = {
   contentRevision: string;
 };
 
-// SiteAssets are the client script and stylesheet, as paths from the docs
-// root, for example "assets/docs-1a2b3c.js".
-export type SiteAssets = { script: string; stylesheet: string };
+// SiteAssets are the client script, the stylesheet, and the icon, as paths
+// from the docs root, for example "assets/docs-1a2b3c.js". The icon is the
+// console's own favicon.svg: a page that declares no icon makes the browser
+// ask for /favicon.ico, which the gateway does not serve.
+export type SiteAssets = { script: string; stylesheet: string; icon: string };
 
 export type SiteInput = {
   files: readonly SourceFile[];
@@ -184,6 +186,7 @@ function Page({
         <meta name="description" content={description} />
         <meta name="starport-docs-root" content={root} />
         <meta name="starport-docs-release" content={facts.release} />
+        <link rel="icon" type="image/svg+xml" href={relativeHref(route, assets.icon)} />
         <link rel="stylesheet" href={relativeHref(route, assets.stylesheet)} />
         <script src={relativeHref(route, assets.script)} />
       </head>
