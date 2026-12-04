@@ -125,21 +125,42 @@ OpenRouter clients.
 
 ## Native application tests
 
+The `Changes` job (`scripts/ci_changes.py`) selects the scope and the race
+mode of each CI run. Build fails unless that job passes.
+
+- A pull request without the `full-ci` label that changes only documentation
+  or website files runs no Go test job. A Markdown file that a Go test reads,
+  such as `README.md` or a page under `docs/site/generated/`, selects the
+  full scope. If the pull request also changes files under `console/`, only
+  the Ubuntu AMD64 native job runs. That job keeps the pull request split, and
+  the catalog and application shards do not run, so those two packages are not
+  tested. Any other file selects the full scope. `scripts/test-ci-changes.py`
+  fails when a Go file reads a documentation path that the classifier calls
+  docs-only.
+- A push to `main` runs the native suite and its application and recovery
+  shards without the race detector. The targeted contract jobs that set
+  `-race` themselves keep it.
+- The nightly schedule, a manual run, and the `Race Gate` of each release tag
+  run the race detector on every platform that supports it. On macOS, the
+  catalog package then runs in four race shards outside the native job.
+
 The large packages run in shards of four. The shard set depends on the CI run:
 
 - An ordinary pull request (without the `full-ci` label) splits the
   application and catalog packages into four race shards each on Ubuntu
   AMD64. The other native platforms run these packages complete, except that
   Windows AMD64 runs no application package.
-- Full CI (a push to `main`, or a pull request with the `full-ci` label) runs
-  the application package in four shards on Windows AMD64. It runs the
-  recovery package in four shards on Windows AMD64 and Windows ARM64. The
-  other native platforms keep one complete application run.
+- Full CI (a push to `main`, the nightly run, a manual run, a release tag, or
+  a pull request with the `full-ci` label) runs the application package in
+  four shards on Windows AMD64. It runs the recovery package in four shards
+  on Windows AMD64 and Windows ARM64. The other native platforms keep one
+  complete application run.
 
 Production storage settings and test assertions remain the same on every platform.
 
 Each shard discovers runnable tests, examples, and fuzz seed owners with Go's race build.
-The exception is the Windows ARM64 recovery shard, which runs without `-race`.
+The exceptions are the Windows ARM64 recovery shard and the shards of a push
+to `main`, which run without `-race`.
 A stable name hash assigns each owner to one shard.
 New owners enter the next run automatically. Subtests and fuzz seeds stay with their owner.
 

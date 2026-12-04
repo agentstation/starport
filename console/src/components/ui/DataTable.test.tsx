@@ -185,6 +185,102 @@ describe("DataTable priority columns", () => {
   });
 });
 
+describe("DataTable priority tiers", () => {
+  // Four 200px columns: Name always shows, Region and Zone are tier 2,
+  // Owner is tier 1. A narrow table drops tier 2 first, whole.
+  const tierColumns = helper.columns([
+    helper.accessor("name", { id: "name", header: "Name", size: 200 }),
+    helper.display({ id: "region", header: "Region", size: 200, meta: { priority: 2 }, cell: () => "r" }),
+    helper.display({ id: "zone", header: "Zone", size: 200, meta: { priority: 2 }, cell: () => "z" }),
+    helper.display({ id: "owner", header: "Owner", size: 200, meta: { priority: 1 }, cell: () => "o" }),
+  ]);
+
+  function headers(width: number) {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width,
+      height: 0,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    render(<DataTable columns={tierColumns} data={items(2)} getRowId={(row) => row.id} />);
+    const names = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    const cells = screen.getAllByRole("row")[1]?.querySelectorAll('[role="cell"]').length;
+    cleanup();
+    vi.restoreAllMocks();
+    return { names, cells };
+  }
+
+  it("shows every tier when the declared sizes fit or the table is unmeasured", () => {
+    expect(headers(800).names).toEqual(["Name", "Region", "Zone", "Owner"]);
+    expect(headers(0).names).toEqual(["Name", "Region", "Zone", "Owner"]);
+  });
+
+  it("drops the highest tier whole before a lower one", () => {
+    // 800px declared in 700px: tier 2 goes, both columns, though one would do.
+    expect(headers(700)).toEqual({ names: ["Name", "Owner"], cells: 2 });
+    expect(headers(400).names).toEqual(["Name", "Owner"]);
+  });
+
+  it("drops the last tier when one tier is not enough, and keeps unranked columns", () => {
+    expect(headers(390)).toEqual({ names: ["Name"], cells: 1 });
+    expect(headers(120).names).toEqual(["Name"]);
+  });
+});
+
+describe("DataTable touch size", () => {
+  // Below 768px (DESIGN.md) a focusable row and a sort header are 44px
+  // touch targets; the wide layout keeps the 40px dense row.
+
+  function stubPhone(phone: boolean) {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: phone && query === "(max-width: 767px)",
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("gives rows and sort headers a 44px height below md", () => {
+    render(
+      <DataTable columns={columns} data={items(2)} getRowId={(row) => row.id} onRowActivate={() => {}} />,
+    );
+    const [head, row] = screen.getAllByRole("row");
+    expect(head!.className).toMatch(/(^| )h-10( |$)/);
+    expect(head!.className).toContain("max-md:h-11");
+    expect(row!.className).toMatch(/(^| )min-h-10( |$)/);
+    expect(row!.className).toContain("max-md:min-h-11");
+    expect(row!.getAttribute("tabindex")).toBe("0");
+
+    const sort = screen.getByRole("button", { name: /name/i });
+    expect(sort.className).toMatch(/(^| )h-10( |$)/);
+    expect(sort.className).toContain("max-md:h-11");
+    expect(screen.getByRole("columnheader", { name: /note/i }).className).toContain("max-md:h-11");
+  });
+
+  it.each([
+    [true, "44px"],
+    [false, "40px"],
+  ])("places virtual rows at the touch height when phone is %s", (phone, height) => {
+    stubPhone(phone);
+    render(<DataTable columns={columns} data={items(VIRTUAL_THRESHOLD + 50)} getRowId={(row) => row.id} />);
+    const row = screen.getAllByRole("row")[1]!;
+    expect(row.style.getPropertyValue("--row-height")).toBe(height);
+  });
+});
+
 describe("DataTableFooter", () => {
   it("states the loaded count, the bound, and the way to the rest", () => {
     const more = vi.fn();

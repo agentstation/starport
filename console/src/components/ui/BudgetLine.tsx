@@ -26,7 +26,7 @@ export function BudgetLine({
         <span>
           {render(limit)} {unit} budget
         </span>
-        <span className="text-text-4">· usage unavailable</span>
+        <span className="text-text-3">· usage unavailable</span>
       </div>
     );
   }
@@ -60,7 +60,7 @@ export function BudgetLine({
         {exhausted ? `${unit} exhausted` : `${render(remaining)} left`}
       </span>
       {usage.window_end && (
-        <span className="text-xs text-text-4">
+        <span className="text-xs text-text-3">
           · resets <RelativeTime iso={usage.window_end} />
         </span>
       )}
