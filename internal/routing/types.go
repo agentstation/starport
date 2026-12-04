@@ -34,6 +34,12 @@ var (
 	// answer and a retry does not, so it wraps beside ErrNoCandidate for the
 	// same reason as the two refusals above.
 	ErrPriceExceeded = errors.New("no offering is within the request price cap")
+	// ErrZeroPriceUnavailable reports that the ":free" variant alone refused
+	// every route that met the other request conditions: no such offering has
+	// a known zero price. The model without the suffix changes the answer and
+	// a retry does not, so it wraps beside ErrNoCandidate for the same reason
+	// as the refusals above.
+	ErrZeroPriceUnavailable = errors.New("no offering of the :free variant has a known zero price")
 )
 
 // Route identifies one provider offering in one immutable catalog generation.

@@ -99,14 +99,15 @@ Do not replace a real contract with a mock in the test that must prove that
 contract. Do not lower an assertion to hide a defect.
 
 Windows CI partitions the complete recovery package into four native shards
-on each supported architecture. AMD64 keeps race detection. ARM64 keeps the
-pure-Go configuration. Each shard discovers all top-level tests, examples,
+on each supported architecture. AMD64 keeps race detection, except on a push
+to `main`. ARM64 keeps the pure-Go configuration. Each shard discovers all top-level tests, examples,
 and fuzz seeds before it selects its owners.
 
 The evidence job requires the
 combined selections to cover every discovered owner exactly once. It also
 checks source, package, and toolchain identity. Linux and macOS retain their
-complete package runs. Shared-storage jobs retain their real-service checks.
+complete package runs. In the nightly run and the release race gate, macOS
+runs the catalog package in four race shards instead. Shared-storage jobs retain their real-service checks.
 
 The shard runner preserves optional skips in its raw evidence. A skipped
 required test cannot qualify a native contract. Recovery shards use a

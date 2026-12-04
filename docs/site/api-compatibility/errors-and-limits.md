@@ -170,10 +170,21 @@ The usage record of a checked request usually has `guardrail_verdict` (`allow`, 
 
 **Steps:**
 
-1. Set a chat model. Define a function that sends one chat request with its own request ID in the prompt, so that the response cache cannot answer. The function then reads the usage records of that request and of its moderation calls:
+1. Set a chat model. Define a function that sends one chat request with its own request ID in the prompt, so that the response cache cannot answer. The function then reads the usage records of that request and of its moderation calls, and checks them. The second argument is the verdict that the record must show: `allow`, `redact`, or `refuse`:
 
    ```bash
    MODEL="<provider>/<model>"
+   read_activity() {
+     for attempt in 1 2 3 4 5 6 7 8 9 10; do
+       curl --fail-with-body -sS -o activity.json \
+         -H "Authorization: Bearer $STARPORT_API_KEY" \
+         "$STARPORT_URL/api/v1/activity?request_id=$1" || { cat activity.json; echo; return 1; }
+       jq -e '.data | length > 0' activity.json > /dev/null && break
+       sleep 1
+     done
+     jq -c '.data[] | {request_id, operation, guardrail_verdict, guardrail_check, status_code, error_class}' activity.json
+     jq -e '.data | length > 0' activity.json > /dev/null || { echo "FAIL: no usage record for $1"; return 1; }
+   }
    send_checked() {
      REQUEST_ID="guardrail-$(date +%s)-$RANDOM"
      jq -n --arg model "$MODEL" --arg text "$1 Check $REQUEST_ID." \
@@ -186,41 +197,43 @@ The usage record of a checked request usually has `guardrail_verdict` (`allow`, 
        "$STARPORT_URL/v1/chat/completions") || return 1
      echo "HTTP $CODE"
      cat reply.json; echo
-     if [ "$CODE" != 200 ] && ! jq -e '.error.type == "guardrail_refusal"' reply.json > /dev/null 2>&1; then
-       echo "The request failed for another cause. The guardrail fields prove nothing."
+     if [ "$2" = refuse ]; then
+       [ "$CODE" = 400 ] && jq -e '.error.type == "guardrail_refusal"' reply.json > /dev/null ||
+         { echo "FAIL: the request was not refused by a guardrail"; return 1; }
+     elif [ "$CODE" != 200 ]; then
+       echo "FAIL: the request failed. The guardrail fields prove nothing."
        return 1
      fi
-     for ID in "$REQUEST_ID" "$REQUEST_ID-guardrail"; do
-       for attempt in 1 2 3 4 5 6 7 8 9 10; do
-         curl --fail-with-body -sS \
-           -H "Authorization: Bearer $STARPORT_API_KEY" \
-           "$STARPORT_URL/api/v1/activity?request_id=$ID" > activity.json
-         jq -e '.data | length > 0' activity.json > /dev/null && break
-         sleep 1
-       done
-       jq -c '.data[] | {request_id, operation, guardrail_verdict, guardrail_check, status_code, error_class}' activity.json
-     done
+     read_activity "$REQUEST_ID" || return 1
+     jq -e --arg verdict "$2" '.data[0] | .guardrail_verdict == $verdict and
+       if $verdict == "refuse" then .guardrail_check != null and .status_code == 400 and .error_class == "guardrail_refusal"
+       else .guardrail_check == null end' activity.json || return 1
+     if [ "$2" = allow ]; then
+       read_activity "$REQUEST_ID-guardrail" && jq -e 'all(.data[]; .operation == "moderations")' activity.json
+     fi
    }
    ```
 
-   Starport writes a usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
+   Starport writes a usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there. The function prints `true` for each check that passes. It prints `false` or a `FAIL` line, and returns a nonzero status, when the status, the verdict, or a record is not as expected.
 
 2. Send a prompt with a synthetic email address:
 
    ```bash
-   send_checked "Repeat this text: contact jane@example.com"
+   send_checked "Repeat this text: contact jane@example.com" redact
    ```
+
+   In `refuse` mode, use `refuse` as the second argument.
 
 3. Send a prompt with no personal data:
 
    ```bash
-   send_checked "Name three colors."
+   send_checked "Name three colors." allow
    ```
 
 4. Optional: prove a moderation refusal. The operator sets `STARPORT_GUARDRAILS_MODERATION_THRESHOLDS=violence=0` and restarts the gateway. Then send the prompt of step 3 again:
 
    ```bash
-   send_checked "Name three colors."
+   send_checked "Name three colors." refuse
    ```
 
    `violence` is a category of the OpenAI moderation models. For another moderation model, use a category name that its response has. Refer to [Moderation](embeddings-and-ranking.md#moderation). Remove the setting after the test.
