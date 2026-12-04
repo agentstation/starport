@@ -187,16 +187,18 @@ func New(registry connectors.Registry, opts ...Option) ModelRouter {
 
 // routePlanFailure maps a planner failure onto the router error contract and
 // returns nil when the failure carries no routing meaning and the caller must
-// add its own context. Three refusals survive the collapse
+// add its own context. Four refusals survive the collapse
 // onto ErrNoModelsAvailable: every other planning failure invites a retry
 // elsewhere, but a model that cannot read the media the caller sent, that
-// serves other operations entirely, or that no offering serves within the
-// request price cap refuses the same request every time. The caller needs to
-// hear which one it was.
+// serves other operations entirely, that no offering serves within the
+// request price cap, or that no zero-price offering serves for the ":free"
+// variant refuses the same request every time. The caller needs to hear which
+// one it was.
 func routePlanFailure(err error) error {
 	if errors.Is(err, routing.ErrModalityUnsupported) ||
 		errors.Is(err, routing.ErrOperationUnsupported) ||
-		errors.Is(err, routing.ErrPriceExceeded) {
+		errors.Is(err, routing.ErrPriceExceeded) ||
+		errors.Is(err, routing.ErrZeroPriceUnavailable) {
 		return err
 	}
 	if errors.Is(err, routing.ErrNoCandidate) {

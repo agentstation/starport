@@ -102,17 +102,21 @@ The model, provider, author, `/catalog`, and `/catalog/changes` routes send `Cac
 
 ### Prove a provider call
 
-A `200` response does not always prove that the provider accepted the request. The gateway response cache can answer a chat request again. A cached response has the `X-Cache: HIT` header.
+A `200` response to a chat request does not always prove that the provider accepted the request. The gateway response cache can answer a chat request again. A cached response has the `X-Cache: HIT` header.
 
-To prove a provider call, send a prompt that you did not send before. Then make sure that the response has no `X-Cache: HIT` header:
+To prove a provider call, send a prompt that you did not send before. The block prints `PASS` when the status is `200` and the response has no `X-Cache: HIT` header. It prints `FAIL` and returns a nonzero status for each other result:
 
 ```bash
+rm -f headers.txt
 curl --fail --silent --show-error --dump-header headers.txt --output /dev/null \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
   -H "Content-Type: application/json" \
   -d "{\"model\":\"<provider>/<model>\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello at $(date +%s)\"}]}" \
   "$STARPORT_URL/v1/chat/completions" \
-  && grep -i -E '^HTTP|^x-cache' headers.txt
+  && grep -i -E '^HTTP|^x-cache' headers.txt \
+  && awk 'NR == 1 { exit $2 != 200 }' headers.txt \
+  && ! grep -qi '^x-cache: hit' headers.txt \
+  && echo "PASS: the provider answered" || { echo "FAIL: no provider call is proven"; false; }
 ```
 
-Expected result: the status line is `200` and `X-Cache` is `MISS` or absent. Refer to [Caches](../storage/caches.md#response-headers) for the cache headers.
+Expected result: the status line is `200`, `X-Cache` is `MISS` or absent, and the block prints `PASS: the provider answered`. Refer to [Caches](../storage/caches.md#response-headers) for the cache headers.
