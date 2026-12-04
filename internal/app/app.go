@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ import (
 	"github.com/agentstation/starport/internal/providers/statuspage"
 	"github.com/agentstation/starport/internal/proxy"
 	"github.com/agentstation/starport/internal/ratelimit"
+	"github.com/agentstation/starport/internal/recovery"
 	"github.com/agentstation/starport/internal/registry"
 	"github.com/agentstation/starport/internal/router"
 	"github.com/agentstation/starport/internal/server"
@@ -345,6 +347,17 @@ func (b *runtimeBuilder) openSQLStore() error {
 	b.application.own("relational storage", func(context.Context) error { return db.Close() })
 	migrateCtx, cancel := context.WithTimeout(context.Background(), relationalStartupTimeout)
 	defer cancel()
+	// Only a shared gateway reads the recovery approval. A local gateway
+	// migrates its own schema as before.
+	if _, shared := b.application.store.(storage.IncarnationProvider); shared {
+		source, err := db.ReadUpgradeSource(migrateCtx)
+		if err != nil {
+			return fmt.Errorf("read relational upgrade source: %w", err)
+		}
+		if err := checkUpgradeSource(source); err != nil {
+			return err
+		}
+	}
 	if err := db.Migrate(migrateCtx); err != nil {
 		return fmt.Errorf("migrate relational storage: %w", err)
 	}
@@ -362,6 +375,32 @@ func (b *runtimeBuilder) openSQLStore() error {
 	}
 	b.audit = trail
 	log.Info().Str("dialect", db.Dialect()).Msg("relational storage ready")
+	return nil
+}
+
+// errUpgradeRequired reports shared stores that v1.2 wrote, or that an
+// upgrade from v1.2 has not approved yet. The gateway refuses them before
+// Migrate and the audit chain Prepare, so v1.2 can still run on them.
+var errUpgradeRequired = errors.New("shared stores require starport upgrade before this release starts")
+
+// checkUpgradeSource refuses the SQL states of a v1.2 upgrade source that a
+// later approval check refuses too. Each refusal also wraps recovery.ErrClosed,
+// the class of that later refusal. The SQL history of a v1.2 source starts
+// with the v1.2 history and has no catalog_recovery row: the v1.2 schema, an
+// interrupted schema step, and a complete schema step. The closed-boundary
+// step writes a closed epoch-1 record, and only Witness.Initialize writes one.
+// When the schema holds more than one recovery record, this check accepts it.
+func checkUpgradeSource(source sqlstore.UpgradeSource) error {
+	v12 := sqlstore.UpgradeV12Migrations()
+	switch {
+	case source.RecoveryRows == 0 && len(source.Migrations) >= len(v12) && slices.Equal(source.Migrations[:len(v12)], v12):
+		if len(source.Migrations) == len(v12) {
+			return fmt.Errorf("%w: relational storage has the v1.2 schema and no recovery record. Upgrade the stores with starport upgrade: %w", errUpgradeRequired, recovery.ErrClosed)
+		}
+		return fmt.Errorf("%w: relational storage has %d migrations and no recovery record. To continue an upgrade from v1.2, run starport upgrade. For new stores, run starport fleet init: %w", errUpgradeRequired, len(source.Migrations), recovery.ErrClosed)
+	case source.Recovery != nil && !source.Recovery.Open && source.Recovery.Epoch == 1:
+		return fmt.Errorf("%w: the recovery record of deployment %q is closed at epoch 1, and no approval opened it. To continue or roll back an upgrade from v1.2, run starport upgrade: %w", errUpgradeRequired, source.Recovery.DeploymentID, recovery.ErrClosed)
+	}
 	return nil
 }
 
