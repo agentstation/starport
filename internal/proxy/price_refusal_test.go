@@ -95,6 +95,38 @@ func TestPriceCapRefusalNamesTheCap(t *testing.T) {
 	require.Equal(t, fieldProviderMaxPrice, validation.Field)
 }
 
+// freeVariantRequest asks for the ":free" variant of a catalogued model that
+// no zero-price offering serves.
+func freeVariantRequest() *ChatCompletionRequest {
+	request := pricedOutRequest()
+	request.Request.Model = "openai/gpt-4o:free"
+	request.Provider = nil
+	return request
+}
+
+// TestFreeVariantRefusalNamesTheModel holds the answer a caller gets when the
+// ":free" variant alone refuses every route. The request never succeeds on
+// retry, so it is a caller error that names the model the caller asked for,
+// not the 503 "no models available" that tells the caller to try again.
+func TestFreeVariantRefusalNamesTheModel(t *testing.T) {
+	router, ctx := plannedRouting(t)
+	service := &proxy{router: router}
+
+	_, err := service.ProcessChatCompletion(ctx, freeVariantRequest())
+	var validation *ValidationError
+	require.ErrorAs(t, err, &validation)
+	require.Equal(t, fieldModel, validation.Field)
+	require.Contains(t, validation.Message, ":free")
+	require.NotContains(t, validation.Message, "openai/",
+		"the refusal named an offering the caller may not see")
+
+	streaming := freeVariantRequest()
+	streaming.Request.Stream = true
+	_, err = service.ProcessChatCompletionStream(ctx, streaming)
+	require.ErrorAs(t, err, &validation)
+	require.Equal(t, fieldModel, validation.Field)
+}
+
 // countingRecognizer is the real router with a recognizer that counts the
 // paid reads it is asked for.
 type countingRecognizer struct {

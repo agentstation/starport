@@ -19,6 +19,7 @@ The production work must also qualify catalog authority, replica configuration, 
 `TestFleetFailoverQualification` in `internal/app/failover_qualification_test.go` measures budgets and rate limits across one Valkey promotion and one gateway process loss.
 The `Failover Qualification` job in `.github/workflows/ci.yml` runs it on each push to `main`, on the daily schedule, and on manual dispatch.
 The job does not run on pull requests, and Build does not require it.
+The `Race Gate` of each release tag runs the complete CI workflow, so a failure of this job there stops the release.
 Run it locally with `make test-failover-qualification`, which needs Docker.
 Each scenario writes one `FAILOVER-BOUND` line with its measured values. The job summary lists these lines.
 

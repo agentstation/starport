@@ -25,11 +25,13 @@ export function Pill({
   title?: string;
   children: ReactNode;
 }) {
+  // A pill never grows past its cell: a long state ends in an ellipsis and
+  // the full text stays in the title (DESIGN.md data display).
   return (
     <span
-      title={title}
+      title={title ?? (typeof children === "string" ? children : undefined)}
       className={cn(
-        "inline-flex h-5 items-center whitespace-nowrap rounded-full px-2 text-xs font-medium",
+        "inline-block h-5 max-w-full truncate rounded-full px-2 align-middle text-xs leading-5 font-medium",
         TONES[tone],
       )}
     >

@@ -33,6 +33,16 @@ func MigrateRuntime(ctx context.Context, cfg *config.Config, phase string, migra
 	return runRuntimeMigration(ctx, cfg, phase, migration)
 }
 
+// InspectSchedulerIdentity reads the scheduler identity that the selected
+// runtime directory retains. It creates no file, takes no lock, and opens no
+// database, so it is safe while the gateway runs.
+func InspectSchedulerIdentity(ctx context.Context, cfg *config.Config) (catalog.RetainedSchedulerIdentity, error) {
+	if cfg == nil {
+		return catalog.RetainedSchedulerIdentity{}, fmt.Errorf("scheduler identity inspection requires configuration")
+	}
+	return catalogSettings(cfg).InspectRetainedSchedulerIdentity(ctx)
+}
+
 func runRuntimeMigration(ctx context.Context, cfg *config.Config, phase string, migration catalog.RuntimeMigration) (result catalog.RuntimeMigrationResult, err error) {
 	migration.StoreSelection, err = cfg.Storage.MigrationStorageSelection()
 	if err != nil {
