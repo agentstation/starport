@@ -56,6 +56,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
 - The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
+- Model and provider pages use one set of state labels, and provider detail shows one health verdict. Catalog tables fit a phone, long IDs can be read in full, credential fields have visible labels, and failed reads use one error view (#586).
 - The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
 - The console loads in the stored theme on the first frame and logs no CSP errors. The theme bootstrap is the file `theme-boot.js`, and fonts are not inlined (#576).
 - A console session has its own request meter: 10 times the deployment default, at least 600 a minute. A limit stored on the key or the account still applies. A 429 names the meter that refused (#576).

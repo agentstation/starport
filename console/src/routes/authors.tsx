@@ -10,6 +10,7 @@ import {
   sortAuthors,
 } from "@/components/authors/AuthorCard";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { QueryError } from "@/components/ui/QueryError";
 import { queries, settle } from "@/lib/queries";
 import { optionalString } from "@/lib/search";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
@@ -70,9 +71,7 @@ function AuthorsPage() {
   let body: ReactNode;
   if (authors.error) {
     body = (
-      <p className="text-base text-text-3">
-        Failed to load authors: {authors.error.message}
-      </p>
+      <QueryError what="authors" error={authors.error} onRetry={() => void authors.refetch()} />
     );
   } else if (authors.isPending) {
     body = <CardGridSkeleton />;
@@ -114,15 +113,15 @@ function AuthorsPage() {
             : "Model authors in the current catalog snapshot."
         }
       />
-      <label className="flex h-8 max-w-md items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
-        <Search className="size-3.5 shrink-0 text-text-4" />
+      <label className="flex h-8 max-md:h-auto max-w-md items-center gap-2 rounded-sm border border-border-2 bg-bg-raised px-2.5 focus-within:border-accent">
+        <Search aria-hidden="true" className="size-3.5 shrink-0 text-text-3" />
         <input
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search authors"
           aria-label="Search authors"
-          className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-text-3"
+          className="w-full self-stretch bg-transparent text-sm max-md:min-h-11 text-text-1 outline-none placeholder:text-text-3"
         />
       </label>
       {body}
