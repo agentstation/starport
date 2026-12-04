@@ -336,6 +336,7 @@ func retainOlderBaseline(t *testing.T, kv storage.KVStore, fleet func() *FleetSt
 
 	grant, err := store.AcquireLease(ctx, "csp162-older-binary", time.Minute)
 	require.NoError(t, err)
+	stopRenewal := renewFleetGrant(t, store, grant, time.Minute)
 	head, err := store.CommitPublication(ctx, runtime.FleetPublication{
 		Generation: older, Grant: grant, Expected: candidate.FleetHead,
 		Recovery: runtime.FleetRecovery{
@@ -345,8 +346,46 @@ func retainOlderBaseline(t *testing.T, kv storage.KVStore, fleet func() *FleetSt
 	})
 	require.NoError(t, err)
 	require.NoError(t, store.AcceptPublication(ctx, head, candidate.FleetHead))
+	stopRenewal()
 	require.NoError(t, store.Release(ctx, grant))
 	return catalogs.GenerationIdentity{GenerationID: older.Manifest.GenerationID, PayloadChecksum: older.Manifest.Payload.Checksum}, head
+}
+
+// renewFleetGrant renews a grant that a test holds, as the Starmap lease keeper
+// renews a runtime grant: one Renew call on each runtime.LeaseRenewInterval.
+// A full catalog commit and acceptance under load can outlast the grant lifetime.
+// The returned function stops the renewal and waits for it. Cleanup also stops it.
+func renewFleetGrant(t *testing.T, store *FleetStore, grant runtime.Lease, ttl time.Duration) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(runtime.LeaseRenewInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := store.Renew(ctx, grant, ttl); err != nil {
+					if ctx.Err() == nil {
+						t.Errorf("renew the test fleet grant: %v", err)
+					}
+					return
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			<-done
+		})
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 // replayCompatibility repeats the Starmap replay compatibility value for one embedded-only runtime.
