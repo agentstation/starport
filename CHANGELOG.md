@@ -63,6 +63,9 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A console session has its own request meter: 10 times the deployment default, at least 600 a minute. A limit stored on the key or the account still applies. A 429 names the meter that refused (#576).
 - An unknown console address opens the console with a "not found" page. API and machine paths keep their own 404 (#576).
 - The shell and page header paint at once, and a hung read stops after 15 s. The catalog chip and panel show one state and name their sources. The phone sheet scrolls to Settings, chat puts no focus in a control at load, and the shell, home, catalog panel, and chat use one error view with a retry (#585).
+- With every read failing or hung, each route shows the failed-read view in less than 20 s. Before, the access check and the page read ran one after the other, so a failure took about 30 s. Prices read "—" when a side is unknown and "Free" only when both sides are 0. The catalog panel opens with focus on its heading. The model pickers state a failed catalog read. Small controls in chat, keys, and accounts are at least 24 px, and 44 px on a phone.
+- `GET /api/v1/admin/providers` adds `shared_credentials` to each provider: the count of shared credentials that serve it. The field is absent when the shared plane could not be read. The providers list no longer shows "healthy" beside "Not set" for a provider that a shared credential serves.
+- `GET /api/v1/authors` adds `has_logo` to each author. The authors page requests a logo only when one exists.
 
 ### Catalog
 
