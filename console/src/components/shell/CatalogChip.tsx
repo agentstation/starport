@@ -95,18 +95,18 @@ export function chipSentence(read: CatalogSummaryRead, alerts: CatalogAlerts = N
   if (read.summary === undefined) return "The catalog state is loading.";
   const verdict = verdictOf(read.summary.freshness);
   const age = formatAge(read.summary.age_seconds);
-  const grade =
-    verdict === "fresh"
-      ? "The catalog is fresh."
-      : verdict === "stale"
-        ? "The catalog is stale."
-        : "The catalog freshness is unknown.";
-  const raised = [
-    alerts.degraded ? "The catalog is degraded." : "",
-    alerts.fallback ? "The gateway serves a fallback catalog." : "",
-    alerts.sourceDown ? "The catalog source is down." : "",
+  // The age and each raised state are one clause each. Fresh is said only
+  // when nothing else is raised, so the sentence never calls the catalog
+  // fresh and degraded at once.
+  const states = [
+    verdict === "stale" ? "stale" : "",
+    verdict === "unknown" ? "freshness unknown" : "",
+    alerts.degraded ? "sources degraded" : "",
+    alerts.fallback ? "fallback catalog in use" : "",
+    alerts.sourceDown ? "catalog source down" : "",
   ].filter(Boolean);
-  return [grade, `It is ${age} old.`, ...raised, "Open the catalog panel."].join(" ");
+  const state = states.length > 0 ? states.join(", ") : "fresh";
+  return `Catalog ${age} old, ${state}. Open the catalog panel.`;
 }
 
 // DotTone is the one state the dot draws. Freshness sets it, and a raised
