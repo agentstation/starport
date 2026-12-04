@@ -51,6 +51,7 @@ test("Open in chat is secondary when no credential can serve the model", async (
         {
           provider_id: "acme",
           operator_credential: { state: "not_configured", usable: false },
+          shared_credentials: 0,
           offerings: [{ provider_model_id: "test-model-one", state: "healthy" }],
         },
       ],

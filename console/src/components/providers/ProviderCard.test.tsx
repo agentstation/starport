@@ -209,7 +209,7 @@ test("shows the provider's own incident description on the card", () => {
 test("labels a missing credential with the credential vocabulary", () => {
   render(
     <ProviderCard
-      status={runtime({ operator_credential: { state: "not_configured" } })}
+      status={runtime({ operator_credential: { state: "not_configured" }, shared_credentials: 0 })}
       entry={entry}
     />,
   );
@@ -349,4 +349,40 @@ test("ranks a provider a shared credential serves with the credentialed ones", (
       runtime({ operator_credential: { state: "not_configured" }, shared_credentials: 1 }),
     ),
   ).toBe(0);
+});
+
+// D6. The pill names the credential posture in each of the four cases the
+// runtime status can report: a shared credential alone, the environment
+// credential alone, neither, and a shared count the gateway could not read.
+test("the credential pill names each posture: Shared, none, Not set, and Unknown", () => {
+  const unset = { operator_credential: { state: "not_configured" as const } };
+
+  const shared = render(
+    <ProviderCard status={runtime({ ...unset, shared_credentials: 2 })} entry={entry} />,
+  );
+  const sharedPill = screen.getByText("Shared");
+  expect(sharedPill.getAttribute("title")).toBe(
+    "A shared credential is stored. Account grants decide which accounts it serves.",
+  );
+  shared.unmount();
+
+  // The environment credential pays, so the card shows no credential pill.
+  const operator = render(
+    <ProviderCard status={runtime({ shared_credentials: 0 })} entry={entry} />,
+  );
+  expect(screen.queryByText("Shared")).toBeNull();
+  expect(screen.queryByText("Not set")).toBeNull();
+  expect(screen.queryByText("Unknown")).toBeNull();
+  operator.unmount();
+
+  const neither = render(
+    <ProviderCard status={runtime({ ...unset, shared_credentials: 0 })} entry={entry} />,
+  );
+  expect(screen.getByText("Not set")).toBeDefined();
+  neither.unmount();
+
+  render(<ProviderCard status={runtime(unset)} entry={entry} />);
+  const unknown = screen.getByText("Unknown");
+  expect(unknown.getAttribute("title")).toMatch(/could not read the shared credentials/);
+  expect(screen.queryByText("Not set")).toBeNull();
 });

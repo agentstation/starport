@@ -216,7 +216,7 @@ test("without a usable provider the first chat model stands in", () => {
 
 test("chat readiness states each case a chat action can meet", () => {
   const providers = [
-    { provider_id: "anthropic", operator_credential: { usable: false } },
+    { provider_id: "anthropic", operator_credential: { usable: false }, shared_credentials: 0 },
     { provider_id: "openai", operator_credential: { usable: true } },
   ];
   const catalog = [embedding, claude, gpt];
@@ -232,7 +232,7 @@ test("chat readiness states each case a chat action can meet", () => {
 
 test("a servable chat model has a chat offering from a usable provider", () => {
   const providers = [
-    { provider_id: "anthropic", operator_credential: { usable: false } },
+    { provider_id: "anthropic", operator_credential: { usable: false }, shared_credentials: 0 },
     { provider_id: "openai", operator_credential: { usable: true } },
   ];
   // The embedding model is served by a usable provider but answers no chat
@@ -261,4 +261,38 @@ test("provider counts use distinct offering providers per model", () => {
   ]);
   expect(matches({ id: "groq/no-offering" }, { provider: "groq" })).toBe(false);
   expect(matches(model, { author: "meta" })).toBe(true);
+});
+
+// D6. Chat reads the one credential rule (lib/providerCredential): a shared
+// credential makes a provider usable, and a shared count the gateway could
+// not read makes readiness unknown rather than a missing credential.
+test("chat counts a shared-only provider as usable and an unread one as unknown", () => {
+  const unset = { usable: false, state: "not_configured" };
+  const providers = [
+    { provider_id: "anthropic", operator_credential: unset, shared_credentials: 1 },
+    { provider_id: "openai", operator_credential: { usable: true }, shared_credentials: 0 },
+    { provider_id: "cohere", operator_credential: unset, shared_credentials: 0 },
+  ];
+  const catalog = [embedding, claude, gpt, both];
+
+  expect(usableProviderIDs(providers)).toEqual(new Set(["anthropic", "openai"]));
+  expect(servableChatModels(catalog, providers).map((m) => m.id)).toEqual([
+    "anthropic/claude-fable-5",
+    "openai/gpt-x",
+  ]);
+  expect(chatReadiness("anthropic/claude-fable-5", catalog, providers)).toMatchObject({
+    state: "ready",
+    text: "Ready: anthropic can answer chat completions with a usable credential.",
+  });
+  expect(chatReadiness("openai/gpt-x", catalog, providers).state).toBe("ready");
+  expect(chatReadiness("cohere/command-a", catalog, providers).state).toBe("no_credential");
+
+  // The shared count is absent: the gateway could not read it.
+  const unread = [{ provider_id: "anthropic", operator_credential: unset }];
+  expect(usableProviderIDs(unread)).toEqual(new Set());
+  expect(servableChatModels(catalog, unread)).toEqual([]);
+  expect(chatReadiness("anthropic/claude-fable-5", catalog, unread)).toMatchObject({
+    state: "unknown",
+    text: expect.stringMatching(/could not read the shared credentials/),
+  });
 });

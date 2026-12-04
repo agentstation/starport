@@ -2,12 +2,15 @@ import { Link } from "@tanstack/react-router";
 import { MessageSquare, SplitSquareHorizontal } from "lucide-react";
 import { useMemo } from "react";
 
-import { credentialSourcePill, SourcePill } from "@/components/credentials/SourcePill";
+import {
+  credentialSourcePill,
+  providerCredentialPill,
+  SourcePill,
+} from "@/components/credentials/SourcePill";
 import { operationLabel } from "@/components/models/ModelsTable";
 import {
   CircuitPill,
   circuitWords,
-  credentialExists,
   NOT_CHECKED,
   RoutingPill,
   routingWords,
@@ -32,6 +35,7 @@ import {
   providerLabel,
 } from "@/lib/format";
 import { operationsOf, type ChatReadiness } from "@/lib/modelFilter";
+import { providerHasCredential } from "@/lib/providerCredential";
 
 // --- Actions: Open in chat seeds the composer's model; Compare lands
 // in chat with compare mode seeded from the same model. Open in chat is the
@@ -195,17 +199,19 @@ export function offeringRuntime(
     );
 }
 
-// offeringCredential reads the operator credential that pays this provider.
+// offeringCredential reads the credential posture of the provider behind
+// this offering: its environment credential and its shared count.
 // Availability is credential-specific: the same offering is usable for a
 // deployment that holds a working credential and unusable for one that does
 // not, and no catalog fact states that.
 export function offeringCredential(
   providers: ProviderRuntimeStatus[] | undefined,
   offering: ModelOffering,
-): { state?: string; usable?: boolean } | undefined {
-  return providers?.find((candidate) => candidate.provider_id === offering.provider)
-    ?.operator_credential;
+): OfferingCredential | undefined {
+  return providers?.find((candidate) => candidate.provider_id === offering.provider);
 }
+
+type OfferingCredential = Pick<ProviderRuntimeStatus, "operator_credential" | "shared_credentials">;
 
 // offeringAvailability summarizes a model's live routability: how many
 // of its offerings sit on circuits the router still admits attempts
@@ -238,7 +244,7 @@ function unitPrice(offering: ModelOffering): string {
 // no lookup of its own.
 type OfferingRow = {
   offering: ModelOffering;
-  credential: { state?: string; usable?: boolean } | undefined;
+  credential: OfferingCredential | undefined;
   circuit: string | undefined;
   routing: string | undefined;
 };
@@ -255,13 +261,25 @@ function offeringRows(
       credential,
       // A circuit records the requests a credential made. With no credential
       // the gateway sent none, so the circuit reads Not checked, not Healthy.
-      circuit: credentialExists(credential) ? runtime?.state : NOT_CHECKED,
+      // A shared credential makes requests too, and an unread shared plane
+      // claims nothing either way.
+      circuit:
+        credential && providerHasCredential(credential) !== false ? runtime?.state : NOT_CHECKED,
       routing: runtime?.routing?.state,
     };
   });
 }
 
 const DASH = "\u2014";
+
+// offeringCredentialPill is the credential pill of one offering row. A
+// provider that the status read does not list keeps the Not set pill it
+// showed before the shared plane joined the rule.
+function offeringCredentialPill(row: OfferingRow): ReturnType<typeof providerCredentialPill> {
+  return row.credential
+    ? providerCredentialPill(row.credential)
+    : credentialSourcePill(undefined, false);
+}
 const NUMBER_CELL = "tabular-nums text-text-2";
 
 const offeringColumn = dataColumns<OfferingRow>();
@@ -303,7 +321,7 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
       </span>
     ),
   }),
-  offeringColumn.accessor((row) => credentialSourcePill(row.credential?.state, row.credential?.usable ?? false).label, {
+  offeringColumn.accessor((row) => offeringCredentialPill(row).label, {
     id: "credential",
     header: "Credential",
     sortFn: "alphanumeric",
@@ -311,13 +329,10 @@ const OFFERING_COLUMNS: DataColumn<OfferingRow>[] = offeringColumn.columns([
     minSize: 100,
     meta: { priority: 2 },
     cell: ({ row }) => {
-      const { label, tone } = credentialSourcePill(
-        row.original.credential?.state,
-        row.original.credential?.usable ?? false,
-      );
+      const { label, tone, title } = offeringCredentialPill(row.original);
       return (
         <span data-testid="offering-credential">
-          <SourcePill label={label} tone={tone} />
+          <SourcePill label={label} tone={tone} title={title} />
         </span>
       );
     },

@@ -1,4 +1,5 @@
 import type { Model, ProviderRuntimeStatus } from "@/lib/api";
+import { providerCredentialUsable } from "@/lib/providerCredential";
 
 // The models-list filter predicate. Filter state lives in the URL, so
 // this seam defines what each search param means. Every facet param is
@@ -142,20 +143,30 @@ export function defaultChatModel(
   return (credentialed ?? candidates[0] ?? models[0])?.id ?? "";
 }
 
-// usableProviderIDs lists the providers whose operator credential is usable.
+// usableProviderIDs lists the providers that a credential pays: a usable
+// operator credential or a stored shared one (providerCredentialUsable).
 export function usableProviderIDs(providers: ProviderRuntimeStatus[]): Set<string> {
-  return new Set(
-    providers
-      .filter((provider) => provider.operator_credential?.usable === true)
-      .map((provider) => provider.provider_id),
-  );
+  return providerIDs(providers, (provider) => providerCredentialUsable(provider) === true);
 }
 
-// servableChatModels keeps the chat models that a provider with a usable
-// operator credential serves for chat completions: the models a chat turn
-// can get an answer from today. An empty list with a non-empty catalog means
-// that no provider can answer yet, which the chat page states with a way to
-// Providers rather than opening on a model that fails on send.
+// unknownProviderIDs lists the providers whose credential the console cannot
+// judge, because the gateway could not read the shared plane.
+export function unknownProviderIDs(providers: ProviderRuntimeStatus[]): Set<string> {
+  return providerIDs(providers, (provider) => providerCredentialUsable(provider) === undefined);
+}
+
+function providerIDs(
+  providers: ProviderRuntimeStatus[],
+  keep: (provider: ProviderRuntimeStatus) => boolean,
+): Set<string> {
+  return new Set(providers.filter(keep).map((provider) => provider.provider_id));
+}
+
+// servableChatModels keeps the chat models that a provider a credential
+// pays serves for chat completions: the models a chat turn can get an
+// answer from today. An empty list with a non-empty catalog means that no
+// provider can answer yet, unless chatProviderUnknown says the console
+// cannot tell.
 export function servableChatModels(
   models: Model[],
   providers: ProviderRuntimeStatus[],
@@ -165,6 +176,21 @@ export function servableChatModels(
   return models.filter((model) =>
     (model.offerings ?? []).some(
       (offering) => answersChatTurn(offering) && usable.has(offering.provider),
+    ),
+  );
+}
+
+// chatProviderUnknown reports that a chat model has an offering from a
+// provider whose credential the console cannot judge. Then an empty
+// servableChatModels list does not mean that no provider can answer, so the
+// chat page keeps its composer and its readiness note says why it cannot
+// tell.
+export function chatProviderUnknown(models: Model[], providers: ProviderRuntimeStatus[]): boolean {
+  const unknown = unknownProviderIDs(providers);
+  if (unknown.size === 0) return false;
+  return models.some((model) =>
+    (model.offerings ?? []).some(
+      (offering) => answersChatTurn(offering) && unknown.has(offering.provider),
     ),
   );
 }
@@ -181,10 +207,11 @@ export type ChatReadiness = {
 };
 
 // chatReadiness reads the catalog and the provider credentials. A model is
-// ready when a provider that serves it for chat completions holds a usable
-// operator credential. Without provider status, for example for a key that
-// cannot read it, readiness is not known. A gateway with no catalog models
-// cannot answer at all.
+// ready when a provider that serves it for chat completions is paid by a
+// credential (usableProviderIDs). Without provider status, for example for
+// a key that cannot read it, readiness is not known, and the same holds
+// when the gateway could not read the shared credentials of a provider that
+// serves the model. A gateway with no catalog models cannot answer at all.
 export function chatReadiness(
   modelID: string,
   models: Model[] | undefined,
@@ -222,6 +249,12 @@ export function chatReadiness(
   ];
   if (serving.length) {
     return { state: "ready", text: `Ready: ${serving.join(", ")} can answer chat completions with a usable credential.` };
+  }
+  if (chatProviderUnknown([model], providers)) {
+    return {
+      state: "unknown",
+      text: "The gateway could not read the shared credentials, so readiness is not known. A send shows whether a provider answers.",
+    };
   }
   return {
     state: "no_credential",

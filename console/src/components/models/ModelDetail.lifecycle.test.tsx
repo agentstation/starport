@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { Model, ProviderRuntimeStatus } from "@/lib/api";
 
 import { credentialSourcePill } from "@/components/credentials/SourcePill";
-import { credentialExists } from "@/components/providers/OfferingState";
+import { credentialExists } from "@/lib/providerCredential";
 
 import { OfferingTable } from "./ModelDetail";
 
@@ -96,6 +96,7 @@ test("a provider with no credential shows Not checked even when its circuit read
     {
       provider_id: "openai",
       operator_credential: { state: "not_configured", usable: false },
+      shared_credentials: 0,
       offerings: [{ provider_model_id: "gpt-x", state: "healthy" }],
     },
   ];
@@ -139,4 +140,39 @@ test("availability is credential-specific", () => {
   expect(credentialExists({ state: "not_configured", usable: false })).toBe(false);
   expect(credentialExists({ state: "denied", usable: false })).toBe(true);
   expect(credentialExists({ state: "ready", usable: true })).toBe(true);
+});
+
+// D6. The credential cell and the circuit read one rule: a shared credential
+// pays a provider with no environment credential, and a shared count the
+// gateway could not read is Unknown, never Not set.
+test("the offering credential names each posture and the circuit follows it", () => {
+  const posture = (status: Partial<ProviderRuntimeStatus>): ProviderRuntimeStatus[] => [
+    {
+      provider_id: "openai",
+      operator_credential: { state: "not_configured", usable: false },
+      offerings: [{ provider_model_id: "gpt-x", state: "healthy" }],
+      ...status,
+    },
+  ];
+  const cases: Array<[Partial<ProviderRuntimeStatus>, string, string]> = [
+    [{ shared_credentials: 1 }, "Shared", "Healthy"],
+    [{ operator_credential: { state: "ready", usable: true }, shared_credentials: 0 }, "Active", "Healthy"],
+    [{ shared_credentials: 0 }, "Not set", "Not checked"],
+    [{}, "Unknown", "Healthy"],
+  ];
+  for (const [status, credential, circuit] of cases) {
+    const view = render(<OfferingTable model={model} providers={posture(status)} />);
+    const cell = screen.getByTestId("offering-credential");
+    expect(cell.textContent).toBe(credential);
+    expect(screen.getByTestId("offering-circuit").textContent).toBe(circuit);
+    if (credential === "Shared") {
+      expect(within(cell).getByText("Shared").getAttribute("title")).toMatch(/Account grants decide/);
+    }
+    if (credential === "Unknown") {
+      expect(within(cell).getByText("Unknown").getAttribute("title")).toMatch(
+        /could not read the shared credentials/,
+      );
+    }
+    view.unmount();
+  }
 });

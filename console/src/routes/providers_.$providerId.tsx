@@ -12,7 +12,7 @@ import {
   NOT_CHECKED_HEALTH,
   providerHealth,
 } from "@/components/providers/ProviderCard";
-import { credentialExists } from "@/components/providers/OfferingState";
+import { credentialExists } from "@/lib/providerCredential";
 import { ProviderCredentialCard } from "@/components/credentials/ProviderCredentialCard";
 import { IncidentLog } from "@/components/providers/IncidentLog";
 import { DetailSkeleton } from "@/components/ui/skeleton";

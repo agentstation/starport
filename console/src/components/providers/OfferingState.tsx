@@ -51,20 +51,6 @@ export function routingWords(state: string | undefined): StateWords {
   return ROUTINGS[state ?? "unknown"] ?? { label: termLabel(state), tone: "neutral" };
 }
 
-// credentialExists reports whether the runtime status names a credential
-// for a provider, usable or not. A denied or invalid credential still
-// exists, and its circuit records the failures it met. The runtime status
-// reports the environment credential alone: a page that can read the shared
-// plane adds it (the provider detail does), and one that cannot reads only
-// this answer.
-export function credentialExists(
-  credential: { state?: string; usable?: boolean } | undefined,
-): boolean {
-  if (!credential) return false;
-  if (credential.usable) return true;
-  return credential.state !== undefined && credential.state !== "not_configured";
-}
-
 export function CircuitPill({ state }: { state: string | undefined }) {
   const { label, tone } = circuitWords(state);
   return <Pill tone={tone}>{label}</Pill>;
