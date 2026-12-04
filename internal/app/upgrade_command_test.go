@@ -49,8 +49,9 @@ const (
 	// kill: fence, sql-schema, closed-boundary, and capture-source.
 	upgradeCommandKillAfter = 4
 	// upgradeCommandValkeyDatabase is the Valkey database index of this test. The
-	// test empties it before and after each load, so it is an index that no
-	// other test selects and not database 0, which a shared local Valkey uses.
+	// test empties it before and after each load, so it is not database 0, which
+	// a shared local Valkey uses, and no other test names it as a fixed index.
+	// A test that takes any empty database at run time can still select it.
 	upgradeCommandValkeyDatabase = 10
 )
 
