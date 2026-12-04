@@ -350,12 +350,19 @@ export type CatalogPanelProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+// The panel opens with the focus on its heading. The sheet's default puts it
+// on the first control, Refresh sources, which sits at the end of a long
+// panel, so the panel opened scrolled to its bottom and the reader started
+// past everything it states.
 export function CatalogPanel({ read, admin, open, onOpenChange }: CatalogPanelProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent data-testid="catalog-panel" className={PANEL_WIDTH}>
+      <SheetContent data-testid="catalog-panel" className={PANEL_WIDTH} initialFocus={heading}>
         <SheetHeader>
-          <SheetTitle>Catalog</SheetTitle>
+          <SheetTitle ref={heading} tabIndex={-1}>
+            Catalog
+          </SheetTitle>
         </SheetHeader>
         <SheetBody>
           {read.refused ? (
