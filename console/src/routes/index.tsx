@@ -12,11 +12,13 @@ export const Route = createFileRoute("/")({
   // The placeholder draws the live status strip, so the loader holds for
   // every read the strip and the providers card make. Each has an answer or
   // a failure before the page replaces the placeholder, and none is in
-  // flight when the strip's reader leaves. The metrics read, which decides
-  // whether the stats row draws or names its failure, starts here too, so
-  // the page meets it under way, but the page does not wait for it.
+  // flight when the strip's reader leaves. The stats row's reads, the
+  // metrics and the two days of activity, start here too, so the page meets
+  // them under way, but the page does not wait for them.
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(queries.systemMetrics());
+    void context.queryClient.prefetchQuery(queries.adminActivity24h());
+    void context.queryClient.prefetchQuery(queries.adminActivityPrior24h());
     return settle(
       context.queryClient.ensureQueryData(queries.health()),
       context.queryClient.ensureQueryData(queries.providerStatus()),

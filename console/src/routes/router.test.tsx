@@ -193,6 +193,28 @@ test.each(ROUTES)("with every read hung, %s shows a failure within 20 seconds", 
   expect(repeated).toEqual([]);
 });
 
+// A page's reads start when its address opens. A route loader that awaits
+// the page's main read mounts the page only after that read ends, so a read
+// the page starts itself would start one full bound late, and its failure
+// would show after two bounds. Every path a page reads by the end of two
+// bounds was already in flight before the first bound ended. A logo is not
+// such a read: it has no failure to show, and the page draws the name's
+// mark in its place.
+const readPath = (read: string) => read.split("?")[0] ?? read;
+test.each(ROUTES)("with every read hung, %s starts each of its reads within the first bound", async (path) => {
+  const calls = hangGateway();
+  const clock = fakeClock();
+  openConsole(path);
+  await clock.advance(READ_TIMEOUT_MS - 500);
+  const early = new Set(calls.map(readPath));
+
+  await clock.advance(READ_TIMEOUT_MS + 1000);
+  const late = calls
+    .map(readPath)
+    .filter((read) => !early.has(read) && !read.startsWith("/api/v1/logos/"));
+  expect(late).toEqual([]);
+});
+
 // breakGateway answers every request, gateway read or not, with a server
 // error, so no page can stand on a read that happened to succeed.
 function breakGateway() {
@@ -224,13 +246,19 @@ test("with every read failing, the models list shows no count", async () => {
 
 // failGateway answers every gateway read with a server error and counts the
 // reads of each path.
+// failGateway counts each read by its path and the names of its parameters.
+// Two reads can share a path, such as the last day and the day before of
+// activity, and a read's values, such as a window's start, change with the
+// clock, so the names alone tell one read from another.
 function failGateway() {
   const counts = new Map<string, number>();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(String(input), "http://localhost").pathname;
-      counts.set(path, (counts.get(path) ?? 0) + 1);
+      const url = new URL(String(input), "http://localhost");
+      const path = url.pathname;
+      const read = [path, ...[...url.searchParams.keys()].sort()].join(" ");
+      counts.set(read, (counts.get(read) ?? 0) + 1);
       if (!path.startsWith("/api/v1/")) return json({});
       return json({ error: { message: "synthetic failure", type: "server_error" } }, 500);
     }),
