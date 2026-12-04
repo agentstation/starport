@@ -11,13 +11,17 @@ const gateway = vi.hoisted(() => ({
   mode: { mode: "required", source: "default", can_change: true } as AuthMode,
   applied: [] as string[],
   access: "write" as "none" | "read" | "write",
+  fail: false,
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
-    readAuthMode: async () => gateway.mode,
+    readAuthMode: async () => {
+      if (gateway.fail) throw new actual.ApiError(500, "synthetic failure", {});
+      return gateway.mode;
+    },
     getAdminAccess: async () => ({ admin_access: gateway.access }),
     setAuthMode: async (mode: AuthMode["mode"]) => {
       gateway.applied.push(mode);
@@ -48,6 +52,7 @@ beforeEach(() => {
   gateway.mode = { mode: "required", source: "default", can_change: true };
   gateway.applied = [];
   gateway.access = "write";
+  gateway.fail = false;
   vi.stubGlobal("localStorage", memoryStorage());
 });
 
@@ -179,4 +184,19 @@ test("a new credential reads its own admin access", async () => {
 
   await waitFor(() => expect((choice("Open") as HTMLButtonElement).disabled).toBe(false));
   expect(screen.queryByText(/auditor role reads the switch/)).toBeNull();
+});
+
+// A failed read is a failure, not a gateway that has no mode: the section
+// names the read that failed and offers the retry.
+test("a failed mode read names the failure and retries, never reads as no mode", async () => {
+  gateway.fail = true;
+  mount();
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toMatch(/Could not load the authentication mode/);
+  expect(screen.queryByText(/did not report an authentication mode/)).toBeNull();
+
+  gateway.fail = false;
+  fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+  await waitFor(() => expect(choice("Require a key")).toBeTruthy());
 });
