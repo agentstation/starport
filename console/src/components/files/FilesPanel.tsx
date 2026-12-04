@@ -9,6 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHea
 import { DataTableFooter } from "@/components/ui/DataTable";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { TableSkeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { IconButton } from "@/components/ui/IconButton";
 import { QueryError } from "@/components/ui/QueryError";
 import {
@@ -195,41 +196,32 @@ export function FilesPanel() {
   } else {
     body = (
       <div className="flex flex-col gap-3">
-        <div className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th scope="col" className="px-4 py-2.5">File</th>
-              <th scope="col" className="px-4 py-2.5">Filename</th>
-              <th scope="col" className="px-4 py-2.5 text-right">Size</th>
-              <th scope="col" className="px-4 py-2.5">Purpose</th>
-              <th scope="col" className="px-4 py-2.5">Status</th>
-              <th scope="col" className="px-4 py-2.5">Expires</th>
-              <th scope="col" className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>File</TableHead>
+              <TableHead>Filename</TableHead>
+              <TableHead numeric>Size</TableHead>
+              <TableHead>Purpose</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Expires</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((file) => (
-              <tr
-                key={file.id}
-                data-testid="file-row"
-                className="border-b border-border-1 last:border-0"
-              >
-                <td className="px-4 py-2.5 font-mono text-xs text-text-2">
-                  {file.id}
-                </td>
-                <td className="px-4 py-2.5 text-text-2">{file.filename}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-text-2">
-                  {formatBytes(file.bytes)}
-                </td>
-                <td className="px-4 py-2.5 text-xs text-text-3">{purposeLabel(file.purpose)}</td>
-                <td className="px-4 py-2.5">
+              <TableRow key={file.id} data-testid="file-row">
+                <TableCell kind="code">{file.id}</TableCell>
+                <TableCell>{file.filename}</TableCell>
+                <TableCell numeric>{formatBytes(file.bytes)}</TableCell>
+                <TableCell kind="meta">{purposeLabel(file.purpose)}</TableCell>
+                <TableCell kind="control">
                   <Pill tone={fileTone(file.status)}>{file.status}</Pill>
-                </td>
-                <td className="px-4 py-2.5 text-xs text-text-3">
+                </TableCell>
+                <TableCell kind="meta">
                   {file.expires_at ? formatUnixTime(file.expires_at) : "never"}
-                </td>
-                <td className="px-4 py-2.5">
+                </TableCell>
+                <TableCell kind="control">
                   <div className="flex items-center justify-end">
                     <IconButton
                       onClick={() => {
@@ -242,12 +234,11 @@ export function FilesPanel() {
                       <Trash2 className="size-3.5" />
                     </IconButton>
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-        </div>
+          </TableBody>
+        </Table>
         <DataTableFooter
           loaded={rows.length}
           unit={{ one: "file", other: "files" }}

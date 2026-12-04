@@ -340,6 +340,14 @@ No inline style sets a CSS property directly.
   and when active; virtualized above ~100 rows. Dense catalog tables offer
   drag-resizable columns (thin handle on the header edge, double-click
   resets); the first column flexes to fill, the rest hold their size.
+  A short list that needs no sort, filter, or virtual scroll uses the plain
+  `Table` parts in `components/ui/table.tsx`: a bordered panel that
+  scrolls sideways, `default` (10px 16px cells) or `compact` (8px 12px)
+  density, and header cells that carry `scope="col"`. A cell picks a kind
+  (`text`, `meta`, `code`, or `control`), an optional tone, and `numeric`
+  for right-aligned tabular figures; a call site adds layout only. The
+  `starport/table-primitive` lint rule keeps raw table elements inside
+  `components/ui`.
 - **Selects:** the styled `Select` component only — `appearance-none` over
   `--bg-raised` with a Lucide chevron. The browser-default `<select>`
   chrome never ships. Multi-value filtering uses `FacetFilter`: a popover

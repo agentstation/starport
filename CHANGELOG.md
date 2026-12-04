@@ -67,6 +67,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - `GET /api/v1/admin/providers` adds `shared_credentials` to each provider: the count of shared credentials that serve it. The field is absent when the shared plane could not be read. The providers list no longer shows "healthy" beside "Not set" for a provider that a shared credential serves.
 - `GET /api/v1/authors` adds `has_logo` to each author. The authors page requests a logo only when one exists.
 - The documentation pages use the console's icon, so the first visit no longer logs a 404 for `/favicon.ico`.
+- The console's plain tables (files, jobs, batches, documents, members, teams, preset revisions, provider spend, and catalog price changes) share one `Table` component with the same panel, header, padding, and cell type. The members table headers now name their column scope. A lint rule keeps new tables on the component.
 
 ### Catalog
 

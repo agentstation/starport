@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { QueryError } from "@/components/ui/QueryError";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import {
@@ -216,34 +217,29 @@ export function CatalogChangesSection() {
       {diff.price_changes && diff.price_changes.length > 0 && (
         <>
           <SectionTitle>Price changes ({diff.price_changes.length})</SectionTitle>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-border-1 text-xs font-medium text-text-3">
-                  <th scope="col" className="py-2.5 pr-3">Offering</th>
-                  <th scope="col" className="py-2.5 pr-3">Field</th>
-                  <th scope="col" className="py-2.5 text-right">/ M</th>
-                </tr>
-              </thead>
-              <tbody>
-                {diff.price_changes.map((change) => (
-                  <tr
-                    key={`${change.provider}/${change.provider_model_id}/${change.field}`}
-                    className="border-b border-border-1"
-                  >
-                    <td className="py-2.5 pr-3 font-mono text-xs text-text-2">
-                      {change.provider}/{change.provider_model_id}
-                    </td>
-                    <td className="py-2.5 pr-3 text-xs text-text-3">{change.field}</td>
-                    <td className="py-2.5 text-right font-mono text-xs tabular-nums text-text-2">
-                      {formatPerM(change.previous_per_1m)} →{" "}
-                      {formatPerM(change.current_per_1m)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table density="compact">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Offering</TableHead>
+                <TableHead>Field</TableHead>
+                <TableHead numeric>/ M</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {diff.price_changes.map((change) => (
+                <TableRow key={`${change.provider}/${change.provider_model_id}/${change.field}`}>
+                  <TableCell kind="code">
+                    {change.provider}/{change.provider_model_id}
+                  </TableCell>
+                  <TableCell kind="meta">{change.field}</TableCell>
+                  <TableCell kind="code" numeric>
+                    {formatPerM(change.previous_per_1m)} →{" "}
+                    {formatPerM(change.current_per_1m)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </>
       )}
       {!hasContent && (

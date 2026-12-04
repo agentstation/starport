@@ -17,6 +17,7 @@ import {
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
 import { DataTableFooter } from "@/components/ui/DataTable";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty } from "@/components/ui/Empty";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
@@ -130,62 +131,50 @@ function CostCell({ record }: { record: ActivityRecord }) {
 
 function ExtractionRows({ records }: { records: ActivityRecord[] }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel">
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-            <th scope="col" className="px-4 py-2.5">When</th>
-            <th scope="col" className="px-4 py-2.5">Model</th>
-            <th scope="col" className="px-4 py-2.5">Engine</th>
-            <th scope="col" className="px-4 py-2.5 text-right">Pages</th>
-            <th scope="col" className="px-4 py-2.5 text-right">Took</th>
-            <th scope="col" className="px-4 py-2.5">Cost</th>
-          </tr>
-        </thead>
-        <tbody>
-          {records.map((record) => {
-            const reading = readingOf(record);
-            return (
-              <tr
-                key={record.request_id ?? record.timestamp}
-                data-testid="document-row"
-                className="border-b border-border-1 last:border-0"
-              >
-                <td className="px-4 py-2.5 text-xs text-text-3">
-                  <RelativeTime iso={record.timestamp} />
-                </td>
-                <td className="px-4 py-2.5 font-mono text-xs text-text-2">
-                  {record.model_used ?? record.model_requested ?? "—"}
-                </td>
-                <td
-                  data-testid="document-engine"
-                  className="px-4 py-2.5 text-xs text-text-2"
-                >
-                  {record.parser_engine}
-                </td>
-                <td
-                  data-testid="document-pages"
-                  className="px-4 py-2.5 text-right tabular-nums text-text-2"
-                >
-                  {reading.pages}
-                  {reading.detail && (
-                    <span className="ml-2 text-xs text-text-3">
-                      {reading.detail}
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-xs text-text-3">
-                  {formatMs(record.extraction_millis)}
-                </td>
-                <td data-testid="document-cost" className="px-4 py-2.5 text-xs">
-                  <CostCell record={record} />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>When</TableHead>
+          <TableHead>Model</TableHead>
+          <TableHead>Engine</TableHead>
+          <TableHead numeric>Pages</TableHead>
+          <TableHead numeric>Took</TableHead>
+          <TableHead>Cost</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {records.map((record) => {
+          const reading = readingOf(record);
+          return (
+            <TableRow key={record.request_id ?? record.timestamp} data-testid="document-row">
+              <TableCell kind="meta">
+                <RelativeTime iso={record.timestamp} />
+              </TableCell>
+              <TableCell kind="code">
+                {record.model_used ?? record.model_requested ?? "—"}
+              </TableCell>
+              <TableCell kind="meta" tone="secondary" data-testid="document-engine">
+                {record.parser_engine}
+              </TableCell>
+              <TableCell numeric data-testid="document-pages">
+                {reading.pages}
+                {reading.detail && (
+                  <span className="ml-2 text-xs text-text-3">
+                    {reading.detail}
+                  </span>
+                )}
+              </TableCell>
+              <TableCell kind="meta" numeric>
+                {formatMs(record.extraction_millis)}
+              </TableCell>
+              <TableCell kind="meta" data-testid="document-cost">
+                <CostCell record={record} />
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -199,57 +188,51 @@ function RecognitionPrices({ offerings }: { offerings: recognitionOffering[] }) 
     );
   }
   return (
-    <div
-      data-testid="recognition-models"
-      className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel"
-    >
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-            <th scope="col" className="px-4 py-2.5">Model</th>
-            <th scope="col" className="px-4 py-2.5">Provider</th>
-            <th scope="col" className="px-4 py-2.5">Provider model</th>
-            <th scope="col" className="px-4 py-2.5 text-right">Billing</th>
-          </tr>
-        </thead>
-        <tbody>
-          {offerings.map((offering) => (
-            <tr
-              key={`${offering.provider}/${offering.providerModelID}`}
-              data-testid="recognition-row"
-              className="border-b border-border-1 last:border-0"
-            >
-              <td className="px-4 py-2.5 font-mono text-xs text-text-2">
-                {offering.model}
-              </td>
-              <td className="px-4 py-2.5 text-text-2">{offering.provider}</td>
-              <td className="px-4 py-2.5 font-mono text-xs text-text-3">
-                {offering.providerModelID}
-              </td>
-              <td className="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-text-2">
-                {offering.basis === "pages" && perThousand(offering.pagePrice) !== null ? (
-                  `${perThousand(offering.pagePrice)} ${offering.currency ?? "unknown currency"} / 1K pages`
-                ) : offering.basis === "tokens" ? (
-                  <>
-                    <div>Token billing · {offering.currency ?? "unknown currency"}</div>
-                    <div>Input: {perThousand(offering.prompt) ?? "unknown"} / 1K tokens</div>
-                    <div>Output: {perThousand(offering.completion) ?? "unknown"} / 1K tokens</div>
-                    {offering.estimate && (
-                      <div className="font-sans text-text-3">
-                        Input estimate: {offering.estimate.tokens} tokens / page; excludes output.
-                        {" "}{offering.estimate.assumptions} Source: {offering.estimate.source}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-warning">unpriced — billing basis or rate unknown</span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table data-testid="recognition-models">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Model</TableHead>
+          <TableHead>Provider</TableHead>
+          <TableHead>Provider model</TableHead>
+          <TableHead numeric>Billing</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {offerings.map((offering) => (
+          <TableRow
+            key={`${offering.provider}/${offering.providerModelID}`}
+            data-testid="recognition-row"
+          >
+            <TableCell kind="code">
+              {offering.model}
+            </TableCell>
+            <TableCell>{offering.provider}</TableCell>
+            <TableCell kind="code" tone="muted">
+              {offering.providerModelID}
+            </TableCell>
+            <TableCell kind="code" numeric>
+              {offering.basis === "pages" && perThousand(offering.pagePrice) !== null ? (
+                `${perThousand(offering.pagePrice)} ${offering.currency ?? "unknown currency"} / 1K pages`
+              ) : offering.basis === "tokens" ? (
+                <>
+                  <div>Token billing · {offering.currency ?? "unknown currency"}</div>
+                  <div>Input: {perThousand(offering.prompt) ?? "unknown"} / 1K tokens</div>
+                  <div>Output: {perThousand(offering.completion) ?? "unknown"} / 1K tokens</div>
+                  {offering.estimate && (
+                    <div className="font-sans text-text-3">
+                      Input estimate: {offering.estimate.tokens} tokens / page; excludes output.
+                      {" "}{offering.estimate.assumptions} Source: {offering.estimate.source}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <span className="text-warning">unpriced — billing basis or rate unknown</span>
+              )}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 

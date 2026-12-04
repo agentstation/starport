@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 
 import { ModelMultiPicker, ModelPicker } from "@/components/models/ModelPicker";
 import { TokenInput } from "@/components/ui/TokenInput";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import type { RowData, TableFeatures } from "@tanstack/react-table";
 import { Empty } from "@/components/ui/Empty";
@@ -597,58 +598,53 @@ function HistoryModal({
   } else {
     const revisions = history.data ?? [];
     body = (
-      <div className="overflow-x-auto rounded-sm border border-border-1">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th scope="col" className="px-3 py-2">Revision</th>
-              <th scope="col" className="px-3 py-2">Changes</th>
-              <th scope="col" className="px-3 py-2">Saved</th>
-              <th scope="col" className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {revisions.map((revision, index) => {
-              const isHead = revision.revision === preset.revision;
-              // The list arrives newest first, so the previous revision
-              // is the next row down; the oldest row diffs against nothing.
-              const previous = revisions[index + 1];
-              return (
-                <tr
-                  key={revision.revision}
-                  className="border-b border-border-1 last:border-b-0"
-                >
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-text-1">
-                    @preset/{preset.name}@{revision.revision}
-                    {isHead && (
-                      <span className="ml-1.5 rounded-xs bg-bg-raised px-1.5 py-0.5 text-xs text-text-3">
-                        current
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-xs text-text-3">
-                    <RevisionChanges revision={revision} previous={previous} />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-text-3">
-                    <RelativeTime iso={revision.updated_at} />
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {!isHead && (
-                      <RowAction
-                        onClick={() => setRestoring(revision)}
-                        disabled={rollback.isPending || restoring !== null}
-                        aria-label={`Restore revision ${revision.revision}`}
-                      >
-                        restore
-                      </RowAction>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Table density="compact">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Revision</TableHead>
+            <TableHead>Changes</TableHead>
+            <TableHead>Saved</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {revisions.map((revision, index) => {
+            const isHead = revision.revision === preset.revision;
+            // The list arrives newest first, so the previous revision
+            // is the next row down; the oldest row diffs against nothing.
+            const previous = revisions[index + 1];
+            return (
+              <TableRow key={revision.revision}>
+                <TableCell kind="code" tone="primary" className="whitespace-nowrap">
+                  @preset/{preset.name}@{revision.revision}
+                  {isHead && (
+                    <span className="ml-1.5 rounded-xs bg-bg-raised px-1.5 py-0.5 text-xs text-text-3">
+                      current
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell kind="meta">
+                  <RevisionChanges revision={revision} previous={previous} />
+                </TableCell>
+                <TableCell kind="meta" className="whitespace-nowrap">
+                  <RelativeTime iso={revision.updated_at} />
+                </TableCell>
+                <TableCell kind="control" className="text-right">
+                  {!isHead && (
+                    <RowAction
+                      onClick={() => setRestoring(revision)}
+                      disabled={rollback.isPending || restoring !== null}
+                      aria-label={`Restore revision ${revision.revision}`}
+                    >
+                      restore
+                    </RowAction>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
     );
   }
 

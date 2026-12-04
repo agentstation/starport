@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { QueryError } from "@/components/ui/QueryError";
 import { ApiError, type ProviderUsage } from "@/lib/api";
 import { formatCount, formatNanoUSD } from "@/lib/format";
 import { queries } from "@/lib/queries";
-import { cn } from "@/lib/utils";
 
 // ProviderSpendPanel shows where one account's spend went: its recorded
 // requests in the gateway's rollup window, grouped by the provider that
@@ -43,24 +43,22 @@ export function ProviderSpendPanel({ accountId }: { accountId: string }) {
           No request reached a provider for this account in the window.
         </span>
       ) : (
-        <div className="overflow-x-auto rounded-sm border border-border-1">
-          <table className="w-full text-sm" aria-label="Provider spend">
-            <thead className="text-xs text-text-3">
-              <tr className="border-b border-border-1">
-                <th scope="col" className="px-3 py-2 text-left font-medium">Provider</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Requests</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Errors</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Tokens</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Spend</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <ProviderRow key={row.provider} row={row} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table density="compact" aria-label="Provider spend">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Provider</TableHead>
+              <TableHead numeric>Requests</TableHead>
+              <TableHead numeric>Errors</TableHead>
+              <TableHead numeric>Tokens</TableHead>
+              <TableHead numeric>Spend</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <ProviderRow key={row.provider} row={row} />
+            ))}
+          </TableBody>
+        </Table>
       );
     const notes: string[] = [];
     if (usage.data.truncated) {
@@ -98,25 +96,14 @@ export function ProviderSpendPanel({ accountId }: { accountId: string }) {
 
 function ProviderRow({ row }: { row: ProviderUsage }) {
   return (
-    <tr className="border-b border-border-1 last:border-b-0">
-      <td className="px-3 py-1.5 font-mono text-xs text-text-1">{row.provider}</td>
-      <td className="px-3 py-1.5 text-right tabular-nums text-text-2">
-        {formatCount(row.requests)}
-      </td>
-      <td
-        className={cn(
-          "px-3 py-1.5 text-right tabular-nums",
-          row.errors > 0 ? "text-error" : "text-text-3",
-        )}
-      >
+    <TableRow>
+      <TableCell kind="code" tone="primary">{row.provider}</TableCell>
+      <TableCell numeric>{formatCount(row.requests)}</TableCell>
+      <TableCell numeric tone={row.errors > 0 ? "error" : "muted"}>
         {formatCount(row.errors)}
-      </td>
-      <td className="px-3 py-1.5 text-right tabular-nums text-text-2">
-        {formatCount(row.tokens?.total ?? 0)}
-      </td>
-      <td className="px-3 py-1.5 text-right tabular-nums text-text-1">
-        {formatNanoUSD(row.spend_nano_usd)}
-      </td>
-    </tr>
+      </TableCell>
+      <TableCell numeric>{formatCount(row.tokens?.total ?? 0)}</TableCell>
+      <TableCell numeric tone="primary">{formatNanoUSD(row.spend_nano_usd)}</TableCell>
+    </TableRow>
   );
 }

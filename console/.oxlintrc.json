@@ -8,7 +8,9 @@
   // arbitrary-value, and static-class rules do not run there.
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   // src/styles/lint-plugin.mjs holds Starport's own rules. Its Text 4 rule
-  // keeps Text 4 for disabled text alone (DESIGN.md Accessibility).
+  // keeps Text 4 for disabled text alone (DESIGN.md Accessibility). Its
+  // table rule keeps raw table elements inside src/components/ui, so every
+  // other table composes the Table parts (DESIGN.md Tables).
   "jsPlugins": ["@shadcn/lint", "./src/styles/lint-plugin.mjs"],
   "ignorePatterns": ["src/routeTree.gen.ts"],
   "settings": {
@@ -46,7 +48,8 @@
     "shadcn/no-inline-styles": "error",
     "shadcn/no-unknown-classes": "error",
     "shadcn/require-static-classes": "error",
-    "starport/text-4-disabled-only": "error"
+    "starport/text-4-disabled-only": "error",
+    "starport/table-primitive": "error"
   },
   "overrides": [
     {
@@ -62,7 +65,8 @@
       "rules": {
         "shadcn/no-restyle": "off",
         "shadcn/no-arbitrary-values": "off",
-        "shadcn/require-static-classes": "off"
+        "shadcn/require-static-classes": "off",
+        "starport/table-primitive": "off"
       }
     }
   ]
