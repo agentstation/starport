@@ -15,6 +15,7 @@ import {
   FLEET,
   LAPTOP,
   SERVER,
+  type Camera,
   type Viewport,
   chapterIndexFor,
   chapters,
@@ -1143,6 +1144,80 @@ const CHROME: Record<Viewport, { top: number; bottom: number }> = {
   compact: { top: 66, bottom: 68 },
 };
 
+// ---------------------------------------------------------------------------
+// Neighbour tags: a phone frames one card of the request row at a time, and
+// the camera cuts the cards beside it at the screen edge. Each edge names the
+// nearest card the frame cuts or leaves out, with an arrow along the lane
+// that leads to it, so the flow between the cards reads on a narrow stage.
+// ---------------------------------------------------------------------------
+
+// The request row, in the order the request crosses it, as world rectangles.
+const ROW: { key: Key; id: WorldPartId; x0: number; x1: number }[] = [
+  { key: 'app', id: 'app', x0: left(APP), x1: right(APP) },
+  { key: 'listener', id: 'listener', x0: DOOR.x - DOOR.w / 2, x1: DOOR.x + DOOR.w / 2 },
+  { key: 'keys', id: 'keys', x0: left(KEYS), x1: right(KEYS) },
+  { key: 'catalog', id: 'catalog', x0: left(CATALOG), x1: right(CATALOG) },
+  { key: 'planning', id: 'planning', x0: left(PLANNING), x1: right(PLANNING) },
+  { key: 'providers', id: 'providers', x0: PROVIDER.x - PROVIDER.w / 2, x1: PROVIDER.x + PROVIDER.w / 2 },
+];
+
+// The chapters whose phone frame centres one card of the row.
+const ROW_CHAPTERS = new Set(['sdk', 'surfaces', 'credentials', 'catalog', 'first-request']);
+
+// A card with less than this share of its width on screen gets a tag.
+const TAG_SHOWN = 0.6;
+const TAG = { inset: 12, height: 28, pad: 11, size: 12 };
+
+function drawNeighbourTags(world: World, camera: Camera, frame: { width: number; height: number; top: number; bottom: number; dpr: number }) {
+  const gate = chapters.reduce((sum, chapter, index) => sum + (ROW_CHAPTERS.has(chapter.id) ? world.weights[index] : 0), 0);
+  if (gate <= 0.01) return;
+  const { width } = frame;
+  const bandH = frame.height - frame.top - frame.bottom;
+  const toX = (x: number) => width * camera.anchorX + (x - camera.x) * camera.zoom;
+  const laneY = frame.top + bandH * camera.anchorY - camera.y * camera.zoom;
+  if (laneY < frame.top + TAG.height || laneY > frame.height - frame.bottom - TAG.height) return;
+  // A scene at unit zoom draws in screen pixels.
+  const screen = new Scene(world.scene.ctx, { width, height: frame.height, dpr: frame.dpr, progress: world.progress, time: 0, viewport: 'compact', ambient: false }, { x: 0, y: 0, zoom: 1, anchorX: 0, anchorY: 0 }, world.scene.palette);
+  const { ctx, palette } = screen;
+  const cut = ROW.map((part) => {
+    const x0 = toX(part.x0);
+    const x1 = toX(part.x1);
+    const shown = Math.max(0, Math.min(x1, width) - Math.max(x0, 0)) / (x1 - x0);
+    return { ...part, sx0: x0, sx1: x1, shown };
+  }).filter((part) => part.shown < TAG_SHOWN && alphaOf(world, part.key) > 0.05);
+  const sides = [
+    { side: -1, part: cut.filter((part) => part.sx0 < 0).at(-1) },
+    { side: 1, part: cut.find((part) => part.sx1 > width) },
+  ];
+  // The request rides the lane, so a tag steps aside where the request and
+  // its glow pass under it.
+  const request = pointOnRoute(world.progress);
+  const requestX = toX(request.x);
+  const requestY = laneY + request.y * camera.zoom;
+  for (const { side, part } of sides) {
+    if (!part) continue;
+    // A card further than a screen away is not a neighbour of this frame.
+    const gap = side < 0 ? -part.sx1 : part.sx0 - width;
+    const near = 1 - smoothstep(range(gap, width * 0.5, width));
+    const alpha = gate * near * (1 - smoothstep(range(part.shown, TAG_SHOWN - 0.25, TAG_SHOWN)));
+    if (alpha <= 0.01) continue;
+    const label = side < 0 ? `\u2190 ${fact(part.id).title}` : `${fact(part.id).title} \u2192`;
+    screen.sans(TAG.size, 500);
+    const w = screen.measure(label) + TAG.pad * 2;
+    const x = side < 0 ? TAG.inset : width - TAG.inset - w;
+    const clear = Math.max(x - requestX, requestX - (x + w), Math.abs(requestY - laneY) - TAG.height / 2, 0);
+    const shown = alpha * smoothstep(range(clear, 8, 36));
+    if (shown <= 0.01) continue;
+    screen.roundRect(x, laneY - TAG.height / 2, w, TAG.height, TAG.height / 2);
+    ctx.fillStyle = rgba(palette.background, shown * 0.94);
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(palette.ink, shown * 0.3);
+    ctx.stroke();
+    screen.text(label, x + TAG.pad, laneY, palette.ink, shown);
+  }
+}
+
 export function drawFrame(ctx: CanvasRenderingContext2D, options: FrameOptions) {
   const { width, height, dpr, progress, time, viewport, ambient, centered } = options;
   const camera = interpolateCamera(progress, viewport);
@@ -1230,6 +1305,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, options: FrameOptions) 
       ctx.fillStyle = rgba(palette.background, cover);
       ctx.fillRect(0, 0, width, height);
     }
+    drawNeighbourTags(world, camera, { width, height, top: safeTop, bottom: chrome.bottom, dpr });
   }
   // The chrome mask: the nav band and the status rail lie over the stage, so
   // whatever a tall composition leaves under them fades into the background
