@@ -5,12 +5,14 @@ Stalled Windows jobs left no log, and the always() evidence upload did not
 run, so the runner agent stopped. A Go test timeout dump and the live console
 are then the only evidence. This module owns both: a go test -timeout that the
 step deadline bounds, and a sample of disk, memory, and processes once each
-interval.
+interval. It also keeps Go work files off a volume with a change journal, where
+a Windows test binary can stall before it starts.
 """
 
 import argparse
 import csv
 import io
+import ntpath
 import os
 from pathlib import Path
 import re
@@ -130,6 +132,47 @@ def sample(paths):
     }
 
 
+def journal_state(path, run=subprocess.run):
+    """Return True when the volume of path has an NTFS change journal, False when it has none, or None when unknown."""
+    drive = ntpath.splitdrive(path)[0]
+    if not drive:
+        return None
+    try:
+        result = run(["fsutil", "usn", "queryjournal", drive], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode == 0:
+        return True
+    # Error 1179 is ERROR_JOURNAL_NOT_ACTIVE.
+    if "1179" in f"{result.stdout}{result.stderr}":
+        return False
+    return None
+
+
+def set_go_tmpdir(base, env_file, journal=journal_state):
+    """Put go command work files under base when its volume has no change journal.
+
+    On Windows runners, CreateProcess for a test binary that the go command has
+    just rewritten can deadlock with the lazy writer when the volume keeps an
+    NTFS change journal (golang/go#81368). The test binary then never starts,
+    and the step stalls until its limit. The default work directory is under
+    %TEMP% on C:, which keeps a journal. Return the directory, or None when the
+    base volume keeps a journal or the state is unknown.
+    """
+    state = journal(str(base))
+    if state is not False:
+        reason = "keeps a change journal" if state else "has an unknown change journal state"
+        print(f"::warning::The volume of {base} {reason}, so Go work files stay in the default directory. "
+              "A Windows test binary can then stall before it starts (golang/go#81368).", flush=True)
+        return None
+    directory = Path(base) / "go-tmp"
+    directory.mkdir(parents=True, exist_ok=True)
+    with Path(env_file).open("a", encoding="utf-8") as stream:
+        stream.write(f"GOTMPDIR={directory}\n")
+    print(f"GOTMPDIR={directory}: the volume has no change journal.", flush=True)
+    return directory
+
+
 def mebibytes(value):
     return "n/a" if value is None else f"{value // (1 << 20)}M"
 
@@ -186,7 +229,13 @@ def main(argv=None):
     sampler.add_argument("--stop", required=True, type=Path)
     sampler.add_argument("--deadline", required=True, type=int, help="the step deadline in Unix seconds")
     sampler.add_argument("--interval", type=int, default=60)
+    work = commands.add_parser("go-tmpdir", help="set GOTMPDIR under a base directory whose volume has no change journal")
+    work.add_argument("--base", required=True, type=Path)
+    work.add_argument("--env-file", required=True, type=Path, help="the file that receives GOTMPDIR, such as $GITHUB_ENV")
     args = parser.parse_args(argv)
+    if args.command == "go-tmpdir":
+        set_go_tmpdir(args.base, args.env_file)
+        return 0
     if args.command == "timeout":
         try:
             print(f"{bounded_timeout(parse_duration(args.budget), args.deadline - time.time())}s")

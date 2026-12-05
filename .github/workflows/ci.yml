@@ -153,6 +153,14 @@ jobs:
           go-version: "1.27.4"
           cache: true
 
+      - name: Keep Go work files off the change journal
+        if: runner.os == 'Windows'
+        shell: bash
+        # A test binary that the go command rewrote can deadlock in
+        # CreateProcess on a volume with an NTFS change journal, so the
+        # binary never starts (golang/go#81368). %TEMP% on C: keeps one.
+        run: python scripts/native_step.py go-tmpdir --base "$RUNNER_TEMP" --env-file "$GITHUB_ENV"
+
       - name: Download dependencies
         run: go mod download
 
@@ -440,6 +448,11 @@ jobs:
         with:
           go-version: "1.27.4"
           cache: true
+      - name: Keep Go work files off the change journal
+        if: runner.os == 'Windows'
+        shell: bash
+        # See the same step in the test job (golang/go#81368).
+        run: python scripts/native_step.py go-tmpdir --base "$RUNNER_TEMP" --env-file "$GITHUB_ENV"
       - name: Run complete application shard
         shell: bash
         # A push to main runs these shards without race; see the test job.
@@ -506,6 +519,11 @@ jobs:
         with:
           go-version: "1.27.4"
           cache: true
+      - name: Keep Go work files off the change journal
+        if: runner.os == 'Windows'
+        shell: bash
+        # See the same step in the test job (golang/go#81368).
+        run: python scripts/native_step.py go-tmpdir --base "$RUNNER_TEMP" --env-file "$GITHUB_ENV"
       - name: Run complete recovery shard
         shell: bash
         # windows-11-arm has no race. A push to main runs no race either; see the test job.
