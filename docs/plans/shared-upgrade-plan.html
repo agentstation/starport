@@ -1102,17 +1102,17 @@
 
   <section id="current-resume-state">
     <h2>Current resume state</h2>
-    <p>Updated: 2026-12-03T16:00Z.</p>
+    <p>Updated: 2026-12-04T02:30Z.</p>
     <table>
       <thead><tr><th>Field</th><th>Current state</th></tr></thead>
       <tbody>
-        <tr><td>Next action</td><td>Wave 2 runs. When each lane reports, the lead reviews it, runs the pre-PR review, and opens its pull request. Then <a href="#SU5">SU5</a> composes the steps and converters, and <a href="#SU9">SU9</a> adds the command.</td></tr>
-        <tr><td>In progress</td><td>Wave 1 is in review: <a href="#SU1">SU1</a> with <a href="#SU0">SU0</a> (#564), <a href="#SU2">SU2</a> (#565), <a href="#SU3">SU3</a> (#566), and <a href="#SU7">SU7</a> (#567). Wave 2 started 2026-12-03: <a href="#SU4a">SU4a</a>, <a href="#SU4b">SU4b</a>, <a href="#SU4c">SU4c</a>, <a href="#SU4d">SU4d</a>, <a href="#SU6">SU6</a>, <a href="#SU7b">SU7b</a>, <a href="#SU8">SU8</a>, and <a href="#SU10">SU10</a> (stacked on <code>codex/su3-sql-source</code>). Each lane writes only its own files and its own proof file. The lead owns this ledger.</td></tr>
-        <tr><td>Worktree</td><td>Each lane uses <code>.worktrees/&lt;branch suffix&gt;</code>. The plan itself is on <code>codex/upgrade-design</code>.</td></tr>
-        <tr><td>Verification</td><td>Wave 1: H3 and H6 confirmed (census). The fixture builder gives the same digest on two runs. The lead ran the <code>internal/upgrade</code> and <code>UpgradeNamespace</code> service tests against a separate PostgreSQL and Valkey: 40 pass, 0 skip. The pre-PR review of each wave-1 branch is clean.</td></tr>
-        <tr><td>Running processes</td><td>The wave-2 lanes. Each uses its own compose project and ports.</td></tr>
-        <tr><td>Required reads</td><td><a href="#design">Design</a>, <a href="#contract">Upgrade contract</a>, <a href="#invariants">Invariants</a>, the census in <code>proof/shared-upgrade/census.md</code>, and the task block of each task you start. Where the census and a task block differ, the census wins.</td></tr>
-        <tr><td>Unresolved</td><td>None of Q1–Q7. Q3 and Q4 use the lead defaults; the owner can change them before SU9.</td></tr>
+        <tr><td>Next action</td><td>The lead reviews and merges the open lane pull requests. <a href="#SU10">SU10</a> (#581) merges after <a href="#SU9">SU9</a> (#589), because its message names the command. <a href="#SU11">SU11</a> and <a href="#SU14">SU14</a> finish their lanes. <a href="#SU13">SU13</a> starts when the last upgrade pull request merges.</td></tr>
+        <tr><td>In progress</td><td>Open pull requests: <a href="#SU1">SU1</a> with <a href="#SU0">SU0</a> (#564), <a href="#SU2">SU2</a> (#565), <a href="#SU3">SU3</a> (#566), <a href="#SU7">SU7</a> (#567), <a href="#SU4d">SU4d</a> (#570), <a href="#SU4a">SU4a</a> (#571), <a href="#SU6">SU6</a> (#572), <a href="#SU4c">SU4c</a> (#573), <a href="#SU7b">SU7b</a> (#574), <a href="#SU4b">SU4b</a> (#575), <a href="#SU8">SU8</a> (#577), <a href="#SU10">SU10</a> (#581, base <code>codex/su3-sql-source</code>), <a href="#SU5">SU5</a> (#588), <a href="#SU9">SU9</a> (#589), and <a href="#SU12">SU12</a> (#590). Lanes with no pull request: <a href="#SU11">SU11</a> on <code>codex/su11-ci-proof</code> and <a href="#SU14">SU14</a> on <code>codex/su14-v120</code>. Each lane writes only its own files and its own proof file. The lead owns this ledger.</td></tr>
+        <tr><td>Worktree</td><td>Each lane uses <code>.worktrees/&lt;branch suffix&gt;</code>. The plan is on <code>main</code> through #563. Ledger updates use a branch from <code>main</code>.</td></tr>
+        <tr><td>Verification</td><td>SU5 (#588): on <code>d038e04b</code>, <code>go test ./internal/upgrade</code> with the fixture and the stores gives 50 pass (119), 0 fail; the <code>-race</code> run is clean in 1549 s. SU9 (#589): the binary test <code>TestUpgradeCommandOnReleasedFixture</code> passes on the v1.2.1 fixture. CI does not load the fixture, so a green CI run does not prove the store tests. The Application Recovery job (events other than pull requests) sets <code>STARPORT_RECOVERY_OPERATOR_BINARY</code> and requires the shipping-binary subtest (<code>scripts/recovery_application.py</code>). SU11 adds that proof.</td></tr>
+        <tr><td>Running processes</td><td>The SU11 and SU14 lanes. Each uses its own compose project and ports.</td></tr>
+        <tr><td>Required reads</td><td><a href="#design">Design</a>, <a href="#contract">Upgrade contract</a>, <a href="#invariants">Invariants</a>, the census in <code>proof/shared-upgrade/census.md</code> on <code>codex/su1-fixture</code>, and the task block of each task you start. Where the census and a task block differ, the census wins, except for the file layout: the SU6 row and Design step 7 replace the census mapping.</td></tr>
+        <tr><td>Unresolved</td><td>None of Q1–Q7. Q3 and Q4 use the lead defaults. SU9 findings 1 and 2 use lead defaults: the <code>--key-reference</code> flag is required, as in <code>starport backup close</code>, and <code>cmd/starport/run.go</code> wires the command. Open risk 7 (cleanup after a recovery) has no owner in this plan.</td></tr>
       </tbody>
     </table>
   </section>
@@ -1339,7 +1339,9 @@
         when another client is connected to the Valkey database or another
         session is open on the PostgreSQL database. The tool connects with
         the client name <code>starport-upgrade</code>. Record the digest of
-        the unprefixed keyspace.</li>
+        the unprefixed keyspace. On a resume, until <code>convert</code>
+        completes, the fence check also refuses a key in this deployment's
+        namespace.</li>
       <li><code>sql-schema</code>: apply migrations 0008 and later with the
         existing <code>Migrate</code>. Do not run the audit chain
         <code>Prepare</code>.</li>
@@ -1351,7 +1353,11 @@
         the reference check, because v1.2.1 formats fail it. Record the
         bundle digest. A resume reuses the bundle by digest and never
         captures again.</li>
-      <li><code>convert</code>: run each owner's converter over the source
+      <li><code>convert</code>: write the <code>teams</code> and
+        <code>team_budget_origins</code> rows to the journal before the first
+        conversion. A journal file above 256 MiB refuses, so a snapshot that
+        is too large refuses before a team row changes (SU5 finding 12).
+        Then run each owner's converter over the source
         image. In one SQL transaction, write the team budget history IDs
         into <code>team_budget_origins</code>. Then write a converted bundle
         from the converted KV records and a new SQL snapshot. Its manifest
@@ -1366,8 +1372,14 @@
       <li><code>install-files</code>: verify that each file record has its
         object. Plan the object move with <code>PlanUpgradeLayout</code>,
         persist the manifest in the journal, then run
-        <code>UpgradeLayout</code> (SU6), which moves each flat object to
-        its portable address and writes the layout receipt.</li>
+        <code>UpgradeLayout</code> (SU6). It moves each flat v1.2.1 object
+        <code>N</code> to <code>retained-v1/&lt;h[0:2]&gt;/&lt;h[2:4]&gt;/&lt;h&gt;</code>,
+        where <code>h = sha256(N)</code>, as a live publication: the body is
+        the <code>SPBLOB1L</code> envelope and the payload. The runtime reads
+        each file and job asset there through <code>ReadPublished</code>.
+        Then it writes the layout receipt. A plain copy to
+        <code>objects/&lt;addr&gt;</code> fails, because
+        <code>ReadPublished</code> does not read there.</li>
       <li><code>proof</code>: run the normal capture (namespaced, no
         <code>--unprefixed-valkey</code>) against the live stores at the
         closed boundary. Require that its KV record set equals the converted
@@ -1396,7 +1408,26 @@
       <code>Migrate</code> and the audit chain <code>Prepare</code>.</p>
     <p>After the first gateway start on the upgraded stores, the separate
       command <code>finish</code> deletes the unprefixed keys whose digest
-      equals the source capture.</p>
+      equals the source capture. <code>Runner.Finish</code> has three gates,
+      in this order:</p>
+    <ol>
+      <li>The operation has the status <code>completed</code>. If not,
+        finish refuses with <code>ErrNotCompleted</code>.</li>
+      <li>The recovery witness still holds the approval of this operation.
+        If a later recovery replaced it, finish refuses: "the recovery
+        witness does not hold this operation's approval".</li>
+      <li>The first gateway start consumed the bootstrap permission:
+        <code>CheckBootstrap</code> returns
+        <code>ErrBootstrapConsumed</code>. If not, finish refuses with
+        <code>ErrGatewayNotStarted</code>, and the message names the missing
+        gateway start: "start the gateway on the upgraded stores before
+        upgrade finish". A consumed permission shows that the first catalog
+        publication started. It does not prove that the KV commit completed,
+        because <code>ConsumeBootstrap</code> closes the permission before
+        the publication.</li>
+    </ol>
+    <p>A refusal changes no store. Finish keeps a key that changed after the
+      capture, and a second call deletes nothing.</p>
   </section>
 
   <section id="contract">
@@ -1438,10 +1469,21 @@
         planned writes. It writes only to the journal.</li>
       <li><strong>Rollback.</strong> <code>rollback</code> is permitted
         before <code>approve</code> only. It deletes the namespaced keys
-        that the journal lists and the layout receipt that the upgrade
-        wrote, and moves the flat objects back from their copies with the
-        persisted manifest. It keeps the forward SQL schema and the closed record, which
-        v1.2.1 ignores (facts 2 and 3, H3). After <code>approve</code>,
+        that the journal lists and the namespaced
+        <code>recovery:authority:v1</code>. With the persisted manifest, it
+        restores the plain v1.2.1 originals first, then deletes the
+        publications and the layout receipt. It restores the team rows that
+        <code>convert</code> kept in the journal: <code>teams.record</code>
+        and <code>team_budget_origins</code>. A restore of
+        <code>team_budget_origins</code> alone is not sufficient, because
+        <code>teams.record</code> holds the same history ID. A rollback after
+        <code>sql-schema</code> applies the rest of the migrations and writes
+        the closed epoch-1 witness. A rollback before
+        <code>sql-schema</code> keeps the v1.2.1 schema. The v1.2.1 binary
+        ignores the forward schema and the closed record (facts 2 and 3,
+        H3).
+        <code>rollback</code> does not compare <code>--key-reference</code>
+        or <code>--fence-evidence</code> with the journal. After <code>approve</code>,
         rollback needs the operator's dumps from before the upgrade.
         Rollback also closes its operation in the journal. After a rollback,
         v1.2.1 can write again, so a later upgrade must use a new operation
@@ -1487,7 +1529,7 @@
         flags <code>--operation</code>, <code>--journal</code>,
         <code>--fencing-evidence</code>, <code>--key-reference</code>, and
         <code>--json</code>. The other choice is
-        <code>starport backup upgrade …</code>. Blocks SU9.<br><em>Lead default (not asked): <code>starport upgrade inspect|run|rollback|finish</code>.</em></li>
+        <code>starport backup upgrade …</code>. Blocks SU9.<br><em>Lead default (not asked): <code>starport upgrade inspect|run|rollback|finish</code>. SU9 named the flag <code>--fence-evidence</code>.</em></li>
       <li><strong>Q5. Source releases.</strong> Recommended: v1.2.0 and
         v1.2.1, because they share one SQL migration set. v1.1.0 has
         0001–0005 and v1.0.x has no SQL store. Each needs its own census
@@ -1497,7 +1539,7 @@
         the docs require a rotation of the store credentials before the
         upgrade, because the stores cannot stop a v1.2.1 replica that still
         has valid credentials. <code>finish</code> deletes the unprefixed
-        keys after the first gateway start. Confirm both.<br><em>Answer (owner, 2026-12-03): require the rotation, and <code>finish</code> deletes the unprefixed keys that match the capture.</em></li>
+        keys after the first gateway start. Confirm both.<br><em>Answer (owner, 2026-12-03): require the rotation, and <code>finish</code> deletes the unprefixed keys that match the capture.</em><br><em>Lead default (SU5, 2026-12-03): the rotation is an operator step that the docs require. No code records it, and no code gates on it. <code>upgrade run</code> prints a rotation notice before the first step.</em></li>
       <li><strong>Q7. Store scope.</strong> The plan supports PostgreSQL and
         standalone Valkey only, because <code>InitializeFleet</code>
         accepts only those. A shared v1.2.x deployment on MySQL or Valkey
@@ -1528,6 +1570,14 @@
         file store size, and <code>inspect</code> must report this.</li>
       <li><strong>Catalog availability.</strong> If Q1 is "no" and H4 is
         refuted, the upgraded gateway starts with no catalog.</li>
+      <li><strong>Cleanup after a recovery (open item).</strong> A recovery
+        that closes epoch 1 replaces the approval of the operation, so
+        <code>finish</code> refuses from then on (SU5 finding 13). The
+        unprefixed source keys then stay. They are inert, because the
+        upgraded gateway reads only the namespace, but they use space. No
+        explicit cleanup path exists for this case. The upgrade must not
+        delete keys after a recovery that it does not know. This item is not
+        in the scope of this plan.</li>
     </ol>
   </section>
 
@@ -1560,25 +1610,26 @@
         <tr><th>ID</th><th>Task</th><th>Status</th><th>Evidence</th></tr>
       </thead>
       <tbody>
-        <tr id="SU0" data-status="in_progress"><td>SU0</td><td>Baseline: create the proof root and record fail-before evidence. No production change.</td><td><code>in_progress</code></td><td>Folded into SU1. In review: #564.</td></tr>
-        <tr id="SU1" data-status="in_progress"><td>SU1</td><td>Fixture builder and census: build v1.2.1, seed through its API, classify each key prefix, and test H1–H6. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #564 (<code>codex/su1-fixture</code>). H3 and H6 confirmed.</td></tr>
-        <tr id="SU2" data-status="in_progress"><td>SU2</td><td>Contract and runner in <code>internal/upgrade</code>: fingerprint, path registry, step runner, journal, fence. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #565 (<code>codex/su2-runner</code>).</td></tr>
-        <tr id="SU3" data-status="in_progress"><td>SU3</td><td>SQL source fingerprint and schema step in <code>internal/sqlstore</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #566 (<code>codex/su3-sql-source</code>).</td></tr>
-        <tr id="SU4a" data-status="in_progress"><td>SU4a</td><td>Stored-byte converter in <code>internal/limits/storedbytes</code>. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4a-storedbytes</code>.</td></tr>
-        <tr id="SU4b" data-status="in_progress"><td>SU4b</td><td>Budget history converters for the account, key, and team scopes in <code>internal/limits/reservation</code>, <code>internal/account</code>, <code>internal/apikey</code>, and <code>internal/identity</code>. Depends on SU1 and Q2.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4b-budgets</code>. Q2 answered. Adds a usage reader in <code>internal/usage</code>.</td></tr>
-        <tr id="SU4c" data-status="in_progress"><td>SU4c</td><td>Job, batch, and job-slot converters in <code>internal/jobs</code> and <code>internal/limits/jobslots</code>. May close <code>no-action</code> on SU1 evidence. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4c-jobs</code>. Census: all three prefixes convert.</td></tr>
-        <tr id="SU4d" data-status="in_progress"><td>SU4d</td><td>Record converters for credentials, identity, files, and presets. May close <code>no-action</code> on SU1 evidence. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su4d-files</code>. Census: only files convert; credentials, identity, and presets copy.</td></tr>
+        <tr id="SU0" data-status="in_progress"><td>SU0</td><td>Baseline: create the proof root and record fail-before evidence. No production change.</td><td><code>in_progress</code></td><td>Folded into SU1. Open: #564.</td></tr>
+        <tr id="SU1" data-status="in_progress"><td>SU1</td><td>Fixture builder and census: build v1.2.1, seed through its API, classify each key prefix, and test H1–H6. Depends on SU0.</td><td><code>in_progress</code></td><td>Open: #564 (<code>codex/su1-fixture</code>, head <code>ea6ffb03</code>). H3 and H6 confirmed. Census: <code>proof/shared-upgrade/census.md</code> on that branch.</td></tr>
+        <tr id="SU2" data-status="in_progress"><td>SU2</td><td>Contract and runner in <code>internal/upgrade</code>: fingerprint, path registry, step runner, journal, fence. Depends on SU0.</td><td><code>in_progress</code></td><td>Open: #565 (<code>codex/su2-runner</code>, head <code>7c336791</code>).</td></tr>
+        <tr id="SU3" data-status="in_progress"><td>SU3</td><td>SQL source fingerprint and schema step in <code>internal/sqlstore</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>Open: #566 (<code>codex/su3-sql-source</code>, head <code>f3555376</code>). #581 (SU10) uses this branch as its base.</td></tr>
+        <tr id="SU4a" data-status="in_progress"><td>SU4a</td><td>Stored-byte converter in <code>internal/limits/storedbytes</code>. Depends on SU1.</td><td><code>in_progress</code></td><td>Open: #571 (<code>codex/su4a-storedbytes</code>, head <code>efd17404</code>).</td></tr>
+        <tr id="SU4b" data-status="in_progress"><td>SU4b</td><td>Budget history converters for the account, key, and team scopes in <code>internal/limits/reservation</code>, <code>internal/account</code>, <code>internal/apikey</code>, and <code>internal/identity</code>. Depends on SU1 and Q2.</td><td><code>in_progress</code></td><td>Open: #575 (<code>codex/su4b-budgets</code>, head <code>0e165d26</code>). Q2 answered. Adds a usage reader in <code>internal/usage</code>. SU5 adds <code>UpgradeTeamRows</code>, <code>ReadUpgradeTeamRows</code>, and <code>RestoreUpgradeTeamRows</code> to <code>internal/identity/upgrade.go</code> in #588 (SU5 finding 2).</td></tr>
+        <tr id="SU4c" data-status="in_progress"><td>SU4c</td><td>Job, batch, and job-slot converters in <code>internal/jobs</code> and <code>internal/limits/jobslots</code>. May close <code>no-action</code> on SU1 evidence. Depends on SU1.</td><td><code>in_progress</code></td><td>Open: #573 (<code>codex/su4c-jobs</code>, head <code>4cbc339c</code>). Census: all three prefixes convert.</td></tr>
+        <tr id="SU4d" data-status="in_progress"><td>SU4d</td><td>Record converters for credentials, identity, files, and presets. May close <code>no-action</code> on SU1 evidence. Depends on SU1.</td><td><code>in_progress</code></td><td>Open: #570 (<code>codex/su4d-files</code>, head <code>b35d2a2d</code>). Census: only files convert; credentials, identity, and presets copy.</td></tr>
         <tr id="SU4e" data-status="no-action"><td>SU4e</td><td>Catalog record decision and converter in <code>internal/catalog</code>. Depends on SU1.</td><td><code>no-action</code></td><td>Census H4: both catalog prefixes copy and pass the inspector. v1.2.1 writes no fleet head, so SU8 grants the first publication (Q1).</td></tr>
-        <tr id="SU5" data-status="todo"><td>SU5</td><td>The v1.2 path: step wiring, prefix table, convert, proof, and approve steps. Depends on SU2, SU3, SU4a–SU4e, SU6, SU7, SU7b, SU8.</td><td><code>todo</code></td><td></td></tr>
-        <tr id="SU6" data-status="in_progress"><td>SU6</td><td>File layout adoption in <code>internal/blob</code>. Depends on SU1.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su6-layout</code>. Object store only; copies the flat objects (census finding 3).</td></tr>
-        <tr id="SU7" data-status="in_progress"><td>SU7</td><td>Namespace install, rollback delete, and finish delete in <code>internal/storage</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>In review: #567 (<code>codex/su7-namespace</code>).</td></tr>
-        <tr id="SU7b" data-status="in_progress"><td>SU7b</td><td>The upgrade tool's single Valkey connection, named <code>starport-upgrade</code>, with the client view and the keyspace source that the fence reads, in <code>internal/storage</code>. Depends on SU2.</td><td><code>in_progress</code></td><td>Added 2026-12-03 from the SU2 finding. Wave 2, branch <code>codex/su7b-connection</code>.</td></tr>
-        <tr id="SU8" data-status="in_progress"><td>SU8</td><td>Upgrade approval with the first catalog grant in <code>internal/recovery</code>. Depends on Q1 and SU0. Closes <code>no-action</code> if SU4e yields a fleet head.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su8-approval</code>. Q1 answered: grant.</td></tr>
-        <tr id="SU9" data-status="todo"><td>SU9</td><td>CLI in <code>internal/cli/upgrade.go</code> and app composition in <code>internal/app/upgrade.go</code>. Depends on SU5, SU8, and Q4.</td><td><code>todo</code></td><td>Q4 uses the lead default.</td></tr>
-        <tr id="SU10" data-status="in_progress"><td>SU10</td><td>Startup refusal: a current gateway refuses a v1.2 schema, a partly upgraded schema, and a closed epoch-1 record before <code>Migrate</code>. Depends on SU3.</td><td><code>in_progress</code></td><td>Wave 2, branch <code>codex/su10-startup</code>, stacked on <code>codex/su3-sql-source</code>. The PR waits for SU9, because its message names the command.</td></tr>
-        <tr id="SU11" data-status="todo"><td>SU11</td><td>CI proof with real PostgreSQL, Valkey, and MinIO fixtures from v1.2.1. Depends on SU1, SU9, SU10.</td><td><code>todo</code></td><td></td></tr>
-        <tr id="SU12" data-status="todo"><td>SU12</td><td>Operator docs and the task record. Depends on SU9.</td><td><code>todo</code></td><td></td></tr>
-        <tr id="SU13" data-status="todo"><td>SU13</td><td>Cleanup after the final pull request merges: delete this plan, its proof root, and its index entry.</td><td><code>todo</code></td><td></td></tr>
+        <tr id="SU5" data-status="in_progress"><td>SU5</td><td>The v1.2 path: step wiring, prefix table, convert, proof, and approve steps. Depends on SU2, SU3, SU4a–SU4e, SU6, SU7, SU7b, SU8.</td><td><code>in_progress</code></td><td>Open: #588 (<code>codex/su5-compose</code>, head <code>fca9ea66</code>). Proof: <code>proof/shared-upgrade/SU5.md</code> on that branch, all acceptance items met. On <code>d038e04b</code> with the fixture and the stores: <code>go test ./internal/upgrade</code> 50 pass (119), 0 fail, 1 skip (<code>TestV12ExitChild</code>); <code>-race</code> clean in 1549.2 s. Found: the layout mapping was wrong (fixed in SU6, merged in <code>2657f41d</code>); the rollback restores the team rows (<code>c0ca22f7</code>); a rollback after <code>sql-schema</code> completes the migrations and writes the closed epoch-1 witness (<code>c0ca22f7</code>); the 256 MiB journal file limit (<code>87f77512</code>); the resume compare accepts a key whose fixture TTL ended (<code>d038e04b</code>); <code>finish</code> has three gates. CI does not load the fixture, so CI runs only the unit tests.</td></tr>
+        <tr id="SU6" data-status="in_progress"><td>SU6</td><td>File layout adoption in <code>internal/blob</code>. Depends on SU1.</td><td><code>in_progress</code></td><td>Open: #572 (<code>codex/su6-layout</code>, head <code>2b42e232</code>). Object store only. Corrected 2026-12-03 (<code>7b151997</code>, <code>2b42e232</code>): each flat object becomes a live publication at <code>retained-v1/&lt;addr&gt;</code> with the <code>SPBLOB1L</code> envelope, which <code>ReadPublished</code> reads. The rollback restores the plain originals. The first mapping (a plain copy to <code>objects/&lt;addr&gt;</code>) failed the SU5 proof step.</td></tr>
+        <tr id="SU7" data-status="in_progress"><td>SU7</td><td>Namespace install, rollback delete, and finish delete in <code>internal/storage</code>. Depends on SU0.</td><td><code>in_progress</code></td><td>Open: #567 (<code>codex/su7-namespace</code>, head <code>14db426e</code>).</td></tr>
+        <tr id="SU7b" data-status="in_progress"><td>SU7b</td><td>The upgrade tool's single Valkey connection, named <code>starport-upgrade</code>, with the client view and the keyspace source that the fence reads, in <code>internal/storage</code>. Depends on SU2.</td><td><code>in_progress</code></td><td>Added 2026-12-03 from the SU2 finding. Open: #574 (<code>codex/su7b-connection</code>, head <code>0cb78408</code>). Two parts; <code>EnumerateBesideNamespace</code> gives the proof digest.</td></tr>
+        <tr id="SU8" data-status="in_progress"><td>SU8</td><td>Upgrade approval with the first catalog grant in <code>internal/recovery</code>. Depends on Q1 and SU0. Closes <code>no-action</code> if SU4e yields a fleet head.</td><td><code>in_progress</code></td><td>Open: #577 (<code>codex/su8-approval</code>, head <code>e1ebf023</code>). Q1 answered: grant.</td></tr>
+        <tr id="SU9" data-status="in_progress"><td>SU9</td><td>CLI in <code>internal/cli/upgrade.go</code> and app composition in <code>internal/app/upgrade.go</code>. Depends on SU5, SU8, and Q4.</td><td><code>in_progress</code></td><td>Open: #589 (<code>codex/su9-cli</code>, head <code>0988c5f6</code>, from <code>codex/su5-compose</code>). Proof: <code>proof/shared-upgrade/SU9.md</code> on that branch, code commit <code>64eb7d02</code>. <code>TestUpgradeCommandOnReleasedFixture</code> passes the five acceptance items with the <code>make build</code> binary on the v1.2.1 fixture. Flags: <code>--operation</code>, <code>--journal</code>, <code>--key-reference</code> (required, finding 1), <code>--json</code>, and <code>--fence-evidence</code> (required on <code>run</code>; Q4 names it <code>--fencing-evidence</code>). <code>Runner.Rollback</code> sets <code>request.Flags = nil</code>, so <code>rollback</code> does not compare <code>--key-reference</code> or <code>--fence-evidence</code> with the journal. The journal root must be owner-only (0700).</td></tr>
+        <tr id="SU10" data-status="in_progress"><td>SU10</td><td>Startup refusal: a current gateway refuses a v1.2 schema, a partly upgraded schema, and a closed epoch-1 record before <code>Migrate</code>. Depends on SU3.</td><td><code>in_progress</code></td><td>Open: #581 (<code>codex/su10-startup</code>, head <code>24bb889e</code>), base <code>codex/su3-sql-source</code>. It merges after SU9, because its message names <code>starport upgrade</code>.</td></tr>
+        <tr id="SU11" data-status="in_progress"><td>SU11</td><td>CI proof with real PostgreSQL, Valkey, and MinIO fixtures from v1.2.1. Depends on SU1, SU9, SU10.</td><td><code>in_progress</code></td><td>Started 2026-12-04. Owner: the SU11 lane, worktree <code>.worktrees/su11-ci-proof</code>, branch <code>codex/su11-ci-proof</code> (from <code>codex/su9-cli</code> with <code>codex/su10-startup</code> merged). No pull request. CI skips the fixture tests today, so SU11 must build and load the fixture in CI.</td></tr>
+        <tr id="SU12" data-status="in_progress"><td>SU12</td><td>Operator docs and the task record. Depends on SU9.</td><td><code>in_progress</code></td><td>Open: #590 (<code>codex/su12-docs</code>, head <code>521611ff</code>, from <code>codex/su9-cli</code>). Each command line must match <code>starport upgrade --help</code> of SU9. Open before the merge: the inferred statements (<code>STARPORT_CONFIG_MANAGEMENT=local</code>, the backup refusal, the v1.2.0 rollback text, the journal size of three times the bundle, and the deployment ID choice) and the open question in <code>migration.md</code>.</td></tr>
+        <tr id="SU14" data-status="in_progress"><td>SU14</td><td>The v1.2.0 source: the v1.2 path accepts a store that v1.2.0 wrote, and a v1.2.1 store that ran v1.2.0 before. Depends on SU9 and SU12.</td><td><code>in_progress</code></td><td>Added 2026-12-04. Owner: the SU14 lane, worktree <code>.worktrees/su14-v120</code>, branch <code>codex/su14-v120</code> (from <code>codex/su12-docs</code>). No pull request. v1.2.0 writes <code>catalog_remote_generation:v1:current</code>, which no prefix-table row matches, so <code>inspect</code> refuses these stores.</td></tr>
+        <tr id="SU13" data-status="todo"><td>SU13</td><td>Cleanup after the final pull request merges: delete this plan, its proof root, and its index entry.</td><td><code>todo</code></td><td>Waits for the last upgrade pull request to merge.</td></tr>
       </tbody>
     </table>
   </section>
@@ -1588,7 +1639,8 @@
     <p>File ownership is disjoint. A task changes only the paths in its
       block. SU0 runs first. Then {SU1, SU2, SU3, SU7, SU8} run in parallel.
       {SU4a–SU4e, SU6} run in parallel after SU1, and SU10 after SU3. SU5,
-      SU9, SU11, and SU12 follow their dependencies.</p>
+      SU9, SU11, SU12, and SU14 follow their dependencies. SU13 runs
+      last.</p>
 
     <h3 id="task-SU0">SU0 Baseline</h3>
     <ul>
@@ -1747,7 +1799,9 @@
         (SU4b, 2026-12-03): account and identity records that hold a limit
         convert, not copy. Only the history ID changes; the revision stays.
         After a rollback, a new operation gives new account and key history
-        IDs, and a team keeps the history ID in its origin row.</em></li>
+        IDs, and a team keeps the history ID in its origin row.</em><br><em>SU5
+        correction: the rollback restores the team rows, so after a rollback
+        a new operation also gives each team budget a new history ID.</em></li>
       <li><strong>Acceptance:</strong> the converted fixture reports
         <code>unknown_account_budget_histories: 0</code>, and the team and
         key history checks pass. A reservation on an upgraded account, key,
@@ -1832,7 +1886,11 @@
       <li><strong>Acceptance:</strong> on the SU1 fixture, the path reaches
         <code>approve</code> with 0 refusals. A process exit after each
         step, then a resume, reaches the same converted bundle digest and
-        the same approved record. A
+        the same approved record within one operation. Across two
+        operations the digest differs, because the manifest holds wall times
+        (SU5 finding 9). In the compare with the uninterrupted run, a
+        reference key can be absent only after its fixture TTL ends (SU5
+        finding 15). Every other compare stays exact. A
         <code>{starport:</code> key in the source before
         <code>capture-source</code> refuses. An unlisted prefix
         refuses.</li>
@@ -1854,11 +1912,12 @@
         It moves each object: <code>PlanUpgradeLayout</code> returns a
         manifest (name, address, size, SHA-256), the caller persists it in
         the journal before the first delete, and
-        <code>UpgradeLayout</code> copies and verifies each object, writes
-        the receipt with <code>IfNoneMatch</code>, and then deletes each
-        flat original. <code>RollbackUpgradeLayout</code> copies each flat
-        original back from its copy and then deletes the copies and the
-        receipt. After <code>approve</code> the move is final, so
+        <code>UpgradeLayout</code> writes each object as a live publication
+        at <code>retained-v1/&lt;addr&gt;</code> with the
+        <code>SPBLOB1L</code> envelope, verifies it, writes the receipt with
+        <code>IfNoneMatch</code>, and then deletes each flat original.
+        <code>RollbackUpgradeLayout</code> restores each plain flat original
+        first, then deletes the publications and the receipt. After <code>approve</code> the move is final, so
         <code>finish</code> has nothing to do in the object store.<br><em>Lead
         decision 2026-12-03 (SU6 gate): copy-only failed, because
         <code>blob.Backup</code> and the populated restore claim refuse a
@@ -1868,8 +1927,9 @@
         is legal. <code>blobAddress</code> hashes the key, so the manifest
         carries the flat names.</em></li>
       <li><strong>Acceptance:</strong> after <code>UpgradeLayout</code> on
-        the fixture, <code>checkPopulatedLayout</code> returns nil. A
-        foreign object refuses. A second call changes nothing.</li>
+        the fixture, <code>checkPopulatedLayout</code> returns nil, and
+        <code>ReadPublished</code> reads each moved object as the v1.2.1
+        bytes. A foreign object refuses. A second call changes nothing.</li>
       <li><strong>Fail-before:</strong>
         <code>ErrLayoutMigrationRequired</code> on the fixture.</li>
       <li><strong>Verification:</strong> <code>go test ./internal/blob -run
@@ -2049,6 +2109,46 @@
         scripts/test-doc-link-verifier.sh</code>.</li>
     </ul>
 
+    <h3 id="task-SU14">SU14 The v1.2.0 source</h3>
+    <ul>
+      <li><strong>Problem:</strong> the v1.2.0 binary writes the Valkey key
+        <code>catalog_remote_generation:v1:current</code>. The source is
+        <code>remoteCurrentGenerationKey</code> in
+        <code>internal/catalog/generation_store.go</code> at tag
+        <code>v1.2.0</code>. No row of the prefix table matches the key, so
+        the upgrade refuses a v1.2.0 store. The v1.2.1 binary does not read
+        or delete the key. Thus a v1.2.1 store that ran v1.2.0 before can
+        also hold it. Q5 names v1.2.0 as a supported source.</li>
+      <li><strong>Owning seam and paths:</strong>
+        <code>internal/upgrade</code>,
+        <code>scripts/build-upgrade-source-fixture.sh</code>,
+        <code>docs/site/storage/migration.md</code>,
+        <code>docs/site/operate-starport/upgrades.md</code>,
+        <code>docs/site/storage/backup-and-restore.md</code>,
+        <code>CHANGELOG.md</code>, <code>docs/TASKS.md</code>, and
+        <code>docs/plans/proof/shared-upgrade/SU14.md</code>.</li>
+      <li><strong>Steps:</strong> 1. Record a census of each Valkey prefix,
+        record format, and SQL migration that differs between v1.2.0 and
+        v1.2.1. 2. Give the key a row in the prefix table. Before the row,
+        prove that no data is lost without the pointer. 3. Handle each other
+        difference in the converters or the source identification. 4. Build
+        a v1.2.0 fixture with the SU1 script. 5. Restore v1.2.0 in the
+        operator docs only for what the proof shows.</li>
+      <li><strong>Acceptance:</strong> the test uses a v1.2.0 fixture on
+        PostgreSQL, Valkey, and MinIO. <code>starport upgrade inspect</code>
+        reports no refusals. <code>run</code> completes. A gateway of this
+        release serves a request with a seeded gateway API key. Then
+        <code>finish</code> completes. If the fixture script changes, the
+        v1.2.1 fixture digests stay the same.</li>
+      <li><strong>Fail-before:</strong> <code>inspect</code> on the v1.2.0
+        fixture with the code of <code>codex/su12-docs</code> refuses
+        <code>catalog_remote_generation:v1:current</code>.</li>
+      <li><strong>Verification:</strong> <code>go test -race
+        ./internal/upgrade ./internal/cli</code>, <code>make lint</code>,
+        <code>bash scripts/verify-doc-links.sh</code>, and the fixture proof
+        above.</li>
+    </ul>
+
     <h3 id="task-SU13">SU13 Cleanup</h3>
     <ul>
       <li><strong>Problem:</strong> a merged plan must not stay as a stale
@@ -2056,8 +2156,8 @@
       <li><strong>Owning seam and paths:</strong> this plan file,
         <code>docs/plans/proof/shared-upgrade/</code>, and the entry in
         <code>docs/plans/README.md</code>.</li>
-      <li><strong>Steps:</strong> confirm the merge of the final pull
-        request. Move the durable outcome to <code>docs/TASKS.md</code>. Then
+      <li><strong>Steps:</strong> wait for the last upgrade pull request
+        to merge, and confirm the merge. Move the durable outcome to <code>docs/TASKS.md</code>. Then
         delete the plan, the proof root, and the index entry.</li>
       <li><strong>Acceptance:</strong> <code>git grep
         shared-upgrade-plan</code> returns nothing.</li>
@@ -2111,6 +2211,11 @@ is merged, and every ledger row is terminal.</code></pre>
         <tr><td>2026-12-03</td><td>SU6</td><td>decided</td><td>Gate: <code>backup create</code> and the populated restore claim refuse the receipt plus flat originals, so copy-only breaks the <code>proof</code> step (Invariant 1). SU6 now moves the objects with a persisted manifest and rolls back from the copies. No object-store work in <code>finish</code>.</td></tr>
         <tr><td>2026-12-03</td><td>SU7b</td><td>decided</td><td>SU7b finding: after <code>install-kv</code>, the record source refuses this deployment's namespaced keys, so the <code>proof</code> digest needs a second enumeration that skips them (option a). The <code>fence</code> step keeps the strict enumeration.</td></tr>
         <tr><td>2026-12-03</td><td>SU4b</td><td>in review</td><td>Census correction: account and identity records with a limit convert (history ID only), and <code>teams.record</code> changes with <code>team_budget_origins</code>. Two new record kinds: <code>budget:v1:holder:</code> and <code>budget:v1:team-origin:</code>. The fixture team ID is <code>cbb37fe3-…</code>.</td></tr>
+        <tr><td>2026-12-03</td><td>SU6</td><td>corrected</td><td>SU5 blocker: the runtime reads each file and job asset through <code>ReadPublished</code> at <code>retained-v1/&lt;addr&gt;</code> with the <code>SPBLOB1L</code> envelope, so the plain copy to <code>objects/&lt;addr&gt;</code> failed the <code>proof</code> step. SU6 fix <code>7b151997</code>, <code>2b42e232</code>: each flat object becomes a live publication; the rollback restores the plain originals.</td></tr>
+        <tr><td>2026-12-03</td><td>SU5</td><td>in review</td><td>#588, head <code>fca9ea66</code>. Verified on <code>d038e04b</code>: 50 pass (119), <code>-race</code> clean in 1549.2 s. Lead defaults: the rollback restores the team rows, a rollback after <code>sql-schema</code> completes the migrations and writes the closed epoch-1 witness, <code>finish</code> has three gates, the rotation (Q6) has no code gate, the resume compare accepts a key whose fixture TTL ended, the fence check on a resume refuses a namespaced key until <code>convert</code> completes, the cache keys drop, and the rollback adds no third source fingerprint.</td></tr>
+        <tr><td>2026-12-04</td><td>SU9, SU12</td><td>in review</td><td>#589 (command, head <code>0988c5f6</code>) and #590 (docs, head <code>521611ff</code>). SU10 is #581.</td></tr>
+        <tr><td>2026-12-04</td><td>SU11, SU14</td><td>started</td><td>SU11 on <code>codex/su11-ci-proof</code>. SU14 added: v1.2.0 writes <code>catalog_remote_generation:v1:current</code>, which no prefix-table row matches. SU14 on <code>codex/su14-v120</code>.</td></tr>
+        <tr><td>2026-12-04</td><td>meta</td><td>ledger</td><td>#563 merged the plan to <code>main</code> at <code>3cb6af43</code>. Ledger and design text brought to the lane facts.</td></tr>
       </tbody>
     </table>
   </section>

@@ -1,16 +1,16 @@
 # Starport Task Management & Status
 
 **Single Source of Truth for Task Status**  
-Last Updated: 2026-12-03
+Last Updated: 2026-12-05
 
 ## 🚀 Current Sprint: Starport v1
 
 ### Active Work
 
-The [launch readiness plan](plans/launch-readiness-plan.html) is the only active plan on main.
+The active plans are the [launch readiness plan](plans/launch-readiness-plan.html) and the [shared upgrade plan](plans/shared-upgrade-plan.html).
 Releases v1.4.0, v1.4.1, and v1.4.2 shipped on 2026-11-26 and 2026-11-27.
-The live site still shows v1.3.0: each tag-triggered Site deploy failed, because the `starport-site` environment has no Cloudflare secrets (LR9).
-The next release needs a Starmap tag first, because `scripts/verify-starmap-pin.sh` fails on the current pin.
+The `starport-site` environment now has its Cloudflare secrets (LR9). The Site workflow deployed `main` at `d1c38906` on 2026-12-02 (run 46927628728).
+Main pins the Starmap tag v0.17.4, and `scripts/verify-starmap-pin.sh` passes. The catalog sync #598 pins an untagged Starmap commit with a test change, so it waits for a Starmap tag.
 The product demos plan completed on 2026-10-09 through #435, #436, and #439.
 The developer experience plan completed on 2026-10-11 through #441 to #449.
 
