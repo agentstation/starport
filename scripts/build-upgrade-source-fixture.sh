@@ -34,6 +34,8 @@
 #   UPGRADE_FIXTURE_VALKEY_PORT    [56399]
 #   UPGRADE_FIXTURE_MINIO_PORT     [59091]; the MinIO console uses the next port
 #   UPGRADE_FIXTURE_STUB_PORT      [59093]
+#   UPGRADE_FIXTURE_STUB_HOST      [127.0.0.1]; the stub host in URL form, so
+#                                  an IPv6 host takes brackets, as in [::1]
 #   UPGRADE_FIXTURE_GATEWAY_PORT   [59094]
 #   UPGRADE_FIXTURE_MINIO          a prebuilt MinIO binary; else the builder
 #                                  runs scripts/build-recovery-object-store.sh
@@ -81,6 +83,7 @@ valkey_port=${UPGRADE_FIXTURE_VALKEY_PORT:-56399}
 minio_port=${UPGRADE_FIXTURE_MINIO_PORT:-59091}
 minio_console_port=$((minio_port + 1))
 stub_port=${UPGRADE_FIXTURE_STUB_PORT:-59093}
+stub_host=${UPGRADE_FIXTURE_STUB_HOST:-127.0.0.1}
 gateway_port=${UPGRADE_FIXTURE_GATEWAY_PORT:-59094}
 minio_bin=${UPGRADE_FIXTURE_MINIO:-}
 
@@ -168,9 +171,9 @@ wait_http() {
 	return 1
 }
 
-for port in "$minio_port" "$minio_console_port" "$stub_port" "$gateway_port"; do
-	if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port/"; then
-		printf 'build-upgrade-source-fixture: port %s is already in use\n' "$port" >&2
+for address in "127.0.0.1:$minio_port" "127.0.0.1:$minio_console_port" "$stub_host:$stub_port" "127.0.0.1:$gateway_port"; do
+	if curl -s -o /dev/null --max-time 2 "http://$address/"; then
+		printf 'build-upgrade-source-fixture: address %s is already in use\n' "$address" >&2
 		exit 1
 	fi
 done
@@ -201,6 +204,9 @@ cat >"$source_tree/.upgrade-fixture-tool/main.go" <<'GO'
 //	dump-kv <valkey-addr> <out.jsonl>           every key in database 0
 //	dump-objects <endpoint> <bucket> <prefix> <dir>
 //	project <fixture-dir>                       canonical projection and digest
+//
+// A release file, which the builder adds for some tags, can add modes and
+// change the known prefixes.
 package main
 
 import (
@@ -246,9 +252,15 @@ func main() {
 	}
 }
 
+// releaseModes holds the modes of the release file, if the builder added one.
+var releaseModes = map[string]func(context.Context, []string) error{}
+
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("missing mode")
+	}
+	if mode, ok := releaseModes[args[0]]; ok {
+		return mode(ctx, args[1:])
 	}
 	switch mode, rest := args[0], args[1:]; {
 	case mode == "stub" && len(rest) == 1:
@@ -385,21 +397,8 @@ func writeJSON(w http.ResponseWriter, value any) {
 // inference base URL set to the stub. Deepinfra is the only provider that
 // serves video generation, and its base URL is fixed in the catalog.
 func writeCatalog(stubBase, out string) error {
-	builder, err := starmap.EmbeddedBuilder()
+	builder, err := stubBuilder(stubBase)
 	if err != nil {
-		return err
-	}
-	provider, err := builder.Provider("deepinfra")
-	if err != nil {
-		return err
-	}
-	if provider.Inference == nil {
-		return errors.New("deepinfra has no inference descriptor")
-	}
-	inference := *provider.Inference
-	inference.BaseURL = stubBase
-	provider.Inference = &inference
-	if err := builder.SetProvider(provider); err != nil {
 		return err
 	}
 	payload, err := catalogs.EncodeCatalogPayload(builder)
@@ -407,6 +406,28 @@ func writeCatalog(stubBase, out string) error {
 		return err
 	}
 	return os.WriteFile(out, payload, 0o600)
+}
+
+// stubBuilder returns the embedded catalog with the stub deepinfra base URL.
+func stubBuilder(stubBase string) (*catalogs.Builder, error) {
+	builder, err := starmap.EmbeddedBuilder()
+	if err != nil {
+		return nil, err
+	}
+	provider, err := builder.Provider("deepinfra")
+	if err != nil {
+		return nil, err
+	}
+	if provider.Inference == nil {
+		return nil, errors.New("deepinfra has no inference descriptor")
+	}
+	inference := *provider.Inference
+	inference.BaseURL = stubBase
+	provider.Inference = &inference
+	if err := builder.SetProvider(provider); err != nil {
+		return nil, err
+	}
+	return builder, nil
 }
 
 // --- dumps -------------------------------------------------------------------
@@ -715,8 +736,10 @@ func hasAnyPrefix(key string, prefixes []string) bool {
 }
 
 // generationLine projects a catalog generation record and its document. The
-// key carries the payload checksum, which is stable. The record's size and
-// digest cover the document with its acceptance time, so they are dropped.
+// key carries the payload checksum, which is stable. A v1.2.0 key carries a
+// random UUID instead, which keyShape replaces; keyShape keeps the checksum.
+// The record's size and digest cover the document with its acceptance time,
+// so they are dropped.
 func generationLine(key string, raw []byte, chunks map[string][]byte) (string, error) {
 	var record struct {
 		Encoding  string   `json:"encoding"`
@@ -736,7 +759,7 @@ func generationLine(key string, raw []byte, chunks map[string][]byte) (string, e
 	}
 	sum := sha256.Sum256([]byte(canonicalBytes(document, false)))
 	return fmt.Sprintf("kv\t%s\tpersistent\t{\"encoding\":%q,\"chunk_size\":%d,\"chunks\":%d,\"document\":\"canonical-sha256:%s\"}",
-		key, record.Encoding, record.ChunkSize, len(record.Chunks), hex.EncodeToString(sum[:])), nil
+		keyShape(key), record.Encoding, record.ChunkSize, len(record.Chunks), hex.EncodeToString(sum[:])), nil
 }
 
 func project(dir string) error {
@@ -886,14 +909,113 @@ func project(dir string) error {
 	return errors.Join(problems...)
 }
 GO
+if [[ $source_tag == v1.2.0 ]]; then
+	cat >"$source_tree/.upgrade-fixture-tool/release.go" <<'GO'
+package main
+
+// This file is added only for v1.2.0. That release has no catalog file
+// source, so the builder commits the stub catalog to the accepted catalog
+// store before the gateway starts. v1.2.0 also writes the remote catalog head
+// and does not write the catalog lease or the candidate head of v1.2.1.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/agentstation/starmap"
+	"github.com/agentstation/starmap/pkg/catalogs"
+
+	runtimecatalog "github.com/agentstation/starport/internal/catalog"
+	"github.com/agentstation/starport/internal/storage"
+)
+
+// remoteHeadKey is remoteCurrentGenerationKey of v1.2.0
+// internal/catalog/generation_store.go. Only a remote catalog runtime writes
+// it, and the builder does not run one.
+const remoteHeadKey = "catalog_remote_generation:v1:current"
+
+func init() {
+	releaseModes["commit-catalog"] = commitCatalog
+	requiredPrefixes = []string{
+		"account:v1:",
+		"authmode:v1:",
+		"batches:v1:account:",
+		"catalog_generation:v1:",
+		"catalog_remote_generation:v1:",
+		"credentials:v1:",
+		"extraction:",
+		"files:v1:account:",
+		"identity:v1:",
+		"jobs:v1:account:",
+		"limits:v1:outstanding_jobs:",
+		"limits:v1:stored_bytes:",
+		"presets:v1:",
+		"provider-health:instance:",
+		"provider-latency:instance:",
+		"ratelimit:v1:subject:",
+		"response:",
+		"usage:v1:",
+	}
+}
+
+// commitCatalog takes <valkey-url> <stub-base-url>. It commits the stub
+// catalog through the release's own generation store, as a catalog update
+// does. Then it sets the remote head to the same generation with the
+// compare-and-swap that the remote store's Commit uses: the generation ID as
+// the value and no expiry. It prints the generation ID.
+func commitCatalog(ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("commit-catalog takes <valkey-url> <stub-base-url>, got %q", args)
+	}
+	builder, err := stubBuilder(args[1])
+	if err != nil {
+		return err
+	}
+	catalog, err := catalogs.NewCatalog(builder)
+	if err != nil {
+		return err
+	}
+	kv, err := storage.OpenValkey(storage.ValkeyConfig{URL: args[0], MaxRetries: 3, MinIdleConns: 1})
+	if err != nil {
+		return err
+	}
+	defer kv.Close()
+	store, err := runtimecatalog.NewGenerationStore(kv)
+	if err != nil {
+		return err
+	}
+	client, err := starmap.NewContext(ctx, starmap.WithCatalogStore(store))
+	if err != nil {
+		return err
+	}
+	publication, err := client.Update(ctx, func(context.Context, *catalogs.Catalog) (*starmap.Candidate, error) {
+		return starmap.NewCandidate(catalog, starmap.CandidateEvidence{})
+	})
+	if err != nil {
+		return err
+	}
+	if !publication.Published || publication.GenerationID == "" {
+		return errors.New("the catalog update published no generation")
+	}
+	if err := kv.CompareAndSwap(ctx, remoteHeadKey, nil, []byte(publication.GenerationID)); err != nil {
+		return fmt.Errorf("set %s: %w", remoteHeadKey, err)
+	}
+	fmt.Println(publication.GenerationID)
+	return nil
+}
+GO
+fi
 (cd "$source_tree" && go build -trimpath -o "$bin/fixture-tool" ./.upgrade-fixture-tool)
 tool=$bin/fixture-tool
 
-stub_base=http://127.0.0.1:$stub_port/deepinfra
+stub_base=http://$stub_host:$stub_port/deepinfra
 catalog=$work/catalog.json
-"$tool" catalog "$stub_base" "$catalog"
-# A fixed modification time keeps the file source's generated_at stable.
-touch -t 202601010000 "$catalog"
+if [[ $source_tag != v1.2.0 ]]; then
+	"$tool" catalog "$stub_base" "$catalog"
+	# A fixed modification time keeps the file source's generated_at stable.
+	touch -t 202601010000 "$catalog"
+fi
 
 # --- 3. Stores ---------------------------------------------------------------
 step "start PostgreSQL and Valkey (compose project $project)"
@@ -942,9 +1064,9 @@ wait_http "http://127.0.0.1:$minio_port/minio/health/live" "$minio_pid" 60
 
 # --- 4. Provider stub and gateway --------------------------------------------
 step "start the provider stub"
-"$tool" stub "127.0.0.1:$stub_port" >"$work/stub.log" 2>&1 &
+"$tool" stub "$stub_host:$stub_port" >"$work/stub.log" 2>&1 &
 stub_pid=$!
-wait_http "http://127.0.0.1:$stub_port/counts" "$stub_pid" 30
+wait_http "http://$stub_host:$stub_port/counts" "$stub_pid" 30
 
 gateway_env() {
 	local home=$work/home
@@ -961,8 +1083,12 @@ gateway_env() {
 		STARPORT_FILES_OBJECT_STORE_PREFIX=$object_prefix STARPORT_FILES_OBJECT_STORE_ACCESS_KEY_ID=$object_access_key \
 		STARPORT_FILES_OBJECT_STORE_SECRET_ACCESS_KEY=$object_secret_key
 	export STARPORT_SECURITY_MASTER_KEY=$master_key
-	export STARPORT_CATALOG_SOURCE=file STARPORT_CATALOG_SOURCE_URL=$catalog \
-		STARPORT_CATALOG_ACQUISITION_ENABLED=false STARPORT_CATALOG_STARTUP_SPREAD=0s
+	# v1.2.0 has no catalog source. It reads the accepted catalog from Valkey,
+	# and it refreshes no catalog by default.
+	if [[ $source_tag != v1.2.0 ]]; then
+		export STARPORT_CATALOG_SOURCE=file STARPORT_CATALOG_SOURCE_URL=$catalog \
+			STARPORT_CATALOG_ACQUISITION_ENABLED=false STARPORT_CATALOG_STARTUP_SPREAD=0s
+	fi
 	export STARPORT_SERVER_HOST=127.0.0.1 STARPORT_SERVER_PORT=$gateway_port
 	# v1.2.1 creates teams only when an identity provider is configured. No
 	# sign-in runs.
@@ -972,17 +1098,30 @@ gateway_env() {
 
 step "initialize and start $source_tag"
 admin_key=$(gateway_env && "$bin/starport" init --configured-storage --json 2>>"$work/init.log" | tail -n 1 | jq -er .api_key)
+if [[ $source_tag == v1.2.0 ]]; then
+	# The gateway reads this generation from Valkey at start.
+	catalog_generation=$("$tool" commit-catalog "redis://127.0.0.1:$valkey_port" "$stub_base")
+fi
 (gateway_env && exec "$bin/starport" serve) >>"$work/serve.log" 2>&1 &
 gateway_pid=$!
 wait_http "http://127.0.0.1:$gateway_port/api/v1/models" "$gateway_pid" 60
 
 # The gateway serves the embedded catalog until it accepts the file
 # generation, and the embedded catalog names the real deepinfra address.
-catalog_generation=sha256:$(shasum -a 256 "$catalog" | cut -d ' ' -f 1)
+# v1.2.0 has no catalog status route, so the builder reads the catalog
+# metadata instead.
+if [[ $source_tag == v1.2.0 ]]; then
+	status_path=/api/v1/catalog
+	status_filter='[.. | objects | .generation_id? // empty] | first // empty'
+else
+	catalog_generation=sha256:$(shasum -a 256 "$catalog" | cut -d ' ' -f 1)
+	status_path=/api/v1/admin/catalog/status
+	status_filter='[.. | objects | .accepted?.generation_id? // empty] | first // empty'
+fi
 accepted=""
 for _ in $(seq 1 120); do
-	accepted=$(curl -s "http://127.0.0.1:$gateway_port/api/v1/admin/catalog/status" -H "Authorization: Bearer $admin_key" |
-		jq -r '[.. | objects | .accepted?.generation_id? // empty] | first // empty' 2>/dev/null || true)
+	accepted=$(curl -s "http://127.0.0.1:$gateway_port$status_path" -H "Authorization: Bearer $admin_key" |
+		jq -r "$status_filter" 2>/dev/null || true)
 	[[ $accepted == "$catalog_generation" ]] && break
 	sleep 1
 done
@@ -1018,7 +1157,7 @@ done
 
 "$tool" dump-objects "http://127.0.0.1:$minio_port" "$bucket" "$object_prefix" "$out/objects"
 
-curl -sS "http://127.0.0.1:$stub_port/counts" | jq -S . >"$out/stub-counts.json"
+curl -sS "http://$stub_host:$stub_port/counts" | jq -S . >"$out/stub-counts.json"
 kill "$stub_pid" 2>/dev/null && wait "$stub_pid" 2>/dev/null || true
 stub_pid=""
 # The seed sends two video submissions and at least five chats that reach
@@ -1036,12 +1175,13 @@ cp "$work/seed/seed.json" "$out/seed.json"
 jq -n --arg tag "$source_tag" --arg commit "$source_commit" --arg toolchain "$toolchain" \
 	--arg master "$master_key" --arg admin "$admin_key" --arg database "$database" \
 	--arg bucket "$bucket" --arg prefix "$object_prefix" --arg access "$object_access_key" \
-	--arg secret "$object_secret_key" --arg stub "$stub_base" --arg catalog "$catalog_generation" '{
+	--arg secret "$object_secret_key" --arg stub "$stub_base" --arg catalog "$catalog_generation" \
+	--arg catalog_source "$([[ $source_tag == v1.2.0 ]] && echo store || echo file)" '{
 	source: {tag: $tag, commit: $commit, go_toolchain: $toolchain},
 	test_secrets: {master_key: $master, admin_key: $admin, object_access_key_id: $access, object_secret_access_key: $secret},
 	stores: {sql: {mode: "postgres", database: $database}, kv: {mode: "valkey", database: 0},
 		files: {backend: "objectstore", bucket: $bucket, prefix: $prefix, region: "us-east-1"}},
-	catalog: {source: "file", generation_id: $catalog, deepinfra_base_url: $stub}
+	catalog: {source: $catalog_source, generation_id: $catalog, deepinfra_base_url: $stub}
 }' >"$out/manifest.json"
 
 # --- 6. Projection and digest ------------------------------------------------

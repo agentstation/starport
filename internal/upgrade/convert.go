@@ -65,6 +65,10 @@ var sourceTable = []prefixRule{
 	{"catalog:runtime:lease", KeyDrop},
 	{"catalog_candidate_generation:v1:", KeyCopy},
 	{"catalog_generation:v1:", KeyCopy},
+	// v1.2.0 writes this remote catalog head. It holds only a generation ID.
+	// The generation record and its chunks are under catalog_generation:v1:,
+	// which the table copies. Neither v1.2.1 nor this release reads the key.
+	{"catalog_remote_generation:v1:current", KeyDrop},
 	{"credentials:v1:", KeyCopy},
 	{"extraction:", KeyDrop},
 	{files.StoragePrefix, KeyConvert},

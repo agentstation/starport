@@ -31,7 +31,7 @@ Each row strands the previous data. The new store does not contain the old keys,
 | Local recipe data to the shared recipe | Coordinated recovery into empty shared stores. Refer to [Local data to the shared recipe](#local-data-to-the-shared-recipe). |
 | A shared deployment of v1.3.0 or later to this release | Stop every replica, and upgrade every replica together. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
 | A shared deployment of v1.2.1 to this release | `starport upgrade` converts the records in the same stores. Refer to [Upgrade a shared deployment of v1.2.1](#upgrade-a-shared-deployment-of-v121). |
-| A shared deployment of v1.2.0 to this release | Not proved. Refer to [Supported sources](#supported-sources). |
+| A shared deployment of v1.2.0 to this release | `starport upgrade` converts the records in the same stores. Refer to [Supported sources](#supported-sources). |
 | A shared deployment of v1.1.0 or earlier to this release | Not supported. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
 
 ## Move the catalog runtime directory
@@ -175,7 +175,7 @@ Do these steps after the parity checks pass.
 
 ## Shared deployments of earlier releases
 
-Complete this upgrade before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.0 or v1.2.1 keeps its Valkey records without this prefix. A gateway of this release does not read unprefixed records. `starport upgrade` converts the records of v1.2.1 into the namespace.
+Complete this upgrade before you promote a new catalog baseline. Release v1.3.0 and later keep each Valkey record under a deployment namespace, `{starport:v1:<base64url-deployment-id>:}kv:`. A shared deployment of v1.2.0 or v1.2.1 keeps its Valkey records without this prefix. A gateway of this release does not read unprefixed records. `starport upgrade` converts the records of v1.2.0 or v1.2.1 into the namespace.
 
 **A shared deployment of v1.3.0 or later.** Upgrade every replica together:
 
@@ -187,7 +187,7 @@ Complete this upgrade before you promote a new catalog baseline. Release v1.3.0 
 
 Do not run replicas of two releases in one fleet, because the audit chain then shows a break. After the migrations, an older release refuses to start, because startup rejects an unknown migration history. To roll back, keep the approved Valkey process and its state, restore the SQL dump and the file bytes, and run the earlier release. For a new or restarted Valkey process, first do the recovery procedure of that release. After the upgrade, use [Back up a stopped deployment](backup-and-restore.md#back-up-a-stopped-deployment).
 
-**A shared deployment of v1.2.0 or v1.2.1.** Do not start a gateway of this release on these stores before the upgrade. The gateway refuses to start with the error `shared stores require starport upgrade before this release starts`. This refusal changes no store. For v1.2.1, follow [Upgrade a shared deployment of v1.2.1](#upgrade-a-shared-deployment-of-v121). For v1.2.0, refer to [Supported sources](#supported-sources).
+**A shared deployment of v1.2.0 or v1.2.1.** Do not start a gateway of this release on these stores before the upgrade. The gateway refuses to start with the error `shared stores require starport upgrade before this release starts`. This refusal changes no store. Follow [Upgrade a shared deployment of v1.2.1](#upgrade-a-shared-deployment-of-v121). For v1.2.0, also refer to [Supported sources](#supported-sources).
 
 **A shared deployment of v1.1.0 or earlier.** This release does not support a direct upgrade. These releases have a different SQL schema or no SQL store.
 
@@ -206,13 +206,11 @@ The upgrade needs a full stop. No gateway serves requests from the stop of v1.2.
 | Source | Support |
 | --- | --- |
 | v1.2.1 on PostgreSQL, standalone Valkey database 0, and an S3-compatible object store | `starport upgrade` |
-| v1.2.0 | Not proved. v1.2.0 has the same SQL migrations as v1.2.1, so the upgrade accepts its schema. But v1.2.0 can write the Valkey key `catalog_remote_generation:v1:current`, and the upgrade refuses that key. The record conversion is proved only on stores that v1.2.1 wrote. |
+| v1.2.0 on PostgreSQL, standalone Valkey database 0, and an S3-compatible object store | `starport upgrade`. Do the procedure for v1.2.1, and read each v1.2.1 as v1.2.0. |
 | v1.1.0 or earlier | Not supported. Initialize a new deployment. Refer to [Shared deployments of earlier releases](#shared-deployments-of-earlier-releases). |
 | v1.2.x on MySQL | Not supported. `starport upgrade` refuses it with `upgrade requires PostgreSQL relational storage`. A fleet of this release refuses MySQL. Initialize a new deployment on PostgreSQL. |
 | v1.2.x on Valkey cluster mode | Not supported. A fleet of this release refuses Valkey Cluster. Initialize a new deployment on standalone Valkey. |
 | v1.2.x on Valkey with file bytes in a local directory, or with SQLite | Not supported. `starport upgrade` refuses both, and the shared recipe of this release refuses both. Initialize a new deployment on the shared recipe. |
-
-v1.2.1 does not delete the v1.2.0 key `catalog_remote_generation:v1:current`. Thus a v1.2.1 deployment that ran v1.2.0 before can hold it. Then `inspect` lists a refusal with the reason `no row of the upgrade prefix table names the key`. Its `key_sha256` is `40ce95564a8499ae47ec57586597a5a838758f16215e61a34bb804de8ccb5611`. This release has no proved upgrade for such stores.
 
 To initialize a new deployment, use [Initialize a fresh fleet](../operate-starport/fleet.md#initialize-a-fresh-fleet). The [fleet requirements](../operate-starport/fleet.md#fleet-requirements) apply to the stores after the upgrade.
 

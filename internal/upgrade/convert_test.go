@@ -21,6 +21,8 @@ func TestConvertClassifyV12(t *testing.T) {
 		{key: "account:v1:index:x", prefix: "account:v1:", action: KeyCopy, found: true},
 		{key: "starport:v1:c3U1:cache:entry", prefix: responseCacheRule, action: KeyDrop, found: true},
 		{key: "response:abc", prefix: "response:", action: KeyDrop, found: true},
+		{key: v120RemoteHead, prefix: v120RemoteHead, action: KeyDrop, found: true},
+		{key: "catalog_remote_generation:v1:index", found: false},
 		{key: "unlisted:v1:x", found: false},
 		{key: "starport:v1::cache:x", found: false},
 		{key: "{starport:v1:c3U1:}kv:account:v1:x", found: false},
@@ -58,6 +60,43 @@ func TestConvertTableV12(t *testing.T) {
 	}
 	if allowedOutput("response:x") || allowedOutput("starport:v1:c3U1:cache:x") {
 		t.Error("a dropped prefix is an allowed output")
+	}
+}
+
+// v120RemoteHead is the remote catalog head key of v1.2.0
+// (remoteCurrentGenerationKey in internal/catalog/generation_store.go).
+const v120RemoteHead = "catalog_remote_generation:v1:current"
+
+// TestConvertRouteV120RemoteHead checks that the v1.2.0 remote head drops and
+// that the generation it names is copied. The head names a generation that
+// the accepted pointer does not name, as when the remote head is ahead.
+func TestConvertRouteV120RemoteHead(t *testing.T) {
+	records := []storage.TransferRecord{
+		{Key: "catalog_generation:v1:current", Value: []byte("gen-accepted")},
+		{Key: "catalog_generation:v1:generation:gen-accepted", Value: []byte("{}")},
+		{Key: "catalog_generation:v1:generation:gen-remote", Value: []byte("{}")},
+		{Key: "catalog_generation:v1:chunk:abc", Value: []byte("chunk")},
+		{Key: v120RemoteHead, Value: []byte("gen-remote")},
+	}
+	routed := route(records)
+	if len(routed.refusals) != 0 {
+		t.Fatalf("refusals = %+v, want none", routed.refusals)
+	}
+	if got := routed.counts[prefixRule{v120RemoteHead, KeyDrop}]; got != 1 {
+		t.Fatalf("dropped remote heads = %d, want 1 (counts %v)", got, routed.counts)
+	}
+	var copied []string
+	for _, record := range routed.copies {
+		copied = append(copied, record.Key)
+	}
+	want := []string{
+		"catalog_generation:v1:current",
+		"catalog_generation:v1:generation:gen-accepted",
+		"catalog_generation:v1:generation:gen-remote",
+		"catalog_generation:v1:chunk:abc",
+	}
+	if !slices.Equal(copied, want) {
+		t.Fatalf("copies = %q, want %q", copied, want)
 	}
 }
 
