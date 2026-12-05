@@ -63,6 +63,21 @@ describe('site build', () => {
     expect(readFileSync(path.join(outDir, 'index.html'), 'utf8')).toContain('<html lang="en"');
   });
 
+  // The root layout loads the brand faces (fonts.css) on every route. A page
+  // sheet that declares the same face again only adds bytes.
+  it('declares each font face once in the stylesheets of each page', () => {
+    for (const file of ['index.html', 'docs.html', '404.html']) {
+      const html = readFileSync(path.join(outDir, file), 'utf8');
+      const sheets = [...new Set([...html.matchAll(/<link[^>]+href="\/([^"]+\.css)"/g)].map(([, href]) => href))];
+      const css = sheets.map((href) => readFileSync(path.join(outDir, href), 'utf8')).join('\n');
+      const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(([, body]) =>
+        ['font-family', 'font-style', 'font-weight'].map((name) => body.match(new RegExp(`${name}:\\s*([^;]+)`))?.[1].trim()).join(' '),
+      );
+      expect(faces.length, file).toBeGreaterThan(0);
+      expect(faces.filter((face, index) => faces.indexOf(face) !== index), file).toEqual([]);
+    }
+  });
+
   // The splash page has no search button, but the search hot key opens the
   // docs search there as on the docs pages. The dialog is in the page
   // scripts, and nothing on the page loads the index before the dialog opens.
