@@ -328,32 +328,53 @@ func (m *fleetMaintenance) readHead(ctx context.Context) (runtime.FleetHead, []b
 
 // AcquireGeneration keeps a retained generation until an explicit successful release.
 // Reader claims have no time-based expiry. Recovery must resolve abandoned claims explicitly.
+// It saves the reader claim under the maintenance lock and reads the generation
+// after it releases the lock, because that read can take longer than the lock
+// lifetime. The saved claim keeps the blob through a collection during the read.
+// A failed read releases the claim.
 func (s *FleetStore) AcquireGeneration(ctx context.Context, id string) (catalogs.Generation, func() error, error) {
-	m, err := s.maintain(ctx)
+	blob, token, err := s.claimGeneration(ctx, id)
 	if err != nil {
 		return catalogs.Generation{}, nil, err
+	}
+	release := s.readerRelease(token)
+	reader := &fleetMaintenance{owner: s}
+	snapshot, err := reader.read(ctx, blob)
+	if err != nil {
+		return catalogs.Generation{}, nil, errors.Join(err, release())
+	}
+	return snapshot.Publication.Generation, release, nil
+}
+
+// claimGeneration saves a reader claim for a retained generation under the
+// maintenance lock. It returns the claimed blob and the claim token.
+func (s *FleetStore) claimGeneration(ctx context.Context, id string) (fleetBlob, string, error) {
+	m, err := s.maintain(ctx)
+	if err != nil {
+		return fleetBlob{}, "", err
 	}
 	defer m.finish()
 	blob, ok := m.generation(id)
 	if !ok {
-		return catalogs.Generation{}, nil, &starmaperrors.NotFoundError{Resource: "fleet generation", ID: id}
+		return fleetBlob{}, "", &starmaperrors.NotFoundError{Resource: "fleet generation", ID: id}
 	}
 	if len(m.inventory.Readers) >= fleetRetentionMaxReaders {
-		return catalogs.Generation{}, nil, errors.New("fleet reader retention is full; release or recover reader claims")
+		return fleetBlob{}, "", errors.New("fleet reader retention is full; release or recover reader claims")
 	}
 	token := rand.Text()
 	m.inventory.Readers[token] = blob.ID
 	if err = m.save(ctx); err != nil {
-		return catalogs.Generation{}, nil, err
+		return fleetBlob{}, "", err
 	}
-	snapshot, err := m.read(ctx, blob)
-	if err != nil {
-		delete(m.inventory.Readers, token)
-		return catalogs.Generation{}, nil, errors.Join(err, m.save(ctx))
-	}
+	return blob, token, nil
+}
+
+// readerRelease returns a function that removes a reader claim once. It uses
+// its own context, so a cancelled caller context does not leave the claim.
+func (s *FleetStore) readerRelease(token string) func() error {
 	var mu sync.Mutex
 	released := false
-	release := func() error {
+	return func() error {
 		mu.Lock()
 		defer mu.Unlock()
 		if released {
@@ -373,7 +394,6 @@ func (s *FleetStore) AcquireGeneration(ctx context.Context, id string) (catalogs
 		}
 		return err
 	}
-	return snapshot.Publication.Generation, release, nil
 }
 
 func (m *fleetMaintenance) capacity(encoded int) error {
