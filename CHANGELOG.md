@@ -25,6 +25,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The `auth` commands read the data root from `config.env`, so they use the same local admin token file as `serve` (#557).
 - `starport diagnosis` names the `config.env` that `serve` reads. After a local upgrade on macOS, that is the file at the previous default location (#562).
 - `starport config paths` reports the scheduler identity that the catalog runtime directory retains, and its origin: `configured` or `instance_seed`. The `--json` report puts it in `scheduler_identity`. Use the value as the `--identity` of `starport migrate runtime`. The command reads the ownership record and the instance seed and takes no lock (#584).
+- When the first run of `serve` or `dev`, or `auth bootstrap --recover`, cannot print the new gateway key, the rollback of the local setup runs to its end. Before, it stopped after 5 seconds, so a slow machine kept a ready or partial setup with a key that nobody saw. When `auth bootstrap` cannot print the key, the release of the key in configured storage still stops after 5 seconds.
 
 ### Audit
 
@@ -87,6 +88,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
 - A baseline promotion evaluates the request again when the fleet head changes between its read and the promotion. Before, a republication of the same generation by a scheduled run of the leader, for example after the leader took the lease again, refused the request with "the fleet head changed before promotion".
 - A fleet catalog acceptance (`AcceptPublication`) and a fleet catalog commit (`CommitPublication`) read the retained publication before they take the 30-second maintenance lock, and then confirm the same publication under the lock. Before, under load, an acceptance failed with "changed during route validation", and a commit of a generation that the fleet already retained failed with "write conflict", when the read took more than 30 seconds.
+- A fleet generation acquire (`AcquireGeneration`) saves its reader claim under the 30-second maintenance lock, releases the lock, and then reads the generation. The claim keeps the generation through a collection during the read. Before, the acquire held the lock for the full read, so a collection or another fleet write in that time failed with "catalog maintenance is busy". An acquire whose caller cancels it during the read now removes its claim.
 
 ### Site
 

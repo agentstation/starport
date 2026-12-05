@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 )
-
-const initializationRollbackTimeout = 5 * time.Second
 
 // InitResult contains initialized paths and the one-time gateway credential.
 type InitResult struct {
@@ -73,9 +70,10 @@ func rollbackInitialization(ctx context.Context, result InitResult, outputErr er
 	if result.Rollback == nil {
 		return resultErr
 	}
-	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), initializationRollbackTimeout)
-	defer cancel()
-	if err := result.Rollback(rollbackCtx); err != nil {
+	// The rollback runs to its end even after a cancellation. A stop between
+	// its steps leaves storage that holds the unseen key. A rollback that
+	// reaches a remote store bounds its own wait.
+	if err := result.Rollback(context.WithoutCancel(ctx)); err != nil {
 		return errors.Join(resultErr, fmt.Errorf("rollback initialization: %w", err))
 	}
 	return resultErr
