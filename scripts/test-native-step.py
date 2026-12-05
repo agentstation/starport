@@ -145,60 +145,6 @@ class WatchTests(unittest.TestCase):
         self.assertIn(" tests=", line)
 
 
-class Completed:
-    def __init__(self, returncode, stdout="", stderr=""):
-        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
-
-
-class GoWorkDirectoryTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.env = self.root / "github-env"
-
-    def test_journal_state_reads_the_fsutil_result(self):
-        calls = []
-
-        def run(result):
-            def call(command, **options):
-                calls.append(command)
-                return result
-            return call
-
-        journal = Completed(0, "Usn Journal ID   : 0x01dd3d5ff90f4844\n")
-        none = Completed(1, "Error 1179: The volume change journal is not active.\n")
-        denied = Completed(1, "Error:  Access is denied.\n")
-        self.assertIs(step.journal_state("D:\\a\\_temp", run=run(journal)), True)
-        self.assertIs(step.journal_state("D:\\a\\_temp", run=run(none)), False)
-        self.assertIsNone(step.journal_state("D:\\a\\_temp", run=run(denied)))
-        self.assertEqual(calls[0], ["fsutil", "usn", "queryjournal", "D:"])
-
-    def test_journal_state_is_unknown_without_a_drive_or_fsutil(self):
-        def missing(command, **options):
-            raise FileNotFoundError("fsutil")
-
-        self.assertIsNone(step.journal_state("/tmp", run=lambda command, **options: Completed(0)))
-        self.assertIsNone(step.journal_state("D:\\a\\_temp", run=missing))
-
-    def test_a_volume_without_a_journal_gets_the_go_work_directory(self):
-        with redirect_stdout(io.StringIO()) as console:
-            chosen = step.set_go_tmpdir(self.root, self.env, journal=lambda path: False)
-        self.assertEqual(chosen, self.root / "go-tmp")
-        self.assertTrue(chosen.is_dir())
-        self.assertEqual(self.env.read_text(encoding="utf-8"), f"GOTMPDIR={chosen}\n")
-        self.assertIn("no change journal", console.getvalue())
-
-    def test_a_journaled_or_unknown_volume_keeps_the_default_and_warns(self):
-        for state in (True, None):
-            with redirect_stdout(io.StringIO()) as console:
-                chosen = step.set_go_tmpdir(self.root, self.env, journal=lambda path, state=state: state)
-            self.assertIsNone(chosen)
-            self.assertFalse(self.env.exists())
-            self.assertFalse((self.root / "go-tmp").exists())
-            self.assertTrue(console.getvalue().startswith("::warning::"), console.getvalue())
-
-
 def workflow_jobs():
     """Return each job of the CI workflow as {name: text}."""
     text = WORKFLOW.read_text(encoding="utf-8")
@@ -206,22 +152,22 @@ def workflow_jobs():
     return {match.group(1): match.group(2) for match in re.finditer(r"^  ([a-z0-9-]+):\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)", body, re.M | re.S)}
 
 
-class GoWorkDirectoryContractTests(unittest.TestCase):
-    STEP = ("      - name: Keep Go work files off the change journal\n"
-            "        if: runner.os == 'Windows'\n")
-    COMMAND = 'python scripts/native_step.py go-tmpdir --base "$RUNNER_TEMP" --env-file "$GITHUB_ENV"'
-    GO = re.compile(r"\bgo (test|mod|build|run|list|vet)\b|app_shards\.py run")
+class WindowsBuildIDContractTests(unittest.TestCase):
+    """A test binary that the go command rewrites can deadlock in CreateProcess on Windows (golang/go#81368)."""
 
-    def test_every_windows_go_job_moves_go_work_files_before_it_runs_go(self):
+    def test_every_windows_go_job_links_without_a_build_id(self):
         jobs = {name: text for name, text in workflow_jobs().items()
                 if "windows-" in text and "uses: actions/setup-go@" in text}
         self.assertEqual(sorted(jobs), ["app-test", "recovery-test", "test"])
         for name, text in jobs.items():
             with self.subTest(job=name):
-                start = text.find(self.STEP)
-                self.assertGreater(start, text.index("uses: actions/setup-go@"))
-                self.assertIn(self.COMMAND, text[start:start + 1000])
-                self.assertLess(start, self.GO.search(text).start())
+                env = re.search(r"^    env:\n((?:      .*\n)+)", text, re.M)
+                self.assertIsNotNone(env)
+                flags = re.search(r"^      GOFLAGS: (.+)$", env.group(1), re.M)
+                self.assertIsNotNone(flags, "the job env sets no GOFLAGS")
+                self.assertIn("-ldflags=-buildid=", flags.group(1))
+                if "windows-" not in re.search(r"^    runs-on: (.+)$", text, re.M).group(1):
+                    self.assertEqual(flags.group(1), "${{ startsWith(matrix.runner, 'windows-') && '-ldflags=-buildid=' || '' }}")
 
 
 class WorkflowContractTests(unittest.TestCase):

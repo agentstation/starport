@@ -126,6 +126,12 @@ jobs:
     env:
       # windows-11-arm has no cgo toolchain, so it runs without cgo and race.
       CGO_ENABLED: ${{ matrix.runner == 'windows-11-arm' && '0' || '1' }}
+      # On Windows, the go command writes the build ID into a new test binary
+      # and then starts it. CreateProcess can then deadlock with the NTFS lazy
+      # writer, and the binary never starts (golang/go#81368). With no build ID,
+      # nothing rewrites the binary. GOTMPDIR on D: also avoids the deadlock,
+      # but t.TempDir follows GOTMPDIR, and product files refuse the D:\ owner.
+      GOFLAGS: ${{ startsWith(matrix.runner, 'windows-') && '-ldflags=-buildid=' || '' }}
       STARPORT_REQUIRE_COMPOSE: ${{ matrix.runner == 'windows-2025' && '1' || '0' }}
       # Race runs on every cgo platform in the nightly run, a manual run, and
       # a release call (race_all). A pull request keeps race on ubuntu-24.04.
@@ -152,14 +158,6 @@ jobs:
         with:
           go-version: "1.27.4"
           cache: true
-
-      - name: Keep Go work files off the change journal
-        if: runner.os == 'Windows'
-        shell: bash
-        # A test binary that the go command rewrote can deadlock in
-        # CreateProcess on a volume with an NTFS change journal, so the
-        # binary never starts (golang/go#81368). %TEMP% on C: keeps one.
-        run: python scripts/native_step.py go-tmpdir --base "$RUNNER_TEMP" --env-file "$GITHUB_ENV"
 
       - name: Download dependencies
         run: go mod download
@@ -435,6 +433,8 @@ jobs:
     runs-on: windows-2025
     env:
       CGO_ENABLED: '1'
+      # See the test job (golang/go#81368).
+      GOFLAGS: -ldflags=-buildid=
       STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     strategy:
       fail-fast: false
@@ -448,11 +448,6 @@ jobs:
         with:
           go-version: "1.27.4"
           cache: true
-      - name: Keep Go work files off the change journal
-        if: runner.os == 'Windows'
-        shell: bash
-        # See the same step in the test job (golang/go#81368).
-        run: python scripts/native_step.py go-tmpdir --base "$RUNNER_TEMP" --env-file "$GITHUB_ENV"
       - name: Run complete application shard
         shell: bash
         # A push to main runs these shards without race; see the test job.
@@ -502,6 +497,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       CGO_ENABLED: ${{ matrix.cgo }}
+      # See the test job (golang/go#81368).
+      GOFLAGS: ${{ startsWith(matrix.runner, 'windows-') && '-ldflags=-buildid=' || '' }}
       STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     strategy:
       fail-fast: false
@@ -519,11 +516,6 @@ jobs:
         with:
           go-version: "1.27.4"
           cache: true
-      - name: Keep Go work files off the change journal
-        if: runner.os == 'Windows'
-        shell: bash
-        # See the same step in the test job (golang/go#81368).
-        run: python scripts/native_step.py go-tmpdir --base "$RUNNER_TEMP" --env-file "$GITHUB_ENV"
       - name: Run complete recovery shard
         shell: bash
         # windows-11-arm has no race. A push to main runs no race either; see the test job.
