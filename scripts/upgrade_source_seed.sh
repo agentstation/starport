@@ -9,8 +9,13 @@
 # Environment:
 #   UPGRADE_SEED_GATEWAY    gateway base URL, for example http://127.0.0.1:59004
 #   UPGRADE_SEED_ADMIN_KEY  the key that `starport init` printed
-#   UPGRADE_SEED_STATE      directory for the seed summary (seed.json)
+#   UPGRADE_SEED_STATE      directory for the seed summary (seed.json) and
+#                           the account key value (account-key)
 #   UPGRADE_SEED_PDF        a PDF with a text layer, for the extraction cache
+#
+# seed.json holds IDs only. account-key holds the value of the acct-alpha
+# gateway API key alpha-key, which the release generated. The builder moves it
+# into the test secrets of the manifest, next to the admin key.
 #
 # The script ends with the requests that write expiring keys (rate limits,
 # provider latency, provider health), so the caller must stop the gateway and
@@ -87,6 +92,8 @@ call POST /api/v1/admin/account-grants "$admin" 201 "$(jq -cn --arg team "$team_
 # --- Gateway API keys ---------------------------------------------------------
 alpha_key=$(call POST /api/v1/admin/keys "$admin" 201 '{"name":"alpha-key","account_id":"acct-alpha","scopes":["chat:write","files:write","files:read","models:read","videos:write","batches:write"],"limits":{"spend":{"limit":1000000000,"interval":"day"}}}' | jq -er .key.key)
 beta_key=$(call POST /api/v1/admin/keys "$admin" 201 '{"name":"beta-key","account_id":"acct-beta","scopes":["chat:write"]}' | jq -er .key.key)
+# The upgrade test sends a request with this account-scoped key.
+(umask 077 && printf '%s' "$alpha_key" >"$state/account-key")
 
 # --- Provider credentials: two shared, one BYOK -------------------------------
 call POST /api/v1/providers/deepinfra/credentials "$admin" 201 '{"credentials":{"api-key":"fixture-shared-open"},"label":"shared-open","access":"open"}' >/dev/null

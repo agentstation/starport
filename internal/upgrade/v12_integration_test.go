@@ -123,6 +123,7 @@ func TestV12UpgradeOnReleasedStores(t *testing.T) {
 		gateway := stores.startGateway(t, "current", env.binary, stores.gatewayEnvironment(t, nil))
 		gateway.requireAdminAccounts(t, stores.adminKey)
 		gateway.requireCatalog(t, stores.adminKey, stores.catalogGeneration)
+		gateway.requireAccountKey(t, stores.accountKey, stores.notesFile)
 		alphaKey := gateway.createKey(t, stores.adminKey, "su11-alpha")
 		gateway.requireNotes(t, alphaKey, stores.notesFile)
 		gateway.stop(t)
@@ -200,13 +201,16 @@ type v12Stores struct {
 	bucket      string
 	masterKey   string
 	adminKey    string
+	// accountKey is the value of the acct-alpha gateway API key alpha-key,
+	// which v1.2.1 created during the fixture seed.
+	accountKey string
 	// stub is the deepinfra upstream, and stubBase is its base URL in the
 	// file catalog.
-	stub        *v12Stub
-	stubBase    string
-	notesFile   string
-	journal     string
-	home        string
+	stub      *v12Stub
+	stubBase  string
+	notesFile string
+	journal   string
+	home      string
 	// catalog is the file catalog of the current gateway, and
 	// catalogGeneration is its generation ID.
 	catalog           string
@@ -236,8 +240,9 @@ func (s *v12Stores) readFixture(t *testing.T) {
 	t.Helper()
 	var manifest struct {
 		Secrets struct {
-			MasterKey string `json:"master_key"`
-			AdminKey  string `json:"admin_key"`
+			MasterKey  string `json:"master_key"`
+			AdminKey   string `json:"admin_key"`
+			AccountKey string `json:"account_key"`
 		} `json:"test_secrets"`
 	}
 	v12ReadJSON(t, filepath.Join(s.env.fixture, "manifest.json"), &manifest)
@@ -245,10 +250,10 @@ func (s *v12Stores) readFixture(t *testing.T) {
 		NotesFile string `json:"notes_file"`
 	}
 	v12ReadJSON(t, filepath.Join(s.env.fixture, "seed.json"), &seed)
-	if manifest.Secrets.MasterKey == "" || manifest.Secrets.AdminKey == "" || seed.NotesFile == "" {
-		t.Fatal("the fixture manifest or seed lacks the master key, the admin key, or the notes file")
+	if manifest.Secrets.MasterKey == "" || manifest.Secrets.AdminKey == "" || manifest.Secrets.AccountKey == "" || seed.NotesFile == "" {
+		t.Fatal("the fixture manifest or seed lacks the master key, the admin key, the account key, or the notes file; rebuild the fixture with scripts/build-upgrade-source-fixture.sh")
 	}
-	s.masterKey, s.adminKey = manifest.Secrets.MasterKey, manifest.Secrets.AdminKey
+	s.masterKey, s.adminKey, s.accountKey = manifest.Secrets.MasterKey, manifest.Secrets.AdminKey, manifest.Secrets.AccountKey
 	s.notesFile = seed.NotesFile
 }
 
@@ -1033,6 +1038,23 @@ func (g *v12Gateway) requireAdminAccounts(t *testing.T, adminKey string) {
 		t.Fatalf("the %s gateway account list: status %d\n%s", g.name, status, body)
 	}
 	t.Logf("the %s gateway accepted the seeded admin API key and listed the seeded accounts", g.name)
+}
+
+// requireAccountKey checks a request with the seeded acct-alpha gateway API
+// key. The key reads the acct-alpha notes file, and the admin plane refuses
+// it, so the key keeps the scope of its account. The output never holds the
+// key value.
+func (g *v12Gateway) requireAccountKey(t *testing.T, accountKey, notesFile string) {
+	t.Helper()
+	status, body := g.request(t, http.MethodGet, "/v1/files/"+notesFile+"/content", accountKey, nil)
+	if status != http.StatusOK || body != v12NotesText {
+		t.Fatalf("the %s gateway notes download with the seeded account key: status %d, %d bytes\n%s", g.name, status, len(body), body)
+	}
+	status, body = g.request(t, http.MethodGet, "/api/v1/admin/accounts", accountKey, nil)
+	if status != http.StatusForbidden || !strings.Contains(body, "Admin access required") {
+		t.Fatalf("the %s gateway account list with the seeded account key: status %d, want 403 with the admin refusal\n%s", g.name, status, body)
+	}
+	t.Logf("the %s gateway accepted the seeded acct-alpha key for the notes file %s and refused it on the admin plane", g.name, notesFile)
 }
 
 // createKey creates an acct-alpha API key and returns its value.

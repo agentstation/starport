@@ -121,6 +121,30 @@ func fixtureMasterKey(t *testing.T, dir string) []byte {
 	return []byte(manifest.Secrets.MasterKey)
 }
 
+// fixtureKVRecords reads the record count of kv.jsonl that the fixture build
+// wrote to the manifest. The count differs between source releases.
+func fixtureKVRecords(t *testing.T, dir string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Stores struct {
+			KV struct {
+				Records int `json:"records"`
+			} `json:"kv"`
+		} `json:"stores"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Stores.KV.Records <= 0 {
+		t.Fatal("fixture manifest has no stores.kv.records count; rebuild the fixture with scripts/build-upgrade-source-fixture.sh")
+	}
+	return manifest.Stores.KV.Records
+}
+
 // loadFixtureSQL replays a plain pg_dump file. It skips the psql meta-commands
 // and sends each COPY block through the COPY protocol.
 func loadFixtureSQL(t *testing.T, address, path string) {
@@ -420,8 +444,12 @@ func (f upgradeFixture) teamOrigins(t *testing.T) map[string]string {
 
 func TestFixtureLoaderV12(t *testing.T) {
 	f := loadUpgradeFixture(t)
-	if f.keys != 150 {
-		t.Fatalf("loaded %d keys, want 150", f.keys)
+	want := fixtureKVRecords(t, f.dir)
+	if f.keys != want {
+		t.Fatalf("loaded %d keys, want the %d of the fixture manifest", f.keys, want)
+	}
+	if got := len(f.keyspace(t)); got != want {
+		t.Fatalf("Valkey database %d holds %d keys, want the %d of the fixture manifest", fixtureDatabase, got, want)
 	}
 	if got := len(f.objectListing(t)); got != 4 {
 		t.Fatalf("loaded %d objects, want 4", got)
