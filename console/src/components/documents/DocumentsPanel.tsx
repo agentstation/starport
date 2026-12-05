@@ -20,6 +20,7 @@ import { DataTableFooter } from "@/components/ui/DataTable";
 import { Empty } from "@/components/ui/Empty";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { QueryError } from "@/components/ui/QueryError";
 
 // Recognition charges use the provider's declared page or token units.
 
@@ -274,13 +275,12 @@ export function DocumentsPanel() {
       </p>
     );
   } else if (activity.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {activity.error instanceof ApiError && activity.error.needsKey
-          ? accessMessage(activity.error, "activity:read")
-          : `Failed to load activity: ${(activity.error as Error).message}`}
-      </p>
-    );
+    body =
+      activity.error instanceof ApiError && activity.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(activity.error, "activity:read")}</p>
+      ) : (
+        <QueryError what="document activity" error={activity.error} onRetry={() => void activity.refetch()} />
+      );
   } else if (activity.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {

@@ -9,6 +9,8 @@ import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHea
 import { DataTableFooter } from "@/components/ui/DataTable";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { TableSkeleton } from "@/components/ui/skeleton";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import {
   accessMessage,
   ApiError,
@@ -98,7 +100,7 @@ export function StoredTotal({
         </div>
       )}
       {hasMore && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The list is capped, so the total counts the newest files only.
         </p>
       )}
@@ -175,13 +177,12 @@ export function FilesPanel() {
 
   let body: ReactNode;
   if (files.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {files.error instanceof ApiError && files.error.needsKey
-          ? accessMessage(files.error, "files:read")
-          : `Failed to load files: ${files.error.message}`}
-      </p>
-    );
+    body =
+      files.error instanceof ApiError && files.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(files.error, "files:read")}</p>
+      ) : (
+        <QueryError what="files" error={files.error} onRetry={() => void files.refetch()} />
+      );
   } else if (files.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
@@ -230,17 +231,16 @@ export function FilesPanel() {
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex items-center justify-end">
-                    <button
-                      type="button"
+                    <IconButton
                       onClick={() => {
                         setRemoveError("");
                         setConfirming(file);
                       }}
-                      aria-label={`Delete ${file.filename}`}
-                      className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error"
+                      label={`Delete ${file.filename}`}
+                      variant="destructive"
                     >
                       <Trash2 className="size-3.5" />
-                    </button>
+                    </IconButton>
                   </div>
                 </td>
               </tr>

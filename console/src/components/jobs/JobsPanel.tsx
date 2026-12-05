@@ -13,6 +13,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Select } from "@/components/ui/Select";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { LoadingStatus, Skeleton, TableSkeleton } from "@/components/ui/skeleton";
+import { QueryError } from "@/components/ui/QueryError";
 import {
   accessMessage,
   ApiError,
@@ -226,13 +227,12 @@ export function JobsPanel() {
 
   let body: ReactNode;
   if (jobs.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {jobs.error instanceof ApiError && jobs.error.needsKey
-          ? accessMessage(jobs.error, "videos:write")
-          : `Failed to load jobs: ${jobs.error.message}`}
-      </p>
-    );
+    body =
+      jobs.error instanceof ApiError && jobs.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(jobs.error, "videos:write")}</p>
+      ) : (
+        <QueryError what="jobs" error={jobs.error} onRetry={() => void jobs.refetch()} />
+      );
   } else if (jobs.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
@@ -390,7 +390,7 @@ export function JobsPanel() {
       )}
       {body}
       {jobs.data?.capped && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The listing is capped, so this shows the newest jobs only.
         </p>
       )}
