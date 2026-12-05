@@ -6,7 +6,7 @@ import { CredentialApplyModal } from "@/components/credentials/CredentialApplyMo
 import {
   SharedCredentialPanel,
 } from "@/components/credentials/SharedCredentialPanel";
-import { SourcePill } from "@/components/credentials/SourcePill";
+import { SourcePill, UNKNOWN_CREDENTIAL_TITLE } from "@/components/credentials/SourcePill";
 import {
   EnvironmentCredentialPanel,
   operatorEnvNames,
@@ -23,6 +23,7 @@ import {
   type CredentialField,
   type ProviderRuntimeStatus,
 } from "@/lib/api";
+import { providerCredentialSource } from "@/lib/providerCredential";
 import { queries } from "@/lib/queries";
 
 // ProviderCredentialCard answers "what pays this provider" in one line: the
@@ -45,18 +46,26 @@ import { queries } from "@/lib/queries";
 // says so instead of offering controls that would 403. Nothing here links the
 // keys page: a gateway API key authenticates a caller and cannot pay a
 // provider (AON-V26).
+//
+// The card follows the console's one credential rule (D6,
+// lib/providerCredential.ts) when the stored list names no payer. The
+// runtime status count decides: a counted shared credential pays, and a
+// status that could not read the shared plane is Unknown. Only "none"
+// teaches the setup lesson, so a failed or empty list read never claims
+// that nothing pays.
 
 export function ProviderCredentialCard({
   providerId,
   name,
-  credential,
+  status,
   fields,
 }: {
   providerId: string;
   name: string;
-  credential: ProviderRuntimeStatus["operator_credential"];
+  status: Pick<ProviderRuntimeStatus, "operator_credential" | "shared_credentials">;
   fields: CredentialField[];
 }) {
+  const credential = status.operator_credential;
   const queryClient = useQueryClient();
   const [managing, setManaging] = useState(false);
   const [settingShared, setSettingShared] = useState(false);
@@ -74,6 +83,7 @@ export function ProviderCredentialCard({
   // Resolution walks the list in order, so the first stored credential is
   // the one a request reaches first; the payer line names it.
   const servingLabel = stored.data?.[0]?.label;
+  const source = providerCredentialSource(status);
   const [envName, prefixedEnvName] = operatorEnvNames(providerId);
 
   return (
@@ -101,7 +111,7 @@ export function ProviderCredentialCard({
             the gateway runs.
           </span>
         </p>
-      ) : storedApplied ? (
+      ) : storedApplied || source === "shared" ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-text-2">
           <SourcePill
             label="Active"
@@ -126,6 +136,14 @@ export function ProviderCredentialCard({
           Shared credentials are applied by an operator. Your account can bring
           its own credential for {name} on the{" "}
           <AccountsLink label="Accounts" /> page.
+        </p>
+      ) : source === "unknown" ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-text-2">
+          <SourcePill label="Unknown" tone="neutral" title={UNKNOWN_CREDENTIAL_TITLE} />
+          <span>
+            The gateway could not read its shared credentials, so the console
+            cannot tell if a credential pays {name}.
+          </span>
         </p>
       ) : (
         // The empty state is the setup lesson: what pays, and the three ways

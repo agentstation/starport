@@ -75,6 +75,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The documentation pages use the console's icon, so the first visit no longer logs a 404 for `/favicon.ico`.
 - The console's plain tables (files, jobs, batches, documents, members, teams, preset revisions, provider spend, and catalog price changes) share one `Table` component with the same panel, header, padding, and cell type. The members table headers now name their column scope. A lint rule keeps new tables on the component.
 - On a phone, a plain table cell uses 4 px less side padding, so the provider spend and teams tables fit a 390 px screen. Before, they scrolled sideways.
+- The provider credential card follows the console's one credential rule. When the gateway could not read the shared credentials, the card shows "Unknown". Before, it said that nothing paid the provider. When the status counts a shared credential, a failed credential list read no longer makes the card say that nothing pays.
 
 ### Catalog
 
