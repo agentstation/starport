@@ -10,7 +10,7 @@ Last Updated: 2026-12-05
 The active plans are the [launch readiness plan](plans/launch-readiness-plan.html) and the [shared upgrade plan](plans/shared-upgrade-plan.html).
 Releases v1.4.0, v1.4.1, and v1.4.2 shipped on 2026-11-26 and 2026-11-27.
 The `starport-site` environment now has its Cloudflare secrets (LR9). The Site workflow deployed `main` at `d1c38906` on 2026-12-02 (run 46927628728).
-The next release needs a Starmap tag first, because `scripts/verify-starmap-pin.sh` fails on the current pin.
+Main pins the Starmap tag v0.17.4, and `scripts/verify-starmap-pin.sh` passes. The catalog sync #598 pins an untagged Starmap commit with a test change, so it waits for a Starmap tag.
 The product demos plan completed on 2026-10-09 through #435, #436, and #439.
 The developer experience plan completed on 2026-10-11 through #441 to #449.
 
