@@ -55,3 +55,18 @@ export function timingLabel(timing: Timing | undefined, sample?: { truncated?: b
   if (sample?.truncated) sentences.push("The sample holds only the newest requests.");
   return { complete, text: parts.join(" · "), sentence: sentences.join(" ") };
 }
+
+// RECORD_TTFT labels the time to first token of one usage record. The gateway
+// reports no boundary code for it, so the label is fixed here, in the same
+// words that timingLabel uses.
+export const RECORD_TTFT: TimingLabel = {
+  complete: false,
+  text: "Time to first token, not end to end",
+  sentence: "From the start of the gateway service to the first stream event. Streamed requests only.",
+};
+
+// timingTitle is the hover text for a timing that shows no label of its own,
+// such as a table column header: the label, then its boundary.
+export function timingTitle(label: TimingLabel): string {
+  return `${label.text}. ${label.sentence}`;
+}

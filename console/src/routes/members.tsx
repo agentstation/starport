@@ -11,6 +11,7 @@ import {
 import { MemberDetailPanel } from "@/components/members/MemberDetailPanel";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RowAction } from "@/components/ui/Form";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { QueryError } from "@/components/ui/QueryError";
@@ -87,59 +88,51 @@ function MembersPage() {
     );
   } else {
     body = (
-      <div className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th className="px-4 py-2.5">Subject</th>
-              <th className="px-4 py-2.5">Name</th>
-              <th className="px-4 py-2.5">Email</th>
-              <th className="px-4 py-2.5">Role</th>
-              <th className="px-4 py-2.5">Resolved</th>
-              <th className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((member) => (
-              <tr
-                key={member.id}
-                data-testid="member-row"
-                className="border-b border-border-1 last:border-0"
-              >
-                <td className="px-4 py-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelected(member.id)}
-                    className="font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
-                  >
-                    {member.subject}
-                  </button>
-                </td>
-                <td className="px-4 py-2 text-text-2">
-                  {member.display_name || "—"}
-                </td>
-                <td className="px-4 py-2 text-text-2">{member.email || "—"}</td>
-                <td className="px-4 py-2 text-text-2" data-testid="member-role-cell">
-                  {member.role ?? "member"}
-                  {member.role_source === "mapping" && (
-                    <span className="text-xs text-text-3"> · mapped</span>
-                  )}
-                </td>
-                <td className="px-4 py-2 text-xs text-text-3">
-                  <RelativeTime iso={member.created_at} />
-                </td>
-                <td className="px-4 py-2">
-                  <div className="flex items-center justify-end">
-                    <RowAction onClick={() => setSelected(member.id)}>
-                      open
-                    </RowAction>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Subject</TableHead>
+            <TableHead>Name</TableHead>
+            <TableHead>Email</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead>Resolved</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((member) => (
+            <TableRow key={member.id} data-testid="member-row">
+              <TableCell kind="control">
+                <button
+                  type="button"
+                  onClick={() => setSelected(member.id)}
+                  className="font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+                >
+                  {member.subject}
+                </button>
+              </TableCell>
+              <TableCell>{member.display_name || "—"}</TableCell>
+              <TableCell>{member.email || "—"}</TableCell>
+              <TableCell data-testid="member-role-cell">
+                {member.role ?? "member"}
+                {member.role_source === "mapping" && (
+                  <span className="text-xs text-text-3"> · mapped</span>
+                )}
+              </TableCell>
+              <TableCell kind="meta">
+                <RelativeTime iso={member.created_at} />
+              </TableCell>
+              <TableCell kind="control">
+                <div className="flex items-center justify-end">
+                  <RowAction onClick={() => setSelected(member.id)}>
+                    open
+                  </RowAction>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     );
   }
 

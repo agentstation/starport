@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { FilesPanel } from "@/components/files/FilesPanel";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { hasSession } from "@/lib/api";
 import { queries, settle } from "@/lib/queries";
 
 // Files are the documents this gateway holds for an account. A chat request
@@ -15,7 +16,14 @@ import { queries, settle } from "@/lib/queries";
 
 export const Route = createFileRoute("/files")({
   component: FilesPage,
-  loader: ({ context }) => settle(context.queryClient.ensureQueryData(queries.files())),
+  // The page waits for the file list. The accounts read, which a console
+  // session makes to name the account, starts here too and is not awaited,
+  // so a gateway that does not answer costs one read bound for each and not
+  // two.
+  loader: ({ context }) => {
+    if (hasSession()) void context.queryClient.prefetchQuery(queries.accounts());
+    return settle(context.queryClient.ensureQueryData(queries.files()));
+  },
 });
 
 function FilesPage() {

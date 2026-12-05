@@ -136,14 +136,25 @@ export interface IdentityProvider {
 // configured. An unconfigured deployment answers with an empty list. A
 // request that fails throws, so first contact can tell a gateway with no
 // providers from a gateway it could not reach.
+//
+// The read holds the same bound as every gateway read, so a gateway that
+// never answers ends in RequestTimeout rather than a page that waits for good.
 export async function identityProviders(init?: {
   signal?: AbortSignal;
 }): Promise<IdentityProvider[]> {
-  const response = await fetch(`${IDENTITY_PATH}/providers`, { signal: init?.signal });
-  if (!response.ok) {
-    throw new Error(`Identity providers request failed with status ${response.status}`);
+  const path = `${IDENTITY_PATH}/providers`;
+  const bound = readSignal(init?.signal);
+  let parsed: { providers?: unknown; labels?: unknown };
+  try {
+    const response = await fetch(path, { signal: bound.signal });
+    if (!response.ok) throw await parseError(response);
+    parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
+  } catch (error) {
+    if (bound.timedOut()) throw new RequestTimeout(path);
+    throw error;
+  } finally {
+    bound.release();
   }
-  const parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
   if (!Array.isArray(parsed.providers)) return [];
   const labels =
     parsed.labels !== null && typeof parsed.labels === "object"
@@ -462,6 +473,10 @@ export type ProviderRuntimeStatus = {
   // The provider's own status-page verdict, present only while the
   // provider reports an incident about itself.
   incident?: { indicator?: string; description?: string; checked_at?: string };
+  // How many shared credentials the operator holds for the provider. The
+  // operator credential above is the environment credential alone. Absent
+  // when the gateway could not read the shared plane.
+  shared_credentials?: number;
 };
 
 // ProviderStatus is the safe provider-state snapshot from
@@ -707,6 +722,9 @@ export type CatalogAuthor = {
   github?: string;
   huggingface?: string;
   twitter?: string;
+  // Whether the logo route serves a mark for the author. false means the
+  // console draws initials and requests no logo.
+  has_logo?: boolean;
   models?: string[];
 };
 

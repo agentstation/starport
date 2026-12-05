@@ -24,6 +24,7 @@ import {
   ChartCard,
   ChartTip,
   CURSOR,
+  EdgeTick,
   USAGE_SYNC_ID,
   endpointOf,
   useChartMotion,
@@ -55,7 +56,7 @@ import {
   providerLabel,
 } from "@/lib/format";
 import { RANGE_LABELS, RANGE_SECONDS, rangeOf } from "@/lib/timeRange";
-import { GATEWAY_ADDED, GATEWAY_SERVICE, TIMING_BOUNDARY, timingLabel } from "@/lib/timing";
+import { GATEWAY_ADDED, GATEWAY_SERVICE, RECORD_TTFT, timingLabel, timingTitle } from "@/lib/timing";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 import { bucketize, describeBuckets, type Bucket } from "@/lib/usageBuckets";
 import { cn } from "@/lib/utils";
@@ -351,9 +352,7 @@ const MODEL = usageColumns.display({
     if (!record.model_requested) return <span className="text-text-3">—</span>;
     return (
       <span className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate" title={record.model_requested}>
-          {record.model_requested}
-        </span>
+        <MiddleTruncate value={record.model_requested} />
         {resolutionDiffers(record) && (
           <span
             className="shrink-0 text-xs text-text-3"
@@ -408,7 +407,7 @@ const TOKENS = usageColumns.display({
 const OVERHEAD = usageColumns.display({
   id: "overhead",
   header: () => (
-    <span title={`Partial: ${TIMING_BOUNDARY[GATEWAY_ADDED]?.sentence ?? ""}`}>Overhead</span>
+    <span title={timingTitle(ADDED_TIMING)}>Overhead</span>
   ),
   size: 88,
   minSize: 80,
@@ -420,9 +419,7 @@ const OVERHEAD = usageColumns.display({
 const TTFT = usageColumns.display({
   id: "ttft",
   header: () => (
-    <span title="Partial: from the start of the gateway service to the first stream event (streamed requests)">
-      TTFT
-    </span>
+    <span title={timingTitle(RECORD_TTFT)}>TTFT</span>
   ),
   size: 80,
   minSize: 72,
@@ -435,7 +432,7 @@ const TTFT = usageColumns.display({
 
 const LATENCY = usageColumns.display({
   id: "latency",
-  header: () => <span title={`Partial: ${RECORD_TIMING.sentence}`}>Latency</span>,
+  header: () => <span title={timingTitle(RECORD_TIMING)}>Latency</span>,
   size: 88,
   minSize: 80,
   meta: { priority: 2, align: "end", className: NUMBER },
@@ -479,42 +476,12 @@ const OWN_COLUMNS = usageColumns.columns([
 
 // --- Charts ---
 
-type EdgeTickProps = {
-  x?: number | string;
-  y?: number | string;
-  payload?: { value?: string | number; coordinate?: number };
-  index?: number;
-  visibleTicksCount?: number;
-};
-
-// EdgeTick draws a time label on the x axis. The first and last labels sit
-// on the plot edges, where a centered label spills half its width past the
-// chart and is cut. Recharts moves such a label inward by its own measure
-// of the text, which misses the mono face. These two anchor at their point
-// instead, the first by its start and the last by its end; the others
-// center where Recharts put them.
-function EdgeTick({ x, y, payload, index = 0, visibleTicksCount = 0 }: EdgeTickProps) {
-  const first = index === 0;
-  const last = index === visibleTicksCount - 1;
-  const edge = (first || last) && payload?.coordinate !== undefined;
-  return (
-    <text
-      x={edge ? payload?.coordinate : x}
-      y={y}
-      dy="0.71em"
-      textAnchor={first ? "start" : last ? "end" : "middle"}
-      {...AXIS_TICK}
-    >
-      {payload?.value}
-    </text>
-  );
-}
-
 // --- Detail panel ---
 
 // RECORD_TIMING labels the timings of one usage record. The gateway measures
 // them inside the proxy service, so they are partial.
 const RECORD_TIMING = timingLabel({ boundary: GATEWAY_SERVICE, complete: false });
+const ADDED_TIMING = timingLabel({ boundary: GATEWAY_ADDED, complete: false });
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (

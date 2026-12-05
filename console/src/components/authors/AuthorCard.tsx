@@ -121,6 +121,7 @@ export function AuthorCard({
           id={author.id}
           name={authorLabel(author)}
           size={28}
+          hasMark={author.has_logo}
         />
         <div className="flex min-w-0 items-baseline gap-2">
           <Link

@@ -159,22 +159,16 @@ export function formatPricePair(
   return `${input ?? DASH} / M in · ${output ?? DASH} / M out`;
 }
 
-// formatPriceLine is the one price cell: "$0.22 / M in · $0.88 / M out" when
-// the catalog published both sides, "Free" when the caller holds the
-// catalog's word that the offering is free, and the dash otherwise. A zero
-// price without that word is not proof of a free model, so it reads as the
-// dash and never as $0 (DESIGN.md prices). A one-sided price also reads as
-// the dash, so a cell never mixes "— / M out" into the grammar.
-export function formatPriceLine(
-  prompt: string | undefined,
-  completion: string | undefined,
-  options: { free?: boolean } = {},
-): string {
-  if (options.free) return "Free";
+// formatPriceLine is the one price cell (DESIGN.md prices). When the catalog
+// published both sides, it reads "$0.22 / M in · $0.88 / M out", or "Free"
+// when both sides are 0. When either side is unknown, the whole line is the
+// dash: an unknown side is never $0, and a cell never mixes "— / M out" into
+// the grammar.
+export function formatPriceLine(prompt: string | undefined, completion: string | undefined): string {
   const input = parsePrice(prompt);
   const output = parsePrice(completion);
   if (input === undefined || output === undefined) return DASH;
-  if (input === 0 && output === 0) return DASH;
+  if (input === 0 && output === 0) return "Free";
   return formatPricePair(prompt, completion) ?? DASH;
 }
 
@@ -227,8 +221,10 @@ function axisFormat(unit: AxisUnit, top: number, step: number): (value: number) 
     return (value) => (value === 0 ? "0" : `${(value / size).toFixed(decimals)}${suffix}`);
   }
   if (unit === "ms") {
+    // One precision for the whole axis: a seconds axis reads 0.00s at its
+    // foot, never a bare 0s beside 4.00s.
     if (top < 1000) return (value) => `${Math.round(value)}ms`;
-    return (value) => (value === 0 ? "0s" : `${(value / 1000).toFixed(2)}s`);
+    return (value) => `${(value / 1000).toFixed(2)}s`;
   }
   // A cost axis keeps cents, and below a cent step it keeps enough decimals
   // to tell two ticks apart. A whole-dollar step drops the cents.

@@ -118,21 +118,33 @@ describe("formatPriceLine", () => {
   // The L4 price cell contract: the full pair, the dash, or Free.
   const CELL = /^(\$[\d.]+ \/ M in · \$[\d.]+ \/ M out|—|Free)$/;
 
-  test.each<[string | undefined, string | undefined, { free?: boolean } | undefined, string]>([
-    ["0.00000022", "0.00000088", undefined, "$0.22 / M in · $0.88 / M out"],
-    ["0.000000075", "0.0000003", undefined, "$0.075 / M in · $0.30 / M out"],
-    [undefined, undefined, undefined, DASH],
-    ["0.00000022", undefined, undefined, DASH],
-    [undefined, "0.00000088", undefined, DASH],
-    ["not a price", "0.00000088", undefined, DASH],
-    // A zero price is not the catalog's word that a model is free.
-    ["0", "0", undefined, DASH],
-    ["0", "0", { free: true }, "Free"],
-    [undefined, undefined, { free: true }, "Free"],
-  ])("renders %s and %s (%o) as %s", (prompt, completion, options, expected) => {
-    const line = formatPriceLine(prompt, completion, options);
+  test.each<[string | undefined, string | undefined, string]>([
+    ["0.00000022", "0.00000088", "$0.22 / M in · $0.88 / M out"],
+    ["0.000000075", "0.0000003", "$0.075 / M in · $0.30 / M out"],
+    ["0.00000022", undefined, DASH],
+    [undefined, "0.00000088", DASH],
+    ["not a price", "0.00000088", DASH],
+    // One side is free and the other is priced: the pair, not Free.
+    ["0", "0.00000088", "$0 / M in · $0.88 / M out"],
+  ])("renders %s and %s as %s", (prompt, completion, expected) => {
+    const line = formatPriceLine(prompt, completion);
     expect(line).toBe(expected);
     expect(line).toMatch(CELL);
+  });
+
+  // The lead price rule: Free needs both sides known and 0; one unknown side
+  // makes the whole line unknown.
+  test("both sides known and 0 read Free", () => {
+    expect(formatPriceLine("0", "0")).toBe("Free");
+  });
+
+  test("a 0 side beside an unknown side reads the dash, not Free", () => {
+    expect(formatPriceLine("0", undefined)).toBe(DASH);
+    expect(formatPriceLine(undefined, "0")).toBe(DASH);
+  });
+
+  test("both sides unknown read the dash", () => {
+    expect(formatPriceLine(undefined, undefined)).toBe(DASH);
   });
 });
 
@@ -166,7 +178,7 @@ describe("niceAxis", () => {
 
   test("latency switches to seconds with two decimals at one second", () => {
     const axis = niceAxis(2810, "ms");
-    expect(axis.ticks.map(axis.format)).toEqual(["0s", "1.00s", "2.00s", "3.00s"]);
+    expect(axis.ticks.map(axis.format)).toEqual(["0.00s", "1.00s", "2.00s", "3.00s"]);
   });
 
   test("near-zero spend shows distinct nano-scale dollars, not a clipped tail", () => {

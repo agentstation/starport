@@ -28,6 +28,7 @@ import {
 import { queries } from "@/lib/queries";
 import type { Attachment, ContentPart } from "@/lib/attachments";
 import {
+  chatProviderUnknown,
   chatReadiness,
   defaultChatModel,
   servableChatModels,
@@ -247,14 +248,16 @@ function ChatPage() {
   const params = active ? active.params : newParams;
   // A catalog with models but no provider that can answer a chat turn opens
   // on an empty state that leads to Providers, not on a composer whose first
-  // send fails. Without provider status (a key that cannot read it) the
-  // console cannot tell, so the composer stays.
+  // send fails. Without provider status (a key that cannot read it), or when
+  // the gateway could not read the shared credentials of a provider that
+  // serves a chat model, the console cannot tell, so the composer stays.
   const noProvider =
     !models.isPending &&
     !status.isPending &&
     Boolean(models.data?.length) &&
     providers !== undefined &&
-    servableChatModels(models.data ?? [], providers).length === 0;
+    servableChatModels(models.data ?? [], providers).length === 0 &&
+    !chatProviderUnknown(models.data ?? [], providers);
 
   const setModel = (next: string) => {
     rememberModel(next);

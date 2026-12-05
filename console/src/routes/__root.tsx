@@ -67,15 +67,29 @@ function RootLayout() {
 // page: the gateway refuses a write the credential does not hold, whatever
 // the page draws.
 //
+// The page mounts hidden behind the skeleton rather than after it, so its
+// own reads start beside this one. A page that mounted only once the answer
+// came would start its reads one full read bound late when the gateway does
+// not answer, and the reader would wait two bounds for the failure. The
+// hidden page keeps its place in the tree, so showing it does not mount it
+// again, and a skeleton that reads what the page reads hands its reads to
+// the page rather than dropping them.
+//
 // The gate holds for the first answer only. A read that failed and runs
 // again has no data, so it is pending once more. Holding the page then would
-// unmount it, and a page that reads the same answer would read it again when
-// it mounts, which loops for as long as the gateway fails.
+// hide it, and the reader would lose a page that was already on screen.
 function AccessGate({ children }: { children: ReactNode }) {
   const access = useGatewayAccess();
   const session = useSyncExternalStore(onCredentialChange, sessionIdentity);
   const read = useQuery({ ...queries.adminAccess(session), enabled: access });
   const unanswered = read.isPending && read.errorUpdateCount === 0;
-  if (unanswered && read.fetchStatus !== "idle") return <RoutePending />;
-  return children;
+  const holding = unanswered && read.fetchStatus !== "idle";
+  return (
+    <>
+      {holding && <RoutePending />}
+      <div hidden={holding} className="contents">
+        {children}
+      </div>
+    </>
+  );
 }

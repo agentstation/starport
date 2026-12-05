@@ -18,17 +18,20 @@ import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
 export const Route = createFileRoute("/authors_/$authorId")({
   // The gateway answers an unknown author with a 404, which is the one
-  // failure this loader turns into a not-found page.
+  // failure this loader turns into a not-found page. The reads start
+  // together, so a gateway that does not answer costs one read bound and
+  // not two.
   loader: async ({ context, params }) => {
+    const rest = settle(
+      context.queryClient.ensureQueryData(queries.models()),
+      context.queryClient.ensureQueryData(queries.providerStatus()),
+    );
     try {
       await context.queryClient.ensureQueryData(queries.author(params.authorId));
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) throw notFound();
     }
-    await settle(
-      context.queryClient.ensureQueryData(queries.models()),
-      context.queryClient.ensureQueryData(queries.providerStatus()),
-    );
+    await rest;
   },
   component: AuthorDetailPage,
 });
@@ -175,6 +178,7 @@ function AuthorDetailPage() {
             id={record.id}
             name={authorLabel(record)}
             size={40}
+            hasMark={record.has_logo}
           />
         }
         title={authorLabel(record)}

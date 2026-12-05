@@ -86,12 +86,14 @@ const invalid: ProviderRuntimeStatus = {
     reason: "authentication_failed",
     usable: false,
   },
+  shared_credentials: 0,
 };
 
 const unconfigured: ProviderRuntimeStatus = {
   provider_id: "openai",
   adapter: { state: "ready" },
   operator_credential: { state: "not_configured", usable: false },
+  shared_credentials: 0,
 };
 
 test("a credentialed provider the gateway cannot use is named with its reason", async () => {
@@ -149,8 +151,12 @@ test("the reason list stays absent when every credential is usable", async () =>
 test("credentialBlocked falls back to the state when the reason is absent", () => {
   expect(
     credentialBlocked([
-      { provider_id: "b", operator_credential: { state: "refreshing", usable: false } },
-      { provider_id: "a", operator_credential: { state: "denied", reason: "credential_source_denied", usable: false } },
+      { provider_id: "b", operator_credential: { state: "refreshing", usable: false }, shared_credentials: 0 },
+      {
+        provider_id: "a",
+        operator_credential: { state: "denied", reason: "credential_source_denied", usable: false },
+        shared_credentials: 0,
+      },
       unconfigured,
       usable,
     ]),
@@ -192,4 +198,50 @@ test("routable models counts the catalog models a usable provider serves", async
   expect(routable.getAttribute("href")).toBe("/models");
   expect(screen.getByText("Routable models").nextElementSibling?.textContent).toBe("2");
   expect(screen.getByText("Usable").nextElementSibling?.textContent).toBe("1");
+});
+
+// D6. The counts read the one credential rule (lib/providerCredential): a
+// shared credential makes a provider credentialed, usable, and routable, and
+// a shared count the gateway could not read makes the counts unknown.
+const sharedOnly: ProviderRuntimeStatus = {
+  provider_id: "anthropic",
+  adapter: { state: "ready" },
+  operator_credential: { state: "not_configured", usable: false },
+  shared_credentials: 2,
+};
+
+test("a shared-only provider counts as credentialed, usable, and routable", async () => {
+  gateway.providers = [{ ...usable, shared_credentials: 0 }, sharedOnly, unconfigured];
+  mount();
+
+  await screen.findByText("Known");
+  expect(screen.getByText("Credentialed").nextElementSibling?.textContent).toBe("2");
+  expect(screen.getByText("Usable").nextElementSibling?.textContent).toBe("2");
+  // groq serves two catalog models and anthropic one.
+  expect(screen.getByText("Routable models").nextElementSibling?.textContent).toBe("3");
+  expect(screen.queryByTestId("credential-reasons")).toBeNull();
+  expect(credentialBlocked([sharedOnly, unconfigured])).toEqual([]);
+});
+
+test("an unread shared plane shows a dash, not a count, and names no provider as blocked", async () => {
+  const unread: ProviderRuntimeStatus = {
+    provider_id: "openai",
+    adapter: { state: "ready" },
+    operator_credential: { state: "not_configured", usable: false },
+  };
+  gateway.providers = [usable, unread];
+  mount();
+
+  await screen.findByText("Known");
+  expect(screen.getByText("Known").nextElementSibling?.textContent).toBe("2");
+  expect(screen.getByText("Credentialed").nextElementSibling?.textContent).toBe("—");
+  expect(screen.getByText("Usable").nextElementSibling?.textContent).toBe("—");
+  expect(screen.getByText("Routable models").nextElementSibling?.textContent).toBe("—");
+  expect(screen.queryByTestId("credential-reasons")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("count-usable"));
+  expect(
+    await screen.findByText("The gateway could not read the shared credentials, so this count is not known."),
+  ).toBeTruthy();
+  expect(screen.queryByTestId("count-usable-list")).toBeNull();
 });

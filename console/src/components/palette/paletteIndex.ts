@@ -22,6 +22,8 @@ export type PaletteItem = {
   label: string;
   hint?: string;
   keywords?: string[];
+  // The catalog's word on whether a provider or author has a logo mark.
+  hasMark?: boolean;
 };
 
 export const KIND_ORDER: PaletteItemKind[] = [

@@ -89,8 +89,9 @@ test("each credential field has a visible label, not an id placeholder", () => {
   const inputs = Array.from(document.querySelectorAll<HTMLInputElement>("[role=dialog] input"));
   expect(inputs).toHaveLength(2);
   for (const input of inputs) {
-    const label = input.closest("label");
-    expect(label).toBeTruthy();
+    // The label that names the input, whether it wraps the input or points
+    // at it, holds visible text.
+    expect(input.labels?.[0]?.textContent?.trim()).toBeTruthy();
     expect(input.getAttribute("aria-label")).toBeNull();
     expect(input.placeholder).not.toMatch(/_/);
   }

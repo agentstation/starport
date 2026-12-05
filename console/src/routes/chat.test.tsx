@@ -148,6 +148,26 @@ test("a failed models read shows the failed-read state above the composer", asyn
   expect(screen.getByRole("textbox")).toBeTruthy();
 });
 
+// A listbox holds only options and groups. The picker's failure row is not
+// an option, so it sits beside the listbox, not inside it.
+test("the open picker states a failed models read outside its listbox", async () => {
+  stubGateway({
+    "/api/v1/models": () => json({ error: { message: "synthetic failure", type: "server_error" } }, 500),
+    "/api/v1/admin/providers": STATUS,
+  });
+  openConsole("/chat");
+
+  await screen.findByRole("alert");
+  fireEvent.click(await modelButton());
+  const list = await screen.findByRole("listbox", { name: "Models" });
+  const alerts = screen.getAllByRole("alert");
+  expect(alerts.length).toBeGreaterThanOrEqual(2);
+  for (const alert of alerts) {
+    expect(alert.textContent).toContain("Could not load models");
+    expect(list.contains(alert)).toBe(false);
+  }
+});
+
 test("starting a new conversation puts focus in the composer", async () => {
   openConsole("/chat");
   await modelButton();

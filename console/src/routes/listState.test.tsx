@@ -50,18 +50,19 @@ test("the previous usage rows stay visible while a filter change loads", async (
     },
   });
   openConsole("/usage");
-  await screen.findByText("acme/test-model-one", { selector: ".truncate" });
+  // The model cell cuts the ID in the middle; its title holds the whole ID.
+  await screen.findByTitle("acme/test-model-one");
 
   fireEvent.change(screen.getByLabelText("Filter by status"), {
     target: { value: "error" },
   });
   await waitFor(() => expect(release).toBeDefined());
-  expect(screen.getByText("acme/test-model-one", { selector: ".truncate" })).toBeTruthy();
+  expect(screen.getByTitle("acme/test-model-one")).toBeTruthy();
   expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 
   release?.();
   await waitFor(() =>
-    expect(screen.queryByText("acme/test-model-one", { selector: ".truncate" })).toBeNull(),
+    expect(screen.queryByTitle("acme/test-model-one")).toBeNull(),
   );
   expect(screen.getByText("No requests match these filters.")).toBeTruthy();
 });

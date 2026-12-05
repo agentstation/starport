@@ -12,6 +12,7 @@ import {
 import { DeleteTeamModal } from "@/components/teams/DeleteTeamModal";
 import { TeamDetailPanel } from "@/components/teams/TeamDetailPanel";
 import { INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { IconButton } from "@/components/ui/IconButton";
@@ -113,61 +114,55 @@ function TeamsPage() {
     );
   } else {
     body = (
-      <div className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th scope="col" className="px-4 py-2.5">Team</th>
-              <th scope="col" className="px-4 py-2.5 text-right">Spend budget</th>
-              <th scope="col" className="px-4 py-2.5">Created</th>
-              <th scope="col" className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((team) => (
-              <tr
-                key={team.id}
-                data-testid="team-row"
-                className="border-b border-border-1 last:border-0"
-              >
-                <td className="px-4 py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelected(team.id)}
-                    className="text-sm text-accent-link transition-colors duration-150 ease-standard hover:underline"
-                  >
-                    {team.name}
-                  </button>
-                </td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-xs text-text-3">
-                  {team.budget
-                    ? `${formatNanoUSD(team.budget.limit)} / ${team.budget.interval}`
-                    : "—"}
-                </td>
-                <td className="px-4 py-2.5 text-xs text-text-3">
-                  <RelativeTime iso={team.created_at} />
-                </td>
-                <td className="px-4 py-2.5">
-                  <div className="flex items-center justify-end gap-1">
-                    <RowAction onClick={() => setSelected(team.id)}>
-                      open
-                    </RowAction>
-                    {!readOnly && (
-                      <IconButton
-                        onClick={() => setDeleting(team)}
-                        label={`Delete the ${team.name} team`}
-                        variant="destructive"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </IconButton>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Team</TableHead>
+            <TableHead numeric>Spend budget</TableHead>
+            <TableHead>Created</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((team) => (
+            <TableRow key={team.id} data-testid="team-row">
+              <TableCell kind="control">
+                <button
+                  type="button"
+                  onClick={() => setSelected(team.id)}
+                  className="text-sm text-accent-link transition-colors duration-150 ease-standard hover:underline"
+                >
+                  {team.name}
+                </button>
+              </TableCell>
+              <TableCell kind="meta" numeric>
+                {team.budget
+                  ? `${formatNanoUSD(team.budget.limit)} / ${team.budget.interval}`
+                  : "—"}
+              </TableCell>
+              <TableCell kind="meta">
+                <RelativeTime iso={team.created_at} />
+              </TableCell>
+              <TableCell kind="control">
+                <div className="flex items-center justify-end gap-1">
+                  <RowAction onClick={() => setSelected(team.id)}>
+                    open
+                  </RowAction>
+                  {!readOnly && (
+                    <IconButton
+                      onClick={() => setDeleting(team)}
+                      label={`Delete the ${team.name} team`}
+                      variant="destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </IconButton>
+                  )}
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     );
   }
 

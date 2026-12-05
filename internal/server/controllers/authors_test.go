@@ -81,6 +81,10 @@ func TestAuthorsControllerList(t *testing.T) {
 	require.Equal(t, "anthropic", author["id"])
 	require.Equal(t, "Anthropic", author["name"])
 	require.Equal(t, []any{"anthropic/claude-fable-5"}, author["models"])
+	// has_logo is always on the wire: false tells the console to draw
+	// initials without a logo request that answers 404.
+	require.Contains(t, author, "has_logo")
+	require.Equal(t, false, author["has_logo"])
 }
 
 func TestAuthorsControllerGet(t *testing.T) {

@@ -1,31 +1,36 @@
 import { Link } from "@tanstack/react-router";
 
 import { EntityLogo } from "@/components/catalog/EntityLogo";
-import { credentialSourcePill, SourcePill } from "@/components/credentials/SourcePill";
+import { providerCredentialPill, SourcePill } from "@/components/credentials/SourcePill";
 import { termLabel } from "@/components/providers/OfferingState";
 import type { ProviderCatalogEntry, ProviderRuntimeStatus } from "@/lib/api";
 import { formatCount, formatRelativeTime, providerLabel } from "@/lib/format";
+import {
+  providerCredentialSource,
+  providerCredentialUsable,
+  providerHasCredential,
+} from "@/lib/providerCredential";
 import { cn } from "@/lib/utils";
 
 // One status vocabulary (DESIGN.md): the dot reports liveness — the health
 // rollup is the card's single always-present status, and the same badge
 // leads the detail header, so the two screens agree. The credential pill is
-// lifecycle and appears only when the credential needs attention: a healthy
-// card states its status exactly once.
-export function CredentialPill({
-  credential,
-}: {
-  credential: ProviderRuntimeStatus["operator_credential"];
-}) {
-  const { label, tone } = credentialSourcePill(credential?.state, credential?.usable === true);
+// lifecycle and appears only when the environment credential is not the
+// one that pays: a credential that needs attention, a shared credential
+// that pays in its place, or a state the console could not read. A card
+// that a usable environment credential pays states its status exactly once.
+export function CredentialPill({ status }: { status: ProviderRuntimeStatus }) {
+  const credential = status.operator_credential;
+  const { label, tone, title } = providerCredentialPill(status);
   return (
     <SourcePill
       label={label}
       tone={tone}
       title={
-        credential?.updated_at
+        title ??
+        (credential?.updated_at
           ? `Environment credential · updated ${formatRelativeTime(credential.updated_at)}`
-          : "Environment credential"
+          : "Environment credential")
       }
     />
   );
@@ -108,6 +113,14 @@ export const NOT_CHECKED_HEALTH: ProviderHealth = {
   label: "not checked",
 };
 
+// providerListHealth is the verdict a page leads with when it holds the
+// runtime status alone. Only when no credential exists did no request test
+// a circuit, so the page says not checked in place of a liveness claim. An
+// unread shared plane claims nothing either way.
+export function providerListHealth(status: ProviderRuntimeStatus): ProviderHealth {
+  return providerHasCredential(status) === false ? NOT_CHECKED_HEALTH : providerHealth(status);
+}
+
 export function HealthBadge({ health }: { health: ProviderHealth }) {
   return (
     <span
@@ -150,7 +163,8 @@ export function ProviderCard({
   const credential = status.operator_credential;
   const offerings = status.offerings ?? [];
   const available = availableOfferings(offerings);
-  const health = providerHealth(status);
+  const health = providerListHealth(status);
+  const showCredentialPill = providerCredentialSource(status) !== "operator";
   const description = entry?.description;
   const credentialReason =
     credential &&
@@ -208,7 +222,7 @@ export function ProviderCard({
           {formatCount(available)} of {formatCount(offerings.length)} models
           available
         </span>
-        {!credential?.usable && <CredentialPill credential={credential} />}
+        {showCredentialPill && <CredentialPill status={status} />}
       </div>
     </Link>
   );
@@ -253,7 +267,7 @@ export function CatalogProviderCard({ entry }: { entry: ProviderCatalogEntry }) 
 // Credentialed providers sort first: a usable credential ranks above a
 // configured-but-broken one, which ranks above no credential at all.
 export function credentialRank(status: ProviderRuntimeStatus): number {
-  if (status.operator_credential?.usable) return 0;
+  if (providerCredentialUsable(status) === true) return 0;
   if (status.operator_credential?.state === "not_configured") return 2;
   return 1;
 }

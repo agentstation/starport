@@ -12,6 +12,7 @@ import {
   setApiKey,
   streamChat,
 } from "./api";
+import { retryPolicy } from "./queries";
 
 function respond(status: number): Response {
   return new Response(status === 204 ? null : JSON.stringify({}), {
@@ -280,6 +281,28 @@ test("identity providers carry the operator's labels", async () => {
 
   vi.stubGlobal("fetch", answer({ providers: ["github"] }));
   expect(await identityProviders()).toEqual([{ name: "github" }]);
+});
+
+// A refusal from the identity route is a gateway answer like any other read's,
+// so it fails as an ApiError with the gateway's message. A plain Error reads
+// as a request that never arrived, and the client would retry it, which held
+// the members and teams pages for two more seconds before they showed it.
+test("a refused identity provider read fails as an ApiError", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: 500, message: "store unavailable" } }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+    ),
+  );
+  const error = await identityProviders().catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(ApiError);
+  expect((error as ApiError).status).toBe(500);
+  expect((error as ApiError).message).toBe("store unavailable");
+  expect(retryPolicy(0, error)).toBe(false);
 });
 
 // hang answers nothing until the request's signal aborts, the way a browser

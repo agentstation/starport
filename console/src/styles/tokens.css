@@ -275,10 +275,15 @@
 
 /* ---- Base ---- */
 
+/* accent-color inherits, so every native checkbox and radio shows its
+ * checked state in the accent (DESIGN.md law 1, selected states) without
+ * a class at each call site. A box without it shows the browser's blue,
+ * a hue that reports nothing (law 7). */
 html {
   font-family: var(--font-sans);
   background: var(--bg-canvas);
   color: var(--text-1);
+  accent-color: var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

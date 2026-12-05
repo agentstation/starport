@@ -46,18 +46,29 @@ export function EntityLogo({
   name,
   size = 24,
   className = "",
+  hasMark,
 }: {
   kind: EntityKind;
   id: string;
   name: string;
   size?: number;
   className?: string;
+  // hasMark is the catalog payload's word on whether the logo route serves a
+  // mark. false draws initials with no request, because the route would
+  // answer 404. Absent means unknown, and the route is asked.
+  hasMark?: boolean;
 }) {
   // undefined = loading, null = no bundled mark → initials.
-  const [svg, setSvg] = useState<string | null | undefined>(undefined);
+  const [svg, setSvg] = useState<string | null | undefined>(
+    hasMark === false ? null : undefined,
+  );
   const logoStyle = useSyncExternalStore(onLogoStyleChange, savedLogoStyle);
 
   useEffect(() => {
+    if (hasMark === false) {
+      setSvg(null);
+      return;
+    }
     let alive = true;
     setSvg(undefined);
     void fetchMark(kind, id).then((text) => {
@@ -66,7 +77,7 @@ export function EntityLogo({
     return () => {
       alive = false;
     };
-  }, [kind, id]);
+  }, [kind, id, hasMark]);
 
   // The frame is a square of `size` pixels whose font size equals its
   // width, so an inline SVG sized in em fills it. Both reach the element

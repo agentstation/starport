@@ -9,7 +9,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LoadFailed } from "./LoadFailed";
 import { QueryError } from "./QueryError";
 
 // A failed read names what is missing, quotes the failure, and offers the
@@ -62,9 +61,11 @@ describe("QueryError", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("keeps the LoadFailed name as the inline layout", async () => {
+  it("draws the inline layout with its retry", async () => {
     const refetch = vi.fn();
-    const alert = await renderInRouter(<LoadFailed what="access options" error="offline" onRetry={refetch} />);
+    const alert = await renderInRouter(
+      <QueryError variant="inline" what="access options" error="offline" onRetry={refetch} />,
+    );
 
     expect(alert.getAttribute("data-slot")).toBe("query-error");
     expect(alert.textContent).toContain("Could not load access options");

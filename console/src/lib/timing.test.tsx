@@ -8,7 +8,7 @@ import { StatsRow } from "@/components/overview/StatsRow";
 import type { SystemMetrics } from "@/lib/api";
 import { resetGateway, stubGateway } from "@/test/console";
 
-import { BROWSER_ROUND_TRIP, GATEWAY_ADDED, GATEWAY_SERVICE, timingLabel } from "./timing";
+import { BROWSER_ROUND_TRIP, GATEWAY_ADDED, GATEWAY_SERVICE, RECORD_TTFT, timingLabel, timingTitle } from "./timing";
 
 afterEach(resetGateway);
 
@@ -74,5 +74,18 @@ describe("timing labels", () => {
     // A truncated sample makes even a complete timing partial.
     const label = timingLabel({ boundary: BROWSER_ROUND_TRIP, complete: true }, { truncated: true });
     expect(label).toMatchObject({ complete: false, text: "Browser round trip, not end to end · newest requests only" });
+  });
+});
+
+describe("timingTitle", () => {
+  // A column header shows no label of its own, so its hover text carries the
+  // label and the boundary in words, never a bare "Partial:" prefix.
+  it("words a partial gateway timing as the label and its boundary", () => {
+    expect(timingTitle(timingLabel({ boundary: GATEWAY_ADDED, complete: false }))).toBe(
+      "Time the gateway adds, not end to end. The gateway service time minus the provider waits inside it. The same stages are outside.",
+    );
+    expect(timingTitle(RECORD_TTFT)).toBe(
+      "Time to first token, not end to end. From the start of the gateway service to the first stream event. Streamed requests only.",
+    );
   });
 });

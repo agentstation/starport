@@ -208,8 +208,8 @@ export function ProviderCredentialCard({
                       Shared
                     </h3>
                     <p className="mt-1 text-xs text-text-3">
-                      The operator&rsquo;s credentials. Every account&rsquo;s
-                      requests can use them.
+                      The operator&rsquo;s credentials. Accounts that a grant
+                      allows can use them.
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 rounded-sm border border-border-1 bg-bg-panel p-3">

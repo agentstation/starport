@@ -96,6 +96,16 @@ test("pages carry no inline script and load only the build's own assets", () => 
   }
 });
 
+test("every page declares the console icon, so no browser asks for /favicon.ico", () => {
+  for (const [path, page] of pages) {
+    const icons = Array.from(page.querySelectorAll('link[rel="icon"]'));
+    expect(icons, path).toHaveLength(1);
+    expect(icons[0]?.getAttribute("type"), path).toBe("image/svg+xml");
+    const href = icons[0]?.getAttribute("href") ?? "";
+    expect(new URL(href, `https://docs.test/docs/${path}`).href, path).toBe(`https://docs.test/docs/${TEST_ASSETS.icon}`);
+  }
+});
+
 test("every link is relative or a pinned repository link, and every relative link resolves", () => {
   const base = "https://docs.test/docs/";
   for (const [path, page] of pages) {

@@ -138,4 +138,20 @@ describe("audit log", () => {
     const url = new URL(auditUrls()[0] ?? "", "http://console.test");
     expect(url.searchParams.get("since")).not.toBeNull();
   });
+
+  // C32: the actor and request controls in a row are 24 px tall at desktop
+  // and 44 px below md. Negative block margins keep the hit area inside the
+  // row, so the row height does not grow. jsdom has no layout, so this
+  // holds the class contract; the 1440 and 390 captures prove the size.
+  it("gives the actor and request controls in a row a 24 px hit area, 44 px below md", async () => {
+    stubGateway({ "/api/v1/admin/audit": { data: [RECORD] } });
+    openConsole("/audit?range=all");
+
+    const request = await screen.findByRole("link", { name: "req-42" });
+    const actor = screen.getByText("ci-deployer").closest("[tabindex]");
+    for (const control of [request, actor]) {
+      const classes = control?.className.split(/\s+/) ?? [];
+      expect(classes).toEqual(expect.arrayContaining(["min-h-6", "-my-0.5", "max-md:min-h-11", "max-md:-my-2.5"]));
+    }
+  });
 });

@@ -270,9 +270,11 @@ function ModelsPage() {
           onChange={(values) => setSearch({ capability: joinFacet(values) })}
         />
         <span className="ml-auto text-xs tabular-nums text-text-3">
+          {/* A count stands for a read that answered: a failed read
+              states no "0 of 0". */}
           {models.isPending
             ? "loading…"
-            : `${formatCount(filtered.length)} of ${formatCount(all.length)} models`}
+            : models.data && `${formatCount(filtered.length)} of ${formatCount(all.length)} models`}
         </span>
       </div>
       {models.error ? (
