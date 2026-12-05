@@ -80,6 +80,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 ### Site
 
 - Cmd+K and Ctrl+K open the docs search on the splash page (#559).
+- The docs sidebar has one Documentation item, and each docs page has a footer with the source, releases, and license links. The 404 page has search and links to each docs section. Search marks the matched words and shows at most three rows of a page. On a phone, Escape closes the docs menu (#578).
 
 ### Security
 
