@@ -1,0 +1,24 @@
+{
+  "command": "upgrade run",
+  "result": {
+    "operation_id": "upgrade-1",
+    "path_id": "v1.2-to-v1.3",
+    "journal_directory": "/var/lib/starport-upgrade/starport-upgrade/abc",
+    "status": "running",
+    "steps": [
+      {
+        "name": "fence",
+        "state": "done",
+        "evidence": {
+          "sql_database": "starport",
+          "valkey_database": "0"
+        }
+      },
+      {
+        "name": "sql-schema",
+        "state": "refused",
+        "reason": "schema_migrations has an unknown name"
+      }
+    ]
+  }
+}

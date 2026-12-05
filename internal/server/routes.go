@@ -413,8 +413,13 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 		s.controllers.Console.Register(mux)
 	}
 
-	// Catch-all for undefined routes
+	// Catch-all for undefined routes. A page path the console does not
+	// list still serves the console shell, so its client router renders the
+	// not-found page. The API surfaces keep their JSON 404.
 	mux.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		if s.controllers.Console != nil && !isGatewayEndpointPath(r.URL.Path) && s.controllers.Console.Fallback(w, r) {
+			return
+		}
 		s.handleNotFound(w, r)
 	})
 
@@ -422,6 +427,26 @@ func (s *Server) registerRoutes(mux *chi.Mux) {
 	mux.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		s.handleMethodNotAllowed(w, r)
 	})
+}
+
+// gatewayEndpointPrefixes are the path trees this router serves as API or
+// machine endpoints. An unknown path under one of them is a missing endpoint,
+// never a console page. "/scim" covers every SCIM version, so an identity
+// provider with a wrong base path reads a 404, not a page. "/.well-known" is
+// the RFC 8615 tree that machine clients probe for discovery documents.
+var gatewayEndpointPrefixes = []string{
+	"/v1", "/api", "/health", "/metrics", "/console", "/scim", "/.well-known", localauth.LaunchPath,
+}
+
+// isGatewayEndpointPath reports whether a path is under a gateway endpoint
+// tree, matched by whole segment so "/apis" is not under "/api".
+func isGatewayEndpointPath(path string) bool {
+	for _, prefix := range gatewayEndpointPrefixes {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // setupMiddleware returns the middleware chain for the server

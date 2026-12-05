@@ -26,6 +26,10 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "../internal/console/dist",
       emptyOutDir: true,
+      // A font stays a file. Inlined as a data: URL it would need
+      // font-src data: in the Content-Security-Policy, which is font-src
+      // 'self'. Other small assets keep Vite's default inline rule.
+      assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf|eot)$/i.test(file) ? false : undefined),
     },
     server: {
       proxy: {

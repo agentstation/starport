@@ -23,6 +23,7 @@ import (
 	"github.com/agentstation/starport/internal/recovery"
 	"github.com/agentstation/starport/internal/setup"
 	"github.com/agentstation/starport/internal/storage"
+	"github.com/agentstation/starport/internal/upgrade"
 )
 
 // Build-time variables injected through linker flags.
@@ -88,6 +89,18 @@ func runContext(
 		ActivateRecovery:              app.ActivateRecovery,
 		InspectRecoveryActivation:     app.InspectRecoveryActivation,
 		VerifyAudit:                   app.VerifyAudit,
+		InspectUpgrade: func(ctx context.Context, cfg *config.Config, request starportcli.UpgradeRequest) (upgrade.Plan, error) {
+			return app.InspectUpgrade(ctx, cfg, app.UpgradeRequest(request))
+		},
+		RunUpgrade: func(ctx context.Context, cfg *config.Config, request starportcli.UpgradeRequest) (upgrade.Result, error) {
+			return app.RunUpgrade(ctx, cfg, app.UpgradeRequest(request))
+		},
+		RollbackUpgrade: func(ctx context.Context, cfg *config.Config, request starportcli.UpgradeRequest) (upgrade.Result, error) {
+			return app.RollbackUpgrade(ctx, cfg, app.UpgradeRequest(request))
+		},
+		FinishUpgrade: func(ctx context.Context, cfg *config.Config, request starportcli.UpgradeRequest) (upgrade.FinishResult, error) {
+			return app.FinishUpgrade(ctx, cfg, app.UpgradeRequest(request))
+		},
 		PreparePopulatedRecovery: func(ctx context.Context, cfg *config.Config, request starportcli.PopulatedRecoveryRequest) (starportcli.PopulatedRecoveryPreparation, error) {
 			result, err := app.PreparePopulatedRecovery(ctx, cfg, app.PopulatedRecoveryRequest(request))
 			return starportcli.PopulatedRecoveryPreparation(result), err

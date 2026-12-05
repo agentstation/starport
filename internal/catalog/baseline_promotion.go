@@ -133,9 +133,20 @@ func (r *Runtime) PromoteBaseline(ctx context.Context, request PromotionRequest)
 	return receipt, err
 }
 
+// promotionAttempts bounds the evaluations of one promotion. A scheduled run of the
+// leader can republish the fleet head after an evaluation reads it, for example
+// after the leader takes the lease again. Each such head change gets one more evaluation.
+const promotionAttempts = 3
+
 // promoteBaseline runs one promotion. With the bytes of a pending request, the
 // applied receipt and the outcome that replaces the request share one native
 // transaction, and settled reports that the outcome is stored.
+//
+// Starmap refuses a promotion when the fleet head is not the head that the
+// evaluation read. When the head moved, the promotion evaluates the request again
+// against the new head, as a call one moment later does. A republication of the
+// same generation then keeps the reviewed revision, and a content change gets the
+// expected-revision refusal. A request without an expected revision follows the new head.
 func (r *Runtime) promoteBaseline(ctx context.Context, request PromotionRequest, pending []byte, record PromotionRecord) (receipt PromotionReceipt, settled bool, err error) {
 	if err := ValidatePromotionOperationID(request.OperationID); err != nil {
 		return PromotionReceipt{}, false, err
@@ -143,9 +154,20 @@ func (r *Runtime) promoteBaseline(ctx context.Context, request PromotionRequest,
 	if r == nil || r.runtime == nil || r.fleet == nil {
 		return PromotionReceipt{}, false, ErrBaselinePromotionFleetOnly
 	}
+	for attempt := 1; ; attempt++ {
+		receipt, settled, moved, err := r.evaluatePromotion(ctx, request, pending, record)
+		if !moved || attempt == promotionAttempts {
+			return receipt, settled, err
+		}
+	}
+}
+
+// evaluatePromotion runs one evaluation of a promotion against the fleet head that
+// it reads. moved reports a Starmap refusal after the fleet head changed.
+func (r *Runtime) evaluatePromotion(ctx context.Context, request PromotionRequest, pending []byte, record PromotionRecord) (receipt PromotionReceipt, settled, moved bool, err error) {
 	status, ok := r.runtime.BaselineStatus()
 	if !ok {
-		return PromotionReceipt{}, false, ErrBaselinePromotionFleetOnly
+		return PromotionReceipt{}, false, false, ErrBaselinePromotionFleetOnly
 	}
 	refused := func(message string) PromotionReceipt {
 		return PromotionReceipt{
@@ -158,51 +180,53 @@ func (r *Runtime) promoteBaseline(ctx context.Context, request PromotionRequest,
 	// An old binary cannot promote the request of a new binary, or the reverse.
 	if request.PackagedGenerationID != "" && request.PackagedGenerationID != status.Packaged.GenerationID {
 		return refused(fmt.Sprintf("the leader runs packaged generation %s, and the request names packaged generation %s. A leader promotes only its own packaged generation. Finish the gateway upgrade, or run the command with the binary of the leader",
-			status.Packaged.GenerationID, request.PackagedGenerationID)), false, nil
+			status.Packaged.GenerationID, request.PackagedGenerationID)), false, false, nil
 	}
 	stored, found, err := r.fleet.promotionReceipt(ctx, request.OperationID)
 	if err != nil {
-		return PromotionReceipt{}, false, err
+		return PromotionReceipt{}, false, false, err
 	}
 	if found {
 		if conflict := stored.bindingConflict(r.fleet.identity.DeploymentID, status.Packaged.GenerationID, request.ExpectedRevision); conflict != "" {
-			return refused(conflict), false, nil
+			return refused(conflict), false, false, nil
 		}
-		return stored, false, nil
+		return stored, false, false, nil
 	}
 	previous := status.Head.Revision
 	if request.ExpectedRevision != 0 && request.ExpectedRevision != status.Head.Revision {
 		republished, err := r.fleet.republishedRevision(ctx, status.Head)
 		if err != nil {
-			return PromotionReceipt{}, false, err
+			return PromotionReceipt{}, false, false, err
 		}
 		if republished != request.ExpectedRevision {
-			return refused(fmt.Sprintf("the fleet head is at revision %d, not the expected revision %d", status.Head.Revision, request.ExpectedRevision)), false, nil
+			return refused(fmt.Sprintf("the fleet head is at revision %d, not the expected revision %d", status.Head.Revision, request.ExpectedRevision)), false, false, nil
 		}
 		previous = republished
 	}
 	holder, foreign, err := r.fleet.promotionLeader(ctx)
 	if err != nil {
-		return PromotionReceipt{}, false, err
+		return PromotionReceipt{}, false, false, err
 	}
 	if foreign {
-		return refused(fmt.Sprintf("the fleet leader %q holds the publication lease. Only the leader promotes. The leader executes a recorded request at its next lease renewal. Retry with the same operation ID", holder)), false, nil
+		return refused(fmt.Sprintf("the fleet leader %q holds the publication lease. Only the leader promotes. The leader executes a recorded request at its next lease renewal. Retry with the same operation ID", holder)), false, false, nil
 	}
 	if !status.Promotable {
-		return refused(status.Refusal), false, nil
+		return refused(status.Refusal), false, false, nil
 	}
 	result, err := r.runtime.PromoteEmbeddedBaseline(ctx, runtime.BaselinePromotion{ExpectedHead: status.Head, PackagedGenerationID: status.Packaged.GenerationID})
 	if err != nil {
 		if starmaperrors.IsConflict(err) {
-			return refused(err.Error()), false, nil
+			// A head that moved after this evaluation read it gets a new evaluation.
+			current, ok := r.runtime.BaselineStatus()
+			return refused(err.Error()), false, ok && current.Head != status.Head, nil
 		}
-		return PromotionReceipt{}, false, err
+		return PromotionReceipt{}, false, false, err
 	}
 	if result.Head.Revision <= status.Head.Revision {
-		return PromotionReceipt{}, false, fleetStoreConflict("the promoted fleet head did not advance its revision")
+		return PromotionReceipt{}, false, false, fleetStoreConflict("the promoted fleet head did not advance its revision")
 	}
 	if err := r.acceptPromotedHead(ctx, result.Head); err != nil {
-		return PromotionReceipt{}, false, fmt.Errorf("accept promoted fleet head %d: %w", result.Head.Revision, err)
+		return PromotionReceipt{}, false, false, fmt.Errorf("accept promoted fleet head %d: %w", result.Head.Revision, err)
 	}
 	receipt = PromotionReceipt{
 		OperationID: request.OperationID, DeploymentID: r.fleet.identity.DeploymentID, Status: PromotionApplied,
@@ -212,9 +236,9 @@ func (r *Runtime) promoteBaseline(ctx context.Context, request PromotionRequest,
 		Actor:         request.Actor, CreatedAt: time.Now().UTC(),
 	}
 	if err := r.fleet.recordPromotion(ctx, result.Head, receipt, pending, record); err != nil {
-		return PromotionReceipt{}, false, fmt.Errorf("record the receipt of accepted fleet head %d: %w", result.Head.Revision, err)
+		return PromotionReceipt{}, false, false, fmt.Errorf("record the receipt of accepted fleet head %d: %w", result.Head.Revision, err)
 	}
-	return receipt, pending != nil, nil
+	return receipt, pending != nil, false, nil
 }
 
 // acceptPromotedHead runs the fleet acceptance that every replica replays.

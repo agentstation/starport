@@ -303,3 +303,41 @@ func TestPromotionRequestLeaseLossLeavesTheRequest(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, PromotionApplied, settled.Status, settled.Receipt.Refusal)
 }
+
+// A scheduled source run of the leader republishes the retained generation under a
+// new grant after the leader takes the lease again. The run can commit after the
+// promotion read its status and before the promotion run starts. That republication
+// changes no baseline, so the request applies and keeps the reviewed revision.
+// The test commits the republication under the grant that the leader holds, which
+// gives the same new head revision without a lease loss.
+func TestPromotionRequestAppliesAfterAnOwnershipRepublication(t *testing.T) {
+	fleet, leader, report := promotableFleet(t)
+	ctx := t.Context()
+	requests := fleet.promotionCommand()
+	request := PromotionRequest{OperationID: "republished-1", ExpectedRevision: report.HeadRevision, PackagedGenerationID: report.Packaged.GenerationID, Actor: "operator"}
+	_, err := requests.Submit(ctx, request)
+	require.NoError(t, err)
+
+	// The leader commits the same generation again under its grant. The runtime
+	// reads the new head only when its next run starts, as after a scheduled run.
+	reviewed, err := leader.fleet.CurrentHead(ctx)
+	require.NoError(t, err)
+	require.Equal(t, report.HeadRevision, reviewed.Revision)
+	snapshot, err := leader.fleet.Publication(ctx, reviewed)
+	require.NoError(t, err)
+	republication := snapshot.Publication
+	republication.Grant, republication.Expected = fleet.heldLease(t, leader), reviewed
+	republished, err := leader.fleet.CommitPublication(ctx, republication)
+	require.NoError(t, err)
+	stale, ok := leader.runtime.BaselineStatus()
+	require.True(t, ok)
+	require.Equal(t, reviewed, stale.Head, "the runtime has not read the republication yet")
+
+	require.NoError(t, leader.executePromotionRequest(ctx))
+	settled, found, err := requests.Read(ctx, "republished-1")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, PromotionApplied, settled.Status, settled.Receipt.Refusal)
+	require.Equal(t, report.HeadRevision, settled.Receipt.Previous.Revision, "the receipt keeps the revision that the operator reviewed")
+	require.Greater(t, settled.Receipt.Promoted.Revision, republished.Revision)
+}

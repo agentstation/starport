@@ -173,6 +173,16 @@ button:hover {
   background: var(--bg-canvas);
 }
 
+/* The input takes the width the header gives up; the button does not
+ * shrink. The global button rule sets min-width to the 44 px target, which
+ * replaces the min-content floor of a flex item, and body breaks a long
+ * word. So at 320 and 390 px the button shrank and "Search" broke onto two
+ * lines. A button that keeps its content width has no line to break, and
+ * white-space stays normal for text spacing and zoom. */
+.site-search button {
+  flex: none;
+}
+
 .site-search input::placeholder {
   color: var(--text-3);
   opacity: 1;
