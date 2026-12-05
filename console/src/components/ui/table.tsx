@@ -17,8 +17,11 @@ type TableDensity = "default" | "compact";
 // The density sits on the table element, and each cell reads it through the
 // table group, so a call site sets it once. Default is the DESIGN.md dense
 // row (10px 16px cells); compact fits a table inside a card or sheet.
+// Below 768 px, where the content gutters drop to 16 px, each cell gives up
+// 4 px of side padding (12px default, 8px compact), so a table of four or
+// five columns fits a 390 px screen without a sideways scroll.
 const cellPadding =
-  "px-4 py-2.5 group-data-[density=compact]/table:px-3 group-data-[density=compact]/table:py-2";
+  "px-4 py-2.5 max-md:px-3 group-data-[density=compact]/table:px-3 group-data-[density=compact]/table:py-2 max-md:group-data-[density=compact]/table:px-2";
 
 function Table({
   className,
