@@ -69,6 +69,9 @@ func TestServeRollsBackWhenKeyOutputFails(t *testing.T) {
 	if code != starportcli.ExitCodeRuntime || !strings.Contains(stderr, outputErr.Error()) {
 		t.Fatalf("exit code = %d, stderr = %s", code, stderr)
 	}
+	if strings.Contains(stderr, "rollback initialization") {
+		t.Errorf("the rollback failed: %s", stderr)
+	}
 	if gateway.cfg != nil {
 		t.Error("the application opened after the key output failed")
 	}
@@ -77,7 +80,7 @@ func TestServeRollsBackWhenKeyOutputFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if state, err := setup.Inspect(paths); err != nil || state != setup.StateAbsent {
-		t.Fatalf("setup state after rollback = %q, %v; want absent", state, err)
+		t.Fatalf("setup state after rollback = %q, %v; want absent; stderr = %s", state, err, stderr)
 	}
 	for _, name := range []string{"config/config.env", "data/badger", "data/welcomed", "data/local-admin-token.json"} {
 		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
