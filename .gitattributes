@@ -13,3 +13,10 @@ docs/site/generated/** text eol=lf
 # byte in its first 8000 reads as text to git, so a checkout that converts line
 # endings rewrites it and breaks every offset in its cross reference table.
 *.pdf binary
+
+# Upgrade fixtures hold the captured bytes of a v1.2.1 store. Tests compare
+# their sizes and digests, so a checkout must not convert their line endings.
+internal/**/testdata/upgrade/** -text
+internal/**/testdata/upgrade-layout/** -text
+internal/**/testdata/upgrade-v121*.jsonl -text
+internal/**/testdata/v121-* -text

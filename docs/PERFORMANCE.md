@@ -38,11 +38,11 @@ constant and context facade live in `internal/proxy`.
   decoding are outside both, so `complete` is `false`. The per-attempt
   budget reservation and settlement are inside both. `sample.truncated` is `true` when the
   sample holds only the newest records.
-- The console labels each timing from these fields: "Partial: gateway
-  service", "Partial: gateway added", and ", partial sample" for a
-  truncated sample. The chat metadata line measures TTFT and total in the
-  browser, from the request to the last byte, and labels them "Complete:
-  browser round trip".
+- The console labels each timing from these fields: "Gateway time, not end
+  to end", "Time the gateway adds, not end to end", and " · newest requests
+  only" for a truncated sample. The chat metadata line measures TTFT and
+  total in the browser, from the request to the last byte, and labels them
+  "Browser round trip, end to end".
 
 ## Benchmark harness
 

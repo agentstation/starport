@@ -8,6 +8,15 @@ on:
   schedule:
     - cron: '0 7 * * *'
   workflow_dispatch:
+  # The Release workflow calls CI with race set to true for each release tag.
+  # In a called run, github.event_name is the caller's event (push), so each
+  # race condition reads needs.changes.outputs.race_all and not the event.
+  workflow_call:
+    inputs:
+      race:
+        description: Run the race detector on every platform that has it, as the nightly run does.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +34,67 @@ env:
   GOTOOLCHAIN: go1.27.4
 
 jobs:
+  # One owner for the test scope and the race mode of this run
+  # (scripts/ci_changes.py). Build fails unless this job succeeds.
+  #
+  # Scope: 8 of 22 queued pull requests changed no Go file, but each ran the
+  # complete native matrix. The Free plan runs at most 20 jobs and 5 macOS
+  # jobs at a time across the organization. A pull request without the
+  # full-ci label that changes only documentation or site files skips every
+  # Go test job. One that also changes console/ runs the native matrix on
+  # ubuntu-24.04 only. Any other file selects the full scope. A push, the
+  # nightly run, a manual run, and a release call always use the full scope.
+  #
+  # Race: race_all is true for the nightly schedule, a manual run, and a
+  # release call with the race input. A push to main runs no race in the
+  # native matrix and the application and recovery shards. Race made the
+  # median main-push Test job 125 min on macos-15 against 24 min for a pull
+  # request, 82 against 14 on ubuntu-24.04, 89 against 14 on
+  # ubuntu-24.04-arm, and 50 against 18 on windows-2025. Strict branch
+  # protection means that the merge commit has the tree that its pull request
+  # tested.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+      race_all: ${{ steps.classify.outputs.race_all }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request checks out its merge commit. Its first parent is
+          # the base, and its second parent is the pull request head.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Test the change classifier
+        run: python3 scripts/test-ci-changes.py
+
+      - name: Classify the change
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RACE: ${{ inputs.race }}
+          FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          paths=()
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            read -r -a commits <<<"$(git rev-list --parents -n 1 HEAD)"
+            # Any other shape leaves the paths unknown, which selects the full scope.
+            if [[ ${#commits[@]} -eq 3 && "${commits[2]}" == "$PR_HEAD_SHA" ]]; then
+              git diff --no-renames --name-only -z "${commits[1]}" HEAD > "$RUNNER_TEMP/changed-paths"
+              paths=(--paths-file "$RUNNER_TEMP/changed-paths")
+            else
+              echo "The checkout is not the merge commit of $PR_HEAD_SHA; the scope is full."
+            fi
+          fi
+          result=$(python3 scripts/ci_changes.py --event "$EVENT_NAME" --input-race "$INPUT_RACE" --full-ci "$FULL_CI" "${paths[@]}")
+          printf '%s\n' "$result" | tee -a "$GITHUB_OUTPUT"
+
   lint:
     name: Lint
     runs-on: ubuntu-24.04
@@ -33,7 +103,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -43,28 +113,48 @@ jobs:
 
   test:
     name: Test (${{ matrix.runner }})
+    # A docs scope skips this job. A console scope keeps ubuntu-24.04 alone:
+    # Go tests read no console/ source except the route list that
+    # internal/console checks, and Build checks the console. 8 of 22 queued
+    # pull requests changed no Go file. In a console scope this job keeps the
+    # pull request split, and the catalog and application shards are skipped,
+    # so those two packages do not run.
+    needs: [changes]
+    if: needs.changes.outputs.scope != 'docs'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.runner == 'windows-2025' && 120 || 360 }}
     env:
-      CGO_ENABLED: ${{ matrix.cgo }}
+      # windows-11-arm has no cgo toolchain, so it runs without cgo and race.
+      CGO_ENABLED: ${{ matrix.runner == 'windows-11-arm' && '0' || '1' }}
+      # On Windows, the go command writes the build ID into a new test binary
+      # and then starts it. CreateProcess can then deadlock with the NTFS lazy
+      # writer, and the binary never starts (golang/go#81368). With no build ID,
+      # nothing rewrites the binary. GOTMPDIR on D: also avoids the deadlock,
+      # but t.TempDir follows GOTMPDIR, and product files refuse the D:\ owner.
+      GOFLAGS: ${{ startsWith(matrix.runner, 'windows-') && '-ldflags=-buildid=' || '' }}
       STARPORT_REQUIRE_COMPOSE: ${{ matrix.runner == 'windows-2025' && '1' || '0' }}
-      STARPORT_RACE: ${{ (github.event_name != 'pull_request' || matrix.runner == 'ubuntu-24.04') && matrix.race || '' }}
+      # Race runs on every cgo platform in the nightly run, a manual run, and
+      # a release call (race_all). A pull request keeps race on ubuntu-24.04.
+      # A push to main runs no race: the median main-push Test job took
+      # 125 min on macos-15, 82 on ubuntu-24.04, 89 on ubuntu-24.04-arm, and
+      # 50 on windows-2025, against 24, 14, 14, and 18 min for a pull
+      # request (windows-11-arm, which has no race, took 36 against 39).
+      STARPORT_RACE: ${{ ((needs.changes.outputs.race_all == 'true' && matrix.runner != 'windows-11-arm') || (github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04')) && '-race' || '' }}
       STARPORT_SPLIT_LINUX_RACE: ${{ (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && matrix.runner == 'ubuntu-24.04') && '1' || '0' }}
+      # With race on macos-15, the catalog package alone took more than
+      # 3,153 s, and the Free plan runs at most 5 macOS jobs at a time. The
+      # macos-catalog-test shards run that package instead.
+      STARPORT_SKIP_NATIVE_GROUPS: ${{ (matrix.runner == 'macos-15' && needs.changes.outputs.race_all == 'true') && 'catalog' || '' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: ubuntu-24.04, cgo: '1', race: '-race'}
-          - {runner: ubuntu-24.04-arm, cgo: '1', race: '-race'}
-          - {runner: macos-15, cgo: '1', race: '-race'}
-          - {runner: windows-2025, cgo: '1', race: '-race'}
-          - {runner: windows-11-arm, cgo: '0', race: ''}
+        runner: ${{ fromJSON(needs.changes.outputs.scope == 'console' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025", "windows-11-arm"]') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -116,6 +206,10 @@ jobs:
           run_native_tests() {
             local group=$1 budget=$2 result timeout
             shift 2
+            if [[ " ${STARPORT_SKIP_NATIVE_GROUPS:-} " == *" $group "* ]]; then
+              printf 'Skipping native tests for %s; a separate job runs them\n' "$group"
+              return 0
+            fi
             timeout=$(python scripts/native_step.py timeout --budget "$budget" --deadline "$step_deadline") || return 1
             printf 'Running native tests for %s with -timeout %s\n' "$group" "$timeout"
             if go test -json -count=1 -timeout "$timeout" ${STARPORT_RACE:+"$STARPORT_RACE"} "$@" >> native-catalog/tests.jsonl; then
@@ -223,7 +317,8 @@ jobs:
           overwrite: true
 
       - name: Upload coverage to Codecov
-        if: matrix.runner == 'ubuntu-24.04'
+        # A release call passes no secrets, so it has no Codecov token.
+        if: matrix.runner == 'ubuntu-24.04' && !inputs.race
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -233,7 +328,9 @@ jobs:
 
   linux-catalog-test:
     name: Catalog race test (ubuntu-24.04, ${{ matrix.shard }})
-    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')
+    # A docs or console scope skips these Go test shards; see the changes job.
+    needs: [changes]
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && needs.changes.outputs.scope == 'full'
     timeout-minutes: 40
     runs-on: ubuntu-24.04
     env:
@@ -241,6 +338,68 @@ jobs:
       STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     strategy:
       fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Run catalog race shard
+        shell: bash
+        run: python3 scripts/app_shards.py run --package catalog --index ${{ matrix.shard }} --output shard --coverprofile shard/coverage.txt
+
+  linux-app-test:
+    name: App race test (ubuntu-24.04, ${{ matrix.shard }})
+    # A docs or console scope skips these Go test shards; see the changes job.
+    needs: [changes]
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && needs.changes.outputs.scope == 'full'
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    env:
+      CGO_ENABLED: '1'
+      STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Run app race shard
+        shell: bash
+        run: python3 scripts/app_shards.py run --package app --index ${{ matrix.shard }} --output shard --coverprofile shard/coverage.txt
+
+  # The nightly run, a manual run, and a release call run the macos-15
+  # catalog package under race in four shards, and the macos-15 test job
+  # skips that package. In run 47067887757, the unsharded package used its
+  # full 60 min budget under race on macos-15 and held one of the 5 macOS
+  # slots of the Free plan for that time. Its finished tests took 3,153 s, and
+  # they split into 60, 956, 757, and 1,380 s across the four hash shards.
+  # The unfinished tests add to shards 0, 1, and 2: one ran for 377 s in
+  # shard 1, and three parallel tests were paused. The largest known shard is
+  # about 66% of the 35 min Go timeout of scripts/app_shards.py. max-parallel
+  # 2 keeps this job and the macos-15 test job at 3 of the 5 macOS slots.
+  macos-catalog-test:
+    name: Catalog race test (macos-15, ${{ matrix.shard }})
+    needs: [changes]
+    if: needs.changes.outputs.race_all == 'true'
+    timeout-minutes: 60
+    runs-on: macos-15
+    env:
+      CGO_ENABLED: '1'
+      STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
       matrix:
         shard: [0, 1, 2, 3]
     steps:
@@ -253,39 +412,29 @@ jobs:
           cache: true
       - name: Run catalog race shard
         shell: bash
-        run: python3 scripts/app_shards.py run --package catalog --index ${{ matrix.shard }} --output shard --coverprofile shard/coverage.txt
-
-  linux-app-test:
-    name: App race test (ubuntu-24.04, ${{ matrix.shard }})
-    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')
-    timeout-minutes: 40
-    runs-on: ubuntu-24.04
-    env:
-      CGO_ENABLED: '1'
-      STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        run: python3 scripts/app_shards.py run --package catalog --index ${{ matrix.shard }} --output native-catalog-shard
+      - name: Retain raw catalog shard evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          go-version: "1.27.4"
-          cache: true
-      - name: Run app race shard
-        shell: bash
-        run: python3 scripts/app_shards.py run --package app --index ${{ matrix.shard }} --output shard --coverprofile shard/coverage.txt
+          name: native-catalog-catalog-macos-15-${{ matrix.shard }}
+          path: native-catalog-shard/
+          retention-days: 14
+          if-no-files-found: error
 
   app-test:
     name: App test (windows-2025, ${{ matrix.shard }})
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    # A pull request without full-ci never runs these shards, and every other
+    # run has the full scope. The scope test states the rule of the changes
+    # job here too: no Go test job runs in a docs or console scope.
+    needs: [changes]
+    if: (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.changes.outputs.scope == 'full'
     timeout-minutes: 45
     runs-on: windows-2025
     env:
       CGO_ENABLED: '1'
+      # See the test job (golang/go#81368).
+      GOFLAGS: -ldflags=-buildid=
       STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     strategy:
       fail-fast: false
@@ -295,13 +444,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
       - name: Run complete application shard
         shell: bash
-        run: python scripts/app_shards.py run --index ${{ matrix.shard }} --output native-app
+        # A push to main runs these shards without race; see the test job.
+        run: python scripts/app_shards.py run --index ${{ matrix.shard }} --output native-app ${{ (github.event_name == 'push' && needs.changes.outputs.race_all != 'true') && '--no-race' || '' }}
       - name: Retain raw application shard evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -338,11 +488,17 @@ jobs:
 
   recovery-test:
     name: Recovery test (${{ matrix.runner }}, ${{ matrix.shard }})
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    # A pull request without full-ci never runs these shards, and every other
+    # run has the full scope. The scope test states the rule of the changes
+    # job here too: no Go test job runs in a docs or console scope.
+    needs: [changes]
+    if: (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.changes.outputs.scope == 'full'
     timeout-minutes: 45
     runs-on: ${{ matrix.runner }}
     env:
       CGO_ENABLED: ${{ matrix.cgo }}
+      # See the test job (golang/go#81368).
+      GOFLAGS: ${{ startsWith(matrix.runner, 'windows-') && '-ldflags=-buildid=' || '' }}
       STARPORT_TEST_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     strategy:
       fail-fast: false
@@ -356,13 +512,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
       - name: Run complete recovery shard
         shell: bash
-        run: python scripts/app_shards.py run --package recovery --index ${{ matrix.shard }} ${{ matrix.flags }} --output native-recovery
+        # windows-11-arm has no race. A push to main runs no race either; see the test job.
+        run: python scripts/app_shards.py run --package recovery --index ${{ matrix.shard }} ${{ (matrix.flags == '--no-race' || (github.event_name == 'push' && needs.changes.outputs.race_all != 'true')) && '--no-race' || '' }} --output native-recovery
       - name: Retain raw recovery shard evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -401,6 +558,9 @@ jobs:
 
   shared-storage:
     name: Shared Storage Startup
+    # A Go test job: a docs or console scope skips it (see the changes job).
+    needs: [changes]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -425,7 +585,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -502,7 +662,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -562,7 +722,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -597,7 +757,7 @@ jobs:
     name: Durable Work Recovery
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     services:
       valkey:
         image: ghcr.io/agentstation/fixtures/valkey@sha256:9acdf6f0ae1771ea63c401e127054b2d1779227b9230dcfae37fa684610eaa4f
@@ -638,7 +798,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -677,6 +837,46 @@ jobs:
           go test -json -race -count=1 -timeout 5m ./internal/app \
             -run '^(TestRestoreApplicationSharedRecipe|TestRestorePublishFilesSharedRecipe|TestUnprefixedBackupRequiresValkeyBeforeOpeningStores|TestUnprefixedBackupMigratesVerifiedRecordsUnderBarriers)$' > backup-application.jsonl
           python scripts/recovery_application.py verify-legacy --results backup-application.jsonl
+      - name: Verify the v1.2.1 upgrade on released stores
+        shell: bash
+        timeout-minutes: 25
+        env:
+          TEST_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
+          TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/starport_test?sslmode=disable
+          TEST_BLOB_S3_ENDPOINT: http://127.0.0.1:9000
+          MINIO_ROOT_USER: starport-test
+          MINIO_ROOT_PASSWORD: starport-local-test-only
+          MINIO_BROWSER: 'off'
+          UPGRADE_FIXTURE_MINIO: ${{ runner.temp }}/recovery-objectstore-bin/minio
+        run: |
+          set -euo pipefail
+          # The checkout is shallow and has no tags. The fixture script builds
+          # the released source from its tag.
+          git fetch --no-tags --depth=1 origin refs/tags/v1.2.1:refs/tags/v1.2.1
+          upgrade_work="$RUNNER_TEMP/upgrade-v121"
+          mkdir -p "$upgrade_work"
+          git worktree add --detach --quiet "$upgrade_work/source" refs/tags/v1.2.1
+          (cd "$upgrade_work/source" && go build -trimpath -o "$upgrade_work/starport-v1.2.1" ./cmd/starport)
+          git worktree remove --force "$upgrade_work/source"
+          go build -trimpath -o "$upgrade_work/starport" ./cmd/starport
+          # The fixture holds test secrets. No command prints it, and it stays
+          # outside the uploaded evidence.
+          bash scripts/build-upgrade-source-fixture.sh --out "$upgrade_work/fixture"
+          "$UPGRADE_FIXTURE_MINIO" server "$RUNNER_TEMP/recovery-objectstore-data" \
+            --address "${TEST_BLOB_S3_ENDPOINT#http://}" > "$upgrade_work/objectstore.log" 2>&1 &
+          objectstore_pid=$!
+          trap 'kill "$objectstore_pid" 2>/dev/null || true; wait "$objectstore_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused \
+            --retry-delay 1 --max-time 3 "$TEST_BLOB_S3_ENDPOINT/minio/health/live"
+          # The previous step leaves keys in this job's own Valkey service; the test refuses a non-empty database 0.
+          docker exec "${{ job.services.valkey.id }}" valkey-cli FLUSHALL
+          STARPORT_UPGRADE_BINARY="$upgrade_work/starport" \
+            STARPORT_UPGRADE_SOURCE_BINARY="$upgrade_work/starport-v1.2.1" \
+            STARPORT_UPGRADE_FIXTURE="$upgrade_work/fixture" \
+            go test -count=1 -timeout 15m -v -run '^TestV12UpgradeOnReleasedStores$' ./internal/upgrade \
+            | tee "$upgrade_work/test.log"
+          # A skip is not a pass.
+          grep -q '^--- PASS: TestV12UpgradeOnReleasedStores ' "$upgrade_work/test.log"
       - name: Retain durable work evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -747,7 +947,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -830,13 +1030,16 @@ jobs:
 
   authorization-capacity:
     name: Authorization Capacity
+    # A Go test job: a docs or console scope skips it (see the changes job).
+    needs: [changes]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -857,13 +1060,16 @@ jobs:
 
   storage-recipes:
     name: Storage Recipes
+    # A Go test job: a docs or console scope skips it (see the changes job).
+    needs: [changes]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -894,7 +1100,7 @@ jobs:
     name: Build
     if: always()
     runs-on: ubuntu-24.04
-    needs: [lint, test, linux-catalog-test, linux-app-test, app-test, app-evidence, recovery-test, recovery-evidence, shared-storage, catalog-fleet, durable-work-recovery, application-recovery-evidence, authorization-capacity, storage-recipes, release-contract, sdk-smoke]
+    needs: [changes, lint, test, linux-catalog-test, linux-app-test, macos-catalog-test, app-test, app-evidence, recovery-test, recovery-evidence, shared-storage, catalog-fleet, durable-work-recovery, application-recovery-evidence, authorization-capacity, storage-recipes, release-contract, sdk-smoke]
     steps:
       - name: Verify prerequisite checks passed
         shell: bash
@@ -905,6 +1111,10 @@ jobs:
           import json, os, sys
           needs = json.loads(os.environ["NEEDS_JSON"])
           bad = {k: v.get("result") for k, v in needs.items() if v.get("result") not in ("success", "skipped")}
+          # A skipped test job counts as passed only when the changes job
+          # selected its scope, so that job itself must succeed.
+          if needs.get("changes", {}).get("result") != "success":
+              bad["changes"] = needs.get("changes", {}).get("result")
           if bad:
               print("Prerequisite jobs did not succeed:", bad, file=sys.stderr)
               sys.exit(1)
@@ -914,7 +1124,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -959,7 +1169,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -988,7 +1198,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -1052,13 +1262,16 @@ jobs:
 
   sdk-smoke:
     name: OpenRouter SDK Compatibility
+    # A Go test job: a docs or console scope skips it (see the changes job).
+    needs: [changes]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -1069,7 +1282,7 @@ jobs:
           node-version: "24"
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
 
@@ -1089,7 +1302,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -1103,12 +1316,12 @@ jobs:
         run: npm install -g pnpm@11.22.0
 
       - name: Install Syft
-        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.51.0
 
       - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@4790763c0a3ba4036f72634dc079c4a7dfcd4878 # 2026.10.19.1
+        uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
 
       - name: Build release snapshot
         id: goreleaser
@@ -1163,7 +1376,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up native Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
           architecture: ${{ matrix.python_arch }}

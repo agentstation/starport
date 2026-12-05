@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 // The variants own every color and shape (DESIGN.md components). A call
 // site adds layout alone: a margin, a flex position, a responsive hide.
 const iconButtonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center transition-colors duration-150 ease-standard disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11",
+  "inline-flex shrink-0 items-center justify-center transition-colors duration-150 ease-standard disabled:pointer-events-none disabled:opacity-50 max-md:min-h-11 max-md:min-w-11",
   {
     variants: {
       variant: {

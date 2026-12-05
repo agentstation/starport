@@ -46,7 +46,7 @@ Freshness grades three ages. The grades are `current`, `warn`, `critical`, and `
 
 | Field | Age that it grades |
 | --- | --- |
-| `freshness.catalog` | The served catalog generation |
+| `freshness.catalog` | The generation that the Starmap runtime holds. If Starport refused that generation (`route_validation.state` is `rejected`), it is newer than the accepted head that routes. |
 | `freshness.channel` | The origin publication, through each hop |
 | `freshness.source_check` | The last check of the source by this instance |
 

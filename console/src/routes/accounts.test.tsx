@@ -79,4 +79,17 @@ describe("accounts", () => {
     expect(screen.getAllByTestId("account-row")).toHaveLength(2);
     phone.mockRestore();
   });
+
+  // A short account ID such as "acme" made a 29px wide link. The ID control
+  // is 24px square at least, 44px below md, and its text starts at the left
+  // edge so a short ID still lines up with a long one.
+  it("gives a short account ID a full-size target", async () => {
+    stubGateway({ "/api/v1/admin/accounts": ACCOUNTS, "/api/v1/admin/keys": { keys: [] } });
+    openConsole("/accounts");
+
+    const id = await screen.findByRole("button", { name: "acme" });
+    for (const size of ["min-h-6", "min-w-6", "max-md:min-h-11", "max-md:min-w-11", "text-left"]) {
+      expect(id.className.split(" "), size).toContain(size);
+    }
+  });
 });

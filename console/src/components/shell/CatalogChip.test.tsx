@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
-import { CatalogChip, postureOf, verdictOf } from "@/components/shell/CatalogChip";
+import { CatalogChip, chipSentence, postureOf, verdictOf } from "@/components/shell/CatalogChip";
 import type { CatalogAdminRead, CatalogSummaryRead } from "@/components/shell/CatalogSummary";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError, type CatalogAdminStatus, type CatalogSummary } from "@/lib/api";
@@ -133,8 +133,7 @@ test("the small-screen control carries label, age, and verdict in its name", () 
 
   const chip = screen.getByTestId("catalog-chip");
   const name = chip.getAttribute("aria-label") ?? "";
-  expect(name).toContain("The catalog is fresh.");
-  expect(name).toContain("It is 2h old.");
+  expect(name).toBe("Catalog 2h old, fresh. Open the catalog panel.");
   expect(name).not.toContain("01J9ABCDEFGHJKMNPQRS");
   expect(screen.queryByTestId("catalog-label")).toBeNull();
 });
@@ -145,4 +144,62 @@ test("the server grade decides the verdict and the console grades no age itself"
   expect(verdictOf("critical")).toBe("stale");
   expect(verdictOf(undefined)).toBe("unknown");
   expect(postureOf(reader({ error: new ApiError(503, "gone", null) }))).toBe("unusable");
+});
+
+test("a failed read says the catalog is unavailable and never that none exists", () => {
+  draw(reader({ summary: undefined, error: new ApiError(503, "gone", null) }), operator(undefined));
+
+  expect(screen.getByTestId("catalog-label").textContent).toBe("Catalog unavailable");
+  const name = screen.getByTestId("catalog-chip").getAttribute("aria-label") ?? "";
+  expect(name).toContain("could not read");
+  expect(name).not.toContain("No catalog");
+});
+
+test("the accessible name states each pill the chip shows", () => {
+  draw(
+    reader(),
+    operator({
+      runtime: { fallback: true, source_kind: "starmap" },
+      source_health: "unavailable",
+      snapshot: { degraded: true },
+    }),
+    true,
+  );
+
+  const name = screen.getByTestId("catalog-chip").getAttribute("aria-label") ?? "";
+  expect(name).toBe(
+    "Catalog 2h old, sources degraded, fallback catalog in use, catalog source down. Open the catalog panel.",
+  );
+});
+
+test("the accessible name names age and source state, never fresh beside degraded", () => {
+  const degraded = chipSentence(
+    reader({ summary: { ...summary, age_seconds: 23 * 60 } }),
+    { degraded: true, fallback: false, sourceDown: false },
+  );
+  expect(degraded).toBe("Catalog 23m old, sources degraded. Open the catalog panel.");
+  expect(degraded).not.toContain("fresh");
+
+  const stale = chipSentence(
+    reader({ summary: { ...summary, freshness: "warn" } }),
+    { degraded: true, fallback: false, sourceDown: false },
+  );
+  expect(stale).toBe("Catalog 2h old, stale, sources degraded. Open the catalog panel.");
+});
+
+test("the dot never reads healthy beside a pill that does not", () => {
+  draw(reader(), operator({ snapshot: { degraded: true } }));
+  let dot = screen.getByTestId("catalog-freshness-dot");
+  expect(dot.getAttribute("data-verdict")).toBe("fresh");
+  expect(dot.getAttribute("data-tone")).toBe("warning");
+  expect(dot.textContent).toBe("!");
+  cleanup();
+
+  draw(reader(), operator({ source_health: "unavailable" }));
+  dot = screen.getByTestId("catalog-freshness-dot");
+  expect(dot.getAttribute("data-tone")).toBe("error");
+  cleanup();
+
+  draw(reader(), operator(undefined));
+  expect(screen.getByTestId("catalog-freshness-dot").getAttribute("data-tone")).toBe("ok");
 });

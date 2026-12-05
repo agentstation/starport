@@ -63,10 +63,15 @@ export function formatBytes(value: number | null | undefined): string {
   return `${size >= 10 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
 }
 
+// formatMs renders a latency in the DESIGN.md grammar: whole milliseconds
+// below one second (740ms), seconds with two decimals from one second up
+// (1.00s, 2.81s). The unit follows the rounded value, so 999.6 ms reads 1.00s
+// and never 1000ms.
 export function formatMs(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms)) return DASH;
-  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
-  return `${Math.round(ms)}ms`;
+  const rounded = Math.round(ms);
+  if (Math.abs(rounded) >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${rounded}ms`;
 }
 
 // formatUSD is the one dollar spelling, in the DESIGN.md grammar. A whole
@@ -93,8 +98,20 @@ export function formatUSD(dollars: number | undefined): string | null {
 }
 
 // formatNanoUSD renders the gateway's exact nano-USD cost unit as dollars.
+// It is the one cost spelling (DESIGN.md costs): a dollar amount keeps cents
+// ($1.20, $15), and a cost below a dollar keeps three significant digits with
+// trailing zeros dropped ($0.22, $0.0197, $0.017, $0.000685). A price keeps
+// formatUSD, which holds the exact digits a catalog published.
 export function formatNanoUSD(nanoUSD: number | undefined): string {
-  return formatUSD(Number(nanoUSD) / 1_000_000_000) ?? DASH;
+  const dollars = Number(nanoUSD) / 1_000_000_000;
+  if (nanoUSD === undefined || !Number.isFinite(dollars)) return DASH;
+  const magnitude = Math.abs(dollars);
+  if (magnitude === 0 || magnitude >= 1) return formatUSD(dollars) ?? DASH;
+  const decimals = Math.min(12, 2 - Math.floor(Math.log10(magnitude)));
+  const [whole, fraction = ""] = magnitude.toFixed(decimals).split(".");
+  const digits = fraction.replace(/0+$/, "");
+  const sign = dollars < 0 ? "-" : "";
+  return digits ? `${sign}$${whole}.${digits.padEnd(2, "0")}` : `${sign}$${whole}`;
 }
 
 function parsePrice(value: string | undefined): number | undefined {
@@ -140,6 +157,97 @@ export function formatPricePair(
   const output = formatPricePerM(completion);
   if (input === null && output === null) return null;
   return `${input ?? DASH} / M in · ${output ?? DASH} / M out`;
+}
+
+// formatPriceLine is the one price cell (DESIGN.md prices). When the catalog
+// published both sides, it reads "$0.22 / M in · $0.88 / M out", or "Free"
+// when both sides are 0. When either side is unknown, the whole line is the
+// dash: an unknown side is never $0, and a cell never mixes "— / M out" into
+// the grammar.
+export function formatPriceLine(prompt: string | undefined, completion: string | undefined): string {
+  const input = parsePrice(prompt);
+  const output = parsePrice(completion);
+  if (input === undefined || output === undefined) return DASH;
+  if (input === 0 && output === 0) return "Free";
+  return formatPricePair(prompt, completion) ?? DASH;
+}
+
+// ---- Chart axes ----
+
+// AxisUnit names the one formatter grammar an axis speaks: a count (requests
+// or tokens, compact above 10k), a latency in milliseconds, or a cost in the
+// gateway's nano-USD unit.
+export type AxisUnit = "count" | "ms" | "nanoUSD";
+
+// NiceAxis is everything a Recharts axis needs to show unique, unclipped
+// labels: pass domain, ticks, tickFormatter={format}, and width.
+export type NiceAxis = {
+  domain: [number, number];
+  ticks: number[];
+  format: (value: number) => string;
+  width: number;
+};
+
+// A tick label is 11 px Geist Mono (components/ui/Chart.tsx), about 6.6 px
+// per character, plus the gap between the label and the plot.
+const AXIS_CHAR_PX = 6.6;
+const AXIS_GAP_PX = 10;
+const NANO = 1_000_000_000;
+
+// niceStep rounds a raw step up to 1, 2, or 5 times a power of ten, and never
+// below the unit's least step: one request, one token, one millisecond, one
+// nano-dollar.
+function niceStep(raw: number): number {
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const mantissa = raw / power;
+  const nice = mantissa <= 1 ? 1 : mantissa <= 2 ? 2 : mantissa <= 5 ? 5 : 10;
+  return Math.max(1, nice * power);
+}
+
+// decimalsFor is the least number of decimals that keeps two values one step
+// apart distinct once they are divided by the axis scale.
+function decimalsFor(step: number, scale: number): number {
+  return Math.max(0, Math.ceil(-Math.log10(step / scale) - 1e-9));
+}
+
+function axisFormat(unit: AxisUnit, top: number, step: number): (value: number) => string {
+  if (unit === "count") {
+    // One notation for the whole axis, chosen by its top, so a column of
+    // labels never mixes 9,000 with 10.0k.
+    const found = top >= 10_000 ? STEPS.find(([size]) => top >= size) : undefined;
+    if (!found) return (value) => Math.round(value).toLocaleString("en-US");
+    const [size, suffix] = found;
+    const decimals = decimalsFor(step, size);
+    return (value) => (value === 0 ? "0" : `${(value / size).toFixed(decimals)}${suffix}`);
+  }
+  if (unit === "ms") {
+    // One precision for the whole axis: a seconds axis reads 0.00s at its
+    // foot, never a bare 0s beside 4.00s.
+    if (top < 1000) return (value) => `${Math.round(value)}ms`;
+    return (value) => `${(value / 1000).toFixed(2)}s`;
+  }
+  // A cost axis keeps cents, and below a cent step it keeps enough decimals
+  // to tell two ticks apart. A whole-dollar step drops the cents.
+  if (step % NANO === 0) return (value) => `$${(value / NANO).toLocaleString("en-US")}`;
+  const decimals = Math.max(2, decimalsFor(step, NANO));
+  return (value) => (value === 0 ? "$0" : `$${(value / NANO).toFixed(decimals)}`);
+}
+
+// niceAxis lays out a value axis from zero to a nice top at or above max,
+// in about count steps. Given only a formatter, Recharts picks its own tick
+// values, and two of them can round to one label (0.2 ms and 0.4 ms both
+// read 0ms). niceAxis picks the values too: whole units, a 1-2-5 step, and
+// one notation per axis, so every label is distinct. Its width fits the
+// longest label, so no label is clipped.
+export function niceAxis(max: number | null | undefined, unit: AxisUnit, count = 4): NiceAxis {
+  const peak = max !== null && max !== undefined && Number.isFinite(max) && max > 0 ? max : 0;
+  const step = niceStep(peak > 0 ? peak / Math.max(1, count) : 1);
+  const top = Math.max(step, Math.ceil(peak / step) * step);
+  const ticks: number[] = [];
+  for (let index = 0; index * step <= top; index++) ticks.push(index * step);
+  const format = axisFormat(unit, top, step);
+  const longest = Math.max(...ticks.map((tick) => format(tick).length));
+  return { domain: [0, top], ticks, format, width: Math.ceil(longest * AXIS_CHAR_PX) + AXIS_GAP_PX };
 }
 
 // formatWindow names a rate-limit window the way a person would say it. Both

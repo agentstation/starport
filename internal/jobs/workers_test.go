@@ -2,6 +2,7 @@ package jobs_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"testing"
 	"testing/synctest"
@@ -116,4 +117,69 @@ func TestNativeWorkerDeadlineRetainsUncertainty(t *testing.T) {
 		require.Nil(t, stored.Measurement)
 		require.False(t, stored.Accounted())
 	})
+}
+
+// TestNativeOwnerDeadlineSeparatesActiveFromLostDispatch reads one unconfirmed
+// native job while its worker holds the provider call, and again from a second
+// service after that worker ended with no answer. Both reads keep the
+// evidence requirement. Only the stored owner deadline tells them apart.
+func TestNativeOwnerDeadlineSeparatesActiveFromLostDispatch(t *testing.T) {
+	_, records, assets, _ := newAssetService(t)
+	start := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	at := func(now time.Time) jobs.ServiceOption { return jobs.WithClock(func() time.Time { return now }) }
+	owner, err := jobs.NewService(records, jobs.WithAssetStore(assets), jobs.WithWorkers(1, time.Minute), at(start))
+	require.NoError(t, err)
+	runner := waitingNativeFixture()
+	job, err := owner.SubmitBackground(t.Context(), open(runner), submissionFor(accountA))
+	require.NoError(t, err)
+	<-runner.dispatched
+
+	active, err := owner.Get(t.Context(), accountA, job.ID)
+	require.NoError(t, err)
+	require.True(t, active.SubmissionPending)
+	// The worker limit plus the 30-second bound on the detached answer write.
+	require.Equal(t, start.Add(time.Minute+30*time.Second), active.OwnerDeadline)
+	require.Equal(t, jobs.OwnerDeadlineNotReached, owner.OwnerDeadlineStatus(active))
+	activeView, err := owner.InspectReconciliation(t.Context(), accountA, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, "evidence_required", activeView.Status)
+	require.Equal(t, jobs.OwnerDeadlineNotReached, activeView.OwnerDeadlineStatus)
+	require.Equal(t, active.OwnerDeadline, activeView.OwnerDeadline)
+
+	// The owner goes away without an answer, as a process or replica loss does.
+	require.NoError(t, owner.Close(t.Context()))
+	require.ErrorIs(t, <-runner.completed, context.Canceled)
+
+	// Another replica shares only the stored record, and its clock reached the deadline.
+	replica, err := jobs.NewService(records, jobs.WithAssetStore(assets), at(active.OwnerDeadline))
+	require.NoError(t, err)
+	lost, err := replica.Get(t.Context(), accountA, job.ID)
+	require.NoError(t, err)
+	require.True(t, lost.SubmissionPending, "a passed deadline does not close the job")
+	require.Equal(t, active.OwnerDeadline, lost.OwnerDeadline)
+	require.Equal(t, jobs.OwnerDeadlinePassed, replica.OwnerDeadlineStatus(lost))
+	lostView, err := replica.InspectReconciliation(t.Context(), accountA, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, "evidence_required", lostView.Status)
+	require.Equal(t, jobs.OwnerDeadlinePassed, lostView.OwnerDeadlineStatus)
+	encoded, err := json.Marshal(lostView)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"owner_deadline_status":"passed"`)
+	require.Contains(t, string(encoded), `"owner_deadline_at":"2026-12-02T12:01:30Z"`)
+	require.Equal(t, 1, runner.submits)
+}
+
+// TestUnboundedSubmitStoresNoOwnerDeadline keeps the deadline a fact that a
+// worker time limit enforces. Submit runs under the caller's context alone.
+func TestUnboundedSubmitStoresNoOwnerDeadline(t *testing.T) {
+	service, records, _, _ := newAssetService(t)
+	runner := nativeFixture()
+	runner.submitErr = errors.New("response lost")
+	job, err := service.Submit(t.Context(), open(runner), submissionFor(accountA))
+	require.ErrorIs(t, err, jobs.ErrSubmissionUnconfirmed)
+	stored, err := records.Get(t.Context(), accountA, job.ID)
+	require.NoError(t, err)
+	require.True(t, stored.SubmissionPending)
+	require.True(t, stored.OwnerDeadline.IsZero())
+	require.Empty(t, service.OwnerDeadlineStatus(stored))
 }

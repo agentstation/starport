@@ -1,46 +1,38 @@
 import { Link } from "@tanstack/react-router";
 
 import { EntityLogo } from "@/components/catalog/EntityLogo";
+import { providerCredentialPill, SourcePill } from "@/components/credentials/SourcePill";
+import { termLabel } from "@/components/providers/OfferingState";
 import type { ProviderCatalogEntry, ProviderRuntimeStatus } from "@/lib/api";
 import { formatCount, formatRelativeTime, providerLabel } from "@/lib/format";
+import {
+  providerCredentialSource,
+  providerCredentialUsable,
+  providerHasCredential,
+} from "@/lib/providerCredential";
 import { cn } from "@/lib/utils";
 
 // One status vocabulary (DESIGN.md): the dot reports liveness — the health
 // rollup is the card's single always-present status, and the same badge
 // leads the detail header, so the two screens agree. The credential pill is
-// lifecycle and appears only when the credential needs attention: a healthy
-// card states its status exactly once.
-const CREDENTIAL_TONES: Record<string, string> = {
-  ready: "bg-success-tint text-success",
-  not_configured: "bg-bg-raised text-text-3",
-  refreshing: "bg-info-tint text-text-2",
-  denied: "bg-error-tint text-error",
-  invalid: "bg-error-tint text-error",
-  unavailable: "bg-warning-tint text-warning",
-};
-
-export function CredentialPill({
-  credential,
-}: {
-  credential: ProviderRuntimeStatus["operator_credential"];
-}) {
-  const state = credential?.state ?? "unknown";
-  const label =
-    state === "not_configured" ? "no credential" : state.replaceAll("_", " ");
+// lifecycle and appears only when the environment credential is not the
+// one that pays: a credential that needs attention, a shared credential
+// that pays in its place, or a state the console could not read. A card
+// that a usable environment credential pays states its status exactly once.
+export function CredentialPill({ status }: { status: ProviderRuntimeStatus }) {
+  const credential = status.operator_credential;
+  const { label, tone, title } = providerCredentialPill(status);
   return (
-    <span
+    <SourcePill
+      label={label}
+      tone={tone}
       title={
-        credential?.updated_at
-          ? `environment credential · updated ${formatRelativeTime(credential.updated_at)}`
-          : "environment credential"
+        title ??
+        (credential?.updated_at
+          ? `Environment credential · updated ${formatRelativeTime(credential.updated_at)}`
+          : "Environment credential")
       }
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-xs px-1.5 text-xs font-medium",
-        CREDENTIAL_TONES[state] ?? "bg-bg-raised text-text-3",
-      )}
-    >
-      {label}
-    </span>
+    />
   );
 }
 
@@ -60,7 +52,11 @@ export type ProviderHealth = {
     | "unreachable"
     | "unavailable"
     | "down"
-    | "no_models";
+    | "no_models"
+    // not_checked is never providerHealth's verdict: a page that knows no
+    // credential exists for the provider shows it in place of a liveness
+    // claim that no request tested.
+    | "not_checked";
   label: string;
 };
 
@@ -109,7 +105,21 @@ const HEALTH_DOTS: Record<ProviderHealth["state"], string> = {
   unavailable: "bg-error",
   down: "bg-error",
   no_models: "bg-text-4",
+  not_checked: "bg-text-4",
 };
+
+export const NOT_CHECKED_HEALTH: ProviderHealth = {
+  state: "not_checked",
+  label: "not checked",
+};
+
+// providerListHealth is the verdict a page leads with when it holds the
+// runtime status alone. Only when no credential exists did no request test
+// a circuit, so the page says not checked in place of a liveness claim. An
+// unread shared plane claims nothing either way.
+export function providerListHealth(status: ProviderRuntimeStatus): ProviderHealth {
+  return providerHasCredential(status) === false ? NOT_CHECKED_HEALTH : providerHealth(status);
+}
 
 export function HealthBadge({ health }: { health: ProviderHealth }) {
   return (
@@ -153,7 +163,8 @@ export function ProviderCard({
   const credential = status.operator_credential;
   const offerings = status.offerings ?? [];
   const available = availableOfferings(offerings);
-  const health = providerHealth(status);
+  const health = providerListHealth(status);
+  const showCredentialPill = providerCredentialSource(status) !== "operator";
   const description = entry?.description;
   const credentialReason =
     credential &&
@@ -203,7 +214,7 @@ export function ProviderCard({
       )}
       {(credentialReason || adapterReason) && (
         <p className="text-xs text-text-3">
-          {(credentialReason || adapterReason || "").replaceAll("_", " ")}
+          {termLabel(credentialReason || adapterReason || undefined)}
         </p>
       )}
       <div className="flex items-center gap-3 text-xs text-text-3">
@@ -211,7 +222,7 @@ export function ProviderCard({
           {formatCount(available)} of {formatCount(offerings.length)} models
           available
         </span>
-        {!credential?.usable && <CredentialPill credential={credential} />}
+        {showCredentialPill && <CredentialPill status={status} />}
       </div>
     </Link>
   );
@@ -256,7 +267,7 @@ export function CatalogProviderCard({ entry }: { entry: ProviderCatalogEntry }) 
 // Credentialed providers sort first: a usable credential ranks above a
 // configured-but-broken one, which ranks above no credential at all.
 export function credentialRank(status: ProviderRuntimeStatus): number {
-  if (status.operator_credential?.usable) return 0;
+  if (providerCredentialUsable(status) === true) return 0;
   if (status.operator_credential?.state === "not_configured") return 2;
   return 1;
 }

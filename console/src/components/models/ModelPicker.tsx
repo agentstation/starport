@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { INPUT_CLASS } from "@/components/ui/Form";
+import { QueryError } from "@/components/ui/QueryError";
 import { TokenInput } from "@/components/ui/TokenInput";
 import { queries } from "@/lib/queries";
 import { chattableModels } from "@/lib/modelFilter";
@@ -34,22 +35,44 @@ export function ModelMultiPicker({
   id?: string;
   "aria-label"?: string;
 }) {
-  const models = useQuery({ ...queries.models() });
+  const models = useModels();
   const ids = useMemo(
     () => chattableModels(models.data ?? []).map((model) => model.id),
     [models.data],
   );
   const suggest = useCallback((draft: string) => matchModelIds(ids, draft), [ids]);
   return (
-    <TokenInput
-      id={id}
-      values={values}
-      onChange={onChange}
-      placeholder={placeholder}
-      suggest={suggest}
-      aria-label={ariaLabel}
+    <>
+      <TokenInput
+        id={id}
+        values={values}
+        onChange={onChange}
+        placeholder={placeholder}
+        suggest={suggest}
+        aria-label={ariaLabel}
+      />
+      <CatalogFailure models={models} />
+    </>
+  );
+}
+
+// CatalogFailure says the catalog did not load, below the input and outside
+// its listbox, so a picker with no suggestions never reads as a catalog with
+// no match. An ID still commits without the catalog, so the form stays open.
+function CatalogFailure({ models }: { models: ReturnType<typeof useModels> }) {
+  if (!models.isError || models.data !== undefined) return null;
+  return (
+    <QueryError
+      variant="inline"
+      what="the model catalog"
+      error={models.error}
+      onRetry={() => void models.refetch()}
     />
   );
+}
+
+function useModels() {
+  return useQuery({ ...queries.models() });
 }
 
 // ModelPicker is a combobox over the live model catalog: a mono text
@@ -70,9 +93,7 @@ export function ModelPicker({
   const [cursor, setCursor] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const models = useQuery({
-    ...queries.models(),
-  });
+  const models = useModels();
 
   const suggestions = useMemo(
     () => matchModelIds(chattableModels(models.data ?? []).map((model) => model.id), value),
@@ -112,7 +133,7 @@ export function ModelPicker({
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative flex flex-col gap-1.5">
       <input
         id={id}
         type="text"
@@ -132,6 +153,7 @@ export function ModelPicker({
         onKeyDown={onKeyDown}
         className={cn(INPUT_CLASS, "w-full font-mono")}
       />
+      <CatalogFailure models={models} />
       {open && suggestions.length > 0 && (
         <ul
           role="listbox"

@@ -105,18 +105,22 @@ A `filename` field in the part replaces the stored file name. An unknown file ID
      && cmp notes.txt notes.out && echo "same bytes"
    ```
 
-3. Delete the file, then read it again:
+3. Delete the file, then read it again. The block prints `true` two times when the delete succeeded and the read returns `404` with `not_found_error`. It prints `false` or an error, and returns a nonzero status, for each other result:
 
    ```bash
-   test -n "$FILE_ID" && curl --fail-with-body -X DELETE \
+   rm -f deleted.json missing.json
+   test -n "$FILE_ID" && curl --fail-with-body -sS -o deleted.json -X DELETE \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      "$STARPORT_URL/v1/files/$FILE_ID" \
-     && curl --silent \
-     -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/files/$FILE_ID"
+     && jq -e '.deleted == true' deleted.json \
+     && STATUS=$(curl -sS -o missing.json -w '%{http_code}' \
+       -H "Authorization: Bearer $STARPORT_API_KEY" \
+       "$STARPORT_URL/v1/files/$FILE_ID") \
+     && echo "HTTP $STATUS" && [ "$STATUS" = 404 ] \
+     && jq -e '.error.type == "not_found_error"' missing.json
    ```
 
-**Expected result:** Step 1 shows an ID that starts with `file-`. Step 2 shows `same bytes`. Step 3 returns `"deleted": true`, then `{"error":{"message":"No such File object","type":"not_found_error"}}`. These steps do not call a provider.
+**Expected result:** Step 1 shows an ID that starts with `file-`. Step 2 shows `same bytes`. Step 3 prints `true`, `HTTP 404`, and `true`. The read returns `{"error":{"message":"No such File object","type":"not_found_error"}}`. These steps do not call a provider.
 
 **If it fails:**
 

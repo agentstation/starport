@@ -159,7 +159,12 @@ async function buildClient() {
   if (outputs.filter((item) => item.type === "chunk").length !== 1) {
     throw new Error("the docs client build split into more than one script");
   }
-  return { files, script, stylesheet };
+  // The pages share the console's icon. It goes into the docs tree beside
+  // the stylesheet, so a page opened from disk finds it too.
+  const iconSource = readFileSync(path.join(consoleDir, "src", "favicon.svg"));
+  const icon = `assets/favicon-${sha256(iconSource).slice(0, 8)}.svg`;
+  files.set(icon, iconSource);
+  return { files, script, stylesheet, icon };
 }
 
 function repositoryUrl(ref) {
@@ -198,7 +203,7 @@ async function main() {
       .filter((file) => file.endsWith(".md"))
       .map((file) => ({ path: file, text: readFileSync(path.join(repoRoot, file), "utf8") })),
     facts,
-    assets: { script: client.script, stylesheet: client.stylesheet },
+    assets: { script: client.script, stylesheet: client.stylesheet, icon: client.icon },
     repositoryUrl: repositoryUrl(ref),
   });
 

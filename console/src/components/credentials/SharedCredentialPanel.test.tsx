@@ -133,17 +133,17 @@ test("reads a missing credential as a state, not a failure", async () => {
 test("creates with every account as the unasked default", async () => {
   const { client } = mount();
   await openApplyModal();
-  await waitFor(() => expect(screen.getByLabelText("api_key")).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText(/^API key/)).toBeTruthy());
 
   expect(
     (screen.getByRole("radio", { name: /Every account/ }) as HTMLInputElement)
       .checked,
   ).toBe(true);
 
-  fireEvent.change(screen.getByLabelText("api_key"), {
+  fireEvent.change(screen.getByLabelText(/^API key/), {
     target: { value: "placeholder-value" },
   });
-  fireEvent.change(screen.getByLabelText("base_url"), {
+  fireEvent.change(screen.getByLabelText(/^Base URL/), {
     target: { value: "https://example.invalid" },
   });
   fireEvent.click(screen.getByText("Apply credential"));
@@ -185,7 +185,7 @@ test("creates with every account as the unasked default", async () => {
 test("creates a granted credential with the chosen accounts", async () => {
   mount();
   await openApplyModal();
-  await waitFor(() => expect(screen.getByLabelText("api_key")).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText(/^API key/)).toBeTruthy());
 
   fireEvent.click(screen.getByRole("radio", { name: /Only granted accounts/ }));
   await waitFor(() =>
@@ -195,7 +195,7 @@ test("creates a granted credential with the chosen accounts", async () => {
   fireEvent.change(screen.getByLabelText("Label"), {
     target: { value: "team-a" },
   });
-  fireEvent.change(screen.getByLabelText("api_key"), {
+  fireEvent.change(screen.getByLabelText(/^API key/), {
     target: { value: "placeholder-value" },
   });
   fireEvent.click(screen.getByText("Apply credential"));
@@ -219,9 +219,9 @@ test("creates a granted credential with the chosen accounts", async () => {
 test("refuses to submit configuration with no secret", async () => {
   mount();
   await openApplyModal();
-  await waitFor(() => expect(screen.getByLabelText("base_url")).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText(/^Base URL/)).toBeTruthy());
 
-  fireEvent.change(screen.getByLabelText("base_url"), {
+  fireEvent.change(screen.getByLabelText(/^Base URL/), {
     target: { value: "https://example.invalid" },
   });
 

@@ -173,7 +173,7 @@ func NewControllers(cfg Config) *Controllers {
 		Accounts:           NewAccountsController(cfg.Accounts, cfg.APIKeys, cfg.Templates, cfg.Usage),
 		AccountTemplates:   NewAccountTemplatesController(cfg.Templates),
 		Members:            NewMembersController(cfg.Identity, cfg.Usage),
-		ProviderOperations: NewProviderOperationsController(cfg.ProviderOperations),
+		ProviderOperations: NewProviderOperationsController(cfg.ProviderOperations, cfg.ProviderKeys),
 		Catalog:            NewCatalogController(cfg.Catalog),
 		Configuration:      NewConfigurationController(cfg.Configuration),
 		Discovery:          NewDiscoveryController(cfg.DiscoveryRegistry, cfg.DiscoveryViewer),

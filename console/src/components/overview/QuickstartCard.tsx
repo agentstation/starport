@@ -1,6 +1,6 @@
 import { code as highlighter } from "@streamdown/code";
 import type { HighlightResult } from "@streamdown/code";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import { Card, CardTitle } from "@/components/ui/Card";
 import { CopyButton } from "@/components/ui/CopyButton";
@@ -99,6 +99,58 @@ function Highlighted({ snippet }: { snippet: Snippet }) {
   );
 }
 
+// useMoreToRight reports whether a scroll box hides content past its right
+// edge. It rechecks on scroll and when the box or its content resizes.
+function useMoreToRight(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (box === null) return;
+    const check = () => setMore(box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    check();
+    box.addEventListener("scroll", check, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    observer?.observe(box);
+    if (box.firstElementChild) observer?.observe(box.firstElementChild);
+    return () => {
+      box.removeEventListener("scroll", check);
+      observer?.disconnect();
+    };
+  }, [ref]);
+  return more;
+}
+
+// SnippetFrame holds one snippet. A line wider than the card scrolls inside
+// the frame, and a fade on the right edge says there is more to read until
+// the reader reaches the end. The frame is a labeled, focusable region, so a
+// keyboard reader can scroll it with the arrow keys.
+function SnippetFrame({ snippet }: { snippet: Snippet }) {
+  const ref = useRef<HTMLPreElement | null>(null);
+  const more = useMoreToRight(ref);
+  return (
+    <div className="relative min-w-0 rounded-sm border border-border-1 bg-bg-canvas">
+      <pre
+        ref={ref}
+        tabIndex={0}
+        role="region"
+        aria-label={`${snippet.name} snippet`}
+        className="overflow-x-auto rounded-sm p-3 font-mono text-xs leading-4 text-text-2"
+      >
+        <code data-testid={`snippet-${snippet.name}`}>
+          <Highlighted snippet={snippet} />
+        </code>
+      </pre>
+      {more && (
+        <span
+          aria-hidden="true"
+          data-testid="snippet-more"
+          className="pointer-events-none absolute inset-y-0 right-0 w-10 rounded-r-sm bg-linear-to-l from-bg-canvas to-transparent"
+        />
+      )}
+    </div>
+  );
+}
+
 // QuickstartCard shows drop-in client snippets with language tabs. The
 // card, the tab panel, and the snippet frame all carry min-w-0: a grid
 // item keeps its content's minimum width by default, so without it the
@@ -130,13 +182,7 @@ export function QuickstartCard() {
         </div>
         {all.map((snippet) => (
           <TabsContent key={snippet.name} value={snippet.name} className="min-w-0">
-            <div className="min-w-0 rounded-sm border border-border-1 bg-bg-canvas">
-              <pre className="overflow-x-auto p-3 font-mono text-xs leading-4 text-text-2">
-                <code data-testid={`snippet-${snippet.name}`}>
-                  <Highlighted snippet={snippet} />
-                </code>
-              </pre>
-            </div>
+            <SnippetFrame snippet={snippet} />
           </TabsContent>
         ))}
       </Tabs>

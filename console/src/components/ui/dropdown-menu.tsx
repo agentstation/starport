@@ -65,7 +65,7 @@ function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        "px-1.5 py-1 text-2xs font-medium uppercase tracking-caps text-text-4 data-inset:pl-7",
+        "px-1.5 py-1 text-2xs font-medium uppercase tracking-caps text-text-3 data-inset:pl-7",
         className
       )}
       {...props}
@@ -241,7 +241,7 @@ function DropdownMenuShortcut({
     <span
       data-slot="dropdown-menu-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-text-4 group-focus/dropdown-menu-item:text-text-1",
+        "ml-auto text-xs tracking-widest text-text-3 group-focus/dropdown-menu-item:text-text-1",
         className
       )}
       {...props}

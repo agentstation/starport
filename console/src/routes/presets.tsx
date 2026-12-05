@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 
 import { ModelMultiPicker, ModelPicker } from "@/components/models/ModelPicker";
 import { TokenInput } from "@/components/ui/TokenInput";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import type { RowData, TableFeatures } from "@tanstack/react-table";
 import { Empty } from "@/components/ui/Empty";
@@ -13,6 +14,8 @@ import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -68,7 +71,7 @@ function RoutingPills({
       parts.push(`≤${formatUSD(Number(provider.max_completion_price_per_1m)) ?? "—"} / M out`);
     if (provider.allow_fallbacks === false) parts.push("no fallbacks");
   }
-  if (parts.length === 0) return <span className="text-text-4">—</span>;
+  if (parts.length === 0) return <span className="text-text-3">—</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {parts.map((part) => (
@@ -442,7 +445,7 @@ function EditorModal({
                 type="checkbox"
                 checked={draft.allowFallbacks}
                 onChange={(event) => patch({ allowFallbacks: event.target.checked })}
-                className="mt-0.5 accent-(--accent)"
+                className="mt-0.5"
               />
               <span>Allow fallbacks beyond the ordered providers</span>
             </label>
@@ -528,14 +531,14 @@ export function revisionChanges(revision: Preset, previous?: Preset): RevisionCh
 
 function RevisionChanges({ revision, previous }: { revision: Preset; previous?: Preset }) {
   const changes = revisionChanges(revision, previous);
-  if (changes.length === 0) return <span className="text-text-4">no field changed</span>;
+  if (changes.length === 0) return <span className="text-text-3">no field changed</span>;
   return (
     <ul className="flex flex-col gap-0.5">
       {changes.map((change) => (
         <li key={change.field} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <span className="text-text-2">{change.field}</span>
           {previous && (
-            <span className="font-mono text-text-4 line-through">{change.from}</span>
+            <span className="font-mono text-text-3 line-through">{change.from}</span>
           )}
           <span className="font-mono text-text-1">{change.to}</span>
         </li>
@@ -583,67 +586,65 @@ function HistoryModal({
   let body: ReactNode;
   if (history.error) {
     body = (
-      <p className="text-sm text-text-3">
-        Failed to load history: {history.error.message}
-      </p>
+      <QueryError
+        what="the revision history"
+        error={history.error}
+        onRetry={() => void history.refetch()}
+        variant="inline"
+      />
     );
   } else if (history.isPending) {
     body = <TableSkeleton columns={5} rows={3} />;
   } else {
     const revisions = history.data ?? [];
     body = (
-      <div className="overflow-x-auto rounded-sm border border-border-1">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th className="px-3 py-2">Revision</th>
-              <th className="px-3 py-2">Changes</th>
-              <th className="px-3 py-2">Saved</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {revisions.map((revision, index) => {
-              const isHead = revision.revision === preset.revision;
-              // The list arrives newest first, so the previous revision
-              // is the next row down; the oldest row diffs against nothing.
-              const previous = revisions[index + 1];
-              return (
-                <tr
-                  key={revision.revision}
-                  className="border-b border-border-1 last:border-b-0"
-                >
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-text-1">
-                    @preset/{preset.name}@{revision.revision}
-                    {isHead && (
-                      <span className="ml-1.5 rounded-xs bg-bg-raised px-1.5 py-0.5 text-xs text-text-3">
-                        current
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-xs text-text-3">
-                    <RevisionChanges revision={revision} previous={previous} />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-text-3">
-                    <RelativeTime iso={revision.updated_at} />
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {!isHead && (
-                      <RowAction
-                        onClick={() => setRestoring(revision)}
-                        disabled={rollback.isPending || restoring !== null}
-                        aria-label={`Restore revision ${revision.revision}`}
-                      >
-                        restore
-                      </RowAction>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Table density="compact">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Revision</TableHead>
+            <TableHead>Changes</TableHead>
+            <TableHead>Saved</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {revisions.map((revision, index) => {
+            const isHead = revision.revision === preset.revision;
+            // The list arrives newest first, so the previous revision
+            // is the next row down; the oldest row diffs against nothing.
+            const previous = revisions[index + 1];
+            return (
+              <TableRow key={revision.revision}>
+                <TableCell kind="code" tone="primary" className="whitespace-nowrap">
+                  @preset/{preset.name}@{revision.revision}
+                  {isHead && (
+                    <span className="ml-1.5 rounded-xs bg-bg-raised px-1.5 py-0.5 text-xs text-text-3">
+                      current
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell kind="meta">
+                  <RevisionChanges revision={revision} previous={previous} />
+                </TableCell>
+                <TableCell kind="meta" className="whitespace-nowrap">
+                  <RelativeTime iso={revision.updated_at} />
+                </TableCell>
+                <TableCell kind="control" className="text-right">
+                  {!isHead && (
+                    <RowAction
+                      onClick={() => setRestoring(revision)}
+                      disabled={rollback.isPending || restoring !== null}
+                      aria-label={`Restore revision ${revision.revision}`}
+                    >
+                      restore
+                    </RowAction>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
     );
   }
 
@@ -826,7 +827,7 @@ const PRESET_COLUMNS = presetColumns.columns([
           @preset/{row.original.name}
         </code>
         {row.original.description && (
-          <span className="text-xs text-text-4">{row.original.description}</span>
+          <span className="text-xs text-text-3">{row.original.description}</span>
         )}
       </div>
     ),
@@ -845,7 +846,7 @@ const PRESET_COLUMNS = presetColumns.columns([
             {getValue()}
           </span>
         ) : (
-          <span className="text-text-4">{"\u2014"}</span>
+          <span className="text-text-3">{"\u2014"}</span>
         ),
     },
   ),
@@ -864,7 +865,7 @@ const PRESET_COLUMNS = presetColumns.columns([
     cell: ({ row }) => (
       <span className="text-xs text-text-3">
         {samplingSummary(row.original.config) || (
-          <span className="text-text-4">{"\u2014"}</span>
+          <span className="text-text-3">{"\u2014"}</span>
         )}
       </span>
     ),
@@ -888,22 +889,20 @@ const PRESET_COLUMNS = presetColumns.columns([
       return (
         <div className="flex items-center justify-end gap-1">
           <RowAction onClick={() => presetsMeta(table).select(preset.name)}>edit</RowAction>
-          <button
-            type="button"
+          <IconButton
             onClick={() => presetsMeta(table).history(preset)}
-            aria-label={`History of ${preset.name}`}
-            className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-2"
+            label={`History of ${preset.name}`}
+            variant="ghost"
           >
             <History className="size-3.5" />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
             onClick={() => presetsMeta(table).remove(preset)}
-            aria-label={`Delete ${preset.name}`}
-            className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error"
+            label={`Delete ${preset.name}`}
+            variant="destructive"
           >
             <Trash2 className="size-3.5" />
-          </button>
+          </IconButton>
         </div>
       );
     },
@@ -957,9 +956,11 @@ function PresetsPage() {
       );
     } else {
       body = (
-        <p className="text-base text-text-3">
-          Failed to load presets: {presets.error.message}
-        </p>
+        <QueryError
+          what="presets"
+          error={presets.error}
+          onRetry={() => void presets.refetch()}
+        />
       );
     }
   } else if (presets.isPending) {

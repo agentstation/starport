@@ -2,24 +2,32 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { Card, CardTitle } from "@/components/ui/Card";
-import { LoadFailed } from "@/components/ui/LoadFailed";
+import { QueryError } from "@/components/ui/QueryError";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { ApiError, type Model, type ProviderRuntimeStatus } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { servingProviderCounts } from "@/lib/modelFilter";
+import { providerCredentialUsable, providerHasCredential } from "@/lib/providerCredential";
 import { queries } from "@/lib/queries";
+
+// UNKNOWN_COUNT explains a count the console cannot give, because the
+// gateway could not read the shared credentials.
+const UNKNOWN_COUNT =
+  "The gateway could not read the shared credentials, so this count is not known.";
 
 // A count is a control: hover or click lists the providers it counts, and
 // each name links to the provider page. The trigger is a button, so a
 // keyboard reaches the list, and the popover reads the button as its name.
+// A count the console cannot give (providers undefined) shows a dash, and
+// its popover says why.
 function Count({
   label,
   providers,
   empty,
 }: {
   label: string;
-  providers: string[];
+  providers: string[] | undefined;
   empty: string;
 }) {
   const id = label.toLowerCase();
@@ -38,7 +46,7 @@ function Count({
       >
         <span className="text-xs text-text-3">{label}</span>
         <span className="font-mono text-xl font-medium tabular-nums text-text-1">
-          {providers.length}
+          {providers === undefined ? "\u2014" : providers.length}
         </span>
       </PopoverTrigger>
       <PopoverContent
@@ -46,7 +54,9 @@ function Count({
         aria-label={`${label} providers`}
         className="max-h-80 w-56 overflow-y-auto"
       >
-        {providers.length === 0 ? (
+        {providers === undefined ? (
+          <p className="text-xs text-text-3">{UNKNOWN_COUNT}</p>
+        ) : providers.length === 0 ? (
           <p className="text-xs text-text-3">{empty}</p>
         ) : (
           <ul data-testid={`count-${id}-list`} className="flex flex-col gap-0.5">
@@ -68,15 +78,13 @@ function Count({
   );
 }
 
-// configured reports a provider that holds a credential, usable or not. A
-// provider that reports no credential at all is not credentialed, so
-// "Credentialed" minus "Usable" always equals the rows the blocked list
-// names.
-function configured(provider: ProviderRuntimeStatus): boolean {
-  return (
-    provider.operator_credential !== undefined &&
-    provider.operator_credential.state !== "not_configured"
-  );
+// configured reports a provider that holds a credential, usable or not: an
+// environment credential in any state, or a stored shared one
+// (providerHasCredential). A provider that reports no credential at all is
+// not credentialed, so "Credentialed" minus "Usable" always equals the rows
+// the blocked list names. It is undefined when the console cannot tell.
+function configured(provider: ProviderRuntimeStatus): boolean | undefined {
+  return providerHasCredential(provider);
 }
 
 // catalogProviders lists the providers that serve at least one catalog
@@ -86,30 +94,34 @@ export function catalogProviders(models: Model[]): Set<string> {
   return new Set(servingProviderCounts(models).map(({ provider }) => provider));
 }
 
-// usable reports a provider that can answer a request: its credential is
-// usable and the catalog lists a model it serves. Without the catalog (a
-// read that failed) the credential alone decides.
-function usable(provider: ProviderRuntimeStatus, served: Set<string> | undefined): boolean {
-  return (
-    provider.operator_credential?.usable === true &&
-    (served === undefined || served.has(provider.provider_id))
-  );
+// usable reports a provider that can answer a request: a credential pays it
+// (providerCredentialUsable) and the catalog lists a model it serves.
+// Without the catalog (a read that failed) the credential alone decides. It
+// is undefined when the console cannot tell if a credential pays.
+function usable(
+  provider: ProviderRuntimeStatus,
+  served: Set<string> | undefined,
+): boolean | undefined {
+  const paid = providerCredentialUsable(provider);
+  if (paid === undefined) return undefined;
+  return paid && (served === undefined || served.has(provider.provider_id));
 }
 
 // credentialBlocked keeps the providers that hold a credential but cannot
 // answer: a credential the gateway cannot use, or a usable one for a
 // provider that serves no catalog model. "Credentialed 2, Usable 1" alone
 // leaves the reader to open every provider page to find the one that is
-// blocked, so the card names it and says why in the same breath.
+// blocked, so the card names it and says why in the same breath. A provider
+// whose credential the console cannot judge is not named as blocked.
 export function credentialBlocked(
   providers: ProviderRuntimeStatus[],
   served?: Set<string>,
 ): Array<{ providerId: string; reason: string }> {
   return providers
-    .filter((provider) => configured(provider) && !usable(provider, served))
+    .filter((provider) => configured(provider) === true && usable(provider, served) === false)
     .map((provider) => {
       const credential = provider.operator_credential;
-      if (credential?.usable) {
+      if (providerCredentialUsable(provider)) {
         return { providerId: provider.provider_id, reason: "serves no catalog models" };
       }
       const code = credential?.reason || credential?.state || "unusable";
@@ -120,6 +132,18 @@ export function credentialBlocked(
 
 function ids(providers: ProviderRuntimeStatus[]): string[] {
   return providers.map((provider) => provider.provider_id).sort((a, b) => a.localeCompare(b));
+}
+
+// knownIds lists the providers a test keeps, or undefined when the test
+// cannot judge any one of them: a count that misses one provider would
+// state a number the console does not know.
+function knownIds(
+  providers: ProviderRuntimeStatus[],
+  test: (provider: ProviderRuntimeStatus) => boolean | undefined,
+): string[] | undefined {
+  const verdicts = providers.map((provider) => test(provider));
+  if (verdicts.includes(undefined)) return undefined;
+  return ids(providers.filter((_, index) => verdicts[index]));
 }
 
 // ProvidersCard summarizes provider credential posture and what it buys:
@@ -144,7 +168,8 @@ export function ProvidersCard() {
       );
     }
     return (
-      <LoadFailed
+      <QueryError
+        variant="inline"
         what="provider status"
         error={status.error}
         onRetry={() => void status.refetch()}
@@ -154,16 +179,18 @@ export function ProvidersCard() {
 
   const providers = status.data?.providers ?? [];
   const known = ids(providers);
-  const credentialed = ids(providers.filter(configured));
+  const credentialed = knownIds(providers, configured);
   const catalog = models.data;
   const served = catalog ? catalogProviders(catalog) : undefined;
-  const answering = providers.filter((provider) => usable(provider, served));
-  const usableIds = ids(answering);
+  const usableIds = knownIds(providers, (provider) => usable(provider, served));
   const blocked = credentialBlocked(providers, served);
   const answeringIds = new Set(usableIds);
-  const routable = catalog?.filter((model) =>
-    (model.offerings ?? []).some((offering) => answeringIds.has(offering.provider)),
-  ).length;
+  const routable =
+    usableIds === undefined
+      ? undefined
+      : catalog?.filter((model) =>
+          (model.offerings ?? []).some((offering) => answeringIds.has(offering.provider)),
+        ).length;
   return (
     <Card>
       <CardTitle>Providers</CardTitle>

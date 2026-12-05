@@ -77,7 +77,7 @@ function ProviderChecklist({
 }) {
   if (providers.length === 0) {
     return (
-      <p className="pl-6 text-xs text-text-4">
+      <p className="pl-6 text-xs text-text-3">
         No providers are in the catalog yet.
       </p>
     );
@@ -148,7 +148,7 @@ function ModelNarrowing({
         />
         Only specific models
         {!narrowed && (
-          <span className="text-text-4">— every model is granted</span>
+          <span className="text-text-3">— every model is granted</span>
         )}
       </label>
       {narrowed && (
@@ -178,7 +178,7 @@ function ModelNarrowing({
               </label>
             ))}
             {shown.length === 0 && (
-              <p className="text-xs text-text-4">
+              <p className="text-xs text-text-3">
                 {models.length === 0
                   ? "The catalog lists no models for this provider."
                   : "No model matches the filter."}
@@ -186,7 +186,7 @@ function ModelNarrowing({
             )}
           </div>
           {chosen.length === 0 && (
-            <p className="text-xs text-text-4">
+            <p className="text-xs text-text-3">
               Choose at least one model, or grant every model.
             </p>
           )}
@@ -321,7 +321,7 @@ export function AccountPolicyPanel({
           />
           <span>
             For every provider
-            <span className="block text-xs text-text-4">
+            <span className="block text-xs text-text-3">
               The account may store its own credential on any provider.
             </span>
           </span>
@@ -338,7 +338,7 @@ export function AccountPolicyPanel({
           />
           <span>
             Only for selected providers
-            <span className="block text-xs text-text-4">
+            <span className="block text-xs text-text-3">
               Storing a credential on any other provider is refused.
             </span>
           </span>
@@ -352,7 +352,7 @@ export function AccountPolicyPanel({
           />
         )}
         {byokInvalid && (
-          <p className="pl-6 text-xs text-text-4">
+          <p className="pl-6 text-xs text-text-3">
             Choose at least one provider, or pick another rule.
           </p>
         )}
@@ -366,7 +366,7 @@ export function AccountPolicyPanel({
           />
           <span>
             Not at all
-            <span className="block text-xs text-text-4">
+            <span className="block text-xs text-text-3">
               The account uses only the credentials the operator provides.
             </span>
           </span>
@@ -387,7 +387,7 @@ export function AccountPolicyPanel({
           />
           <span>
             Every provider and model
-            <span className="block text-xs text-text-4">
+            <span className="block text-xs text-text-3">
               Requests route anywhere the deployment&rsquo;s catalog reaches.
             </span>
           </span>
@@ -404,7 +404,7 @@ export function AccountPolicyPanel({
           />
           <span>
             Only selected providers
-            <span className="block text-xs text-text-4">
+            <span className="block text-xs text-text-3">
               Each granted provider serves every model unless you narrow it.
             </span>
           </span>
@@ -438,7 +438,7 @@ export function AccountPolicyPanel({
                 </div>
               ))}
             {Object.keys(access.granted).length === 0 && (
-              <p className="pl-6 text-xs text-text-4">
+              <p className="pl-6 text-xs text-text-3">
                 Choose at least one provider, or grant every provider.
               </p>
             )}

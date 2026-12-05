@@ -97,6 +97,26 @@ test("falls back to initials when the fetch itself fails", async () => {
   });
 });
 
+test("draws initials with no request when the catalog says no mark exists", () => {
+  const mock = stubFetch({ ok: false });
+  render(<EntityLogo kind="authors" id="no-mark-author" name="Quiet Labs" hasMark={false} />);
+
+  // Initials on the first frame: no loading frame, and no request the logo
+  // route would answer with 404.
+  expect(screen.getByTestId("entity-initials").textContent).toBe("QL");
+  expect(mock).not.toHaveBeenCalled();
+});
+
+test("asks the logo route when the catalog says a mark exists", async () => {
+  const mock = stubFetch({ ok: true, body: "<svg viewBox='0 0 24 24' fill='red'/>" });
+  render(<EntityLogo kind="authors" id="marked-author" name="Marked" hasMark />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("entity-mark")).toBeDefined();
+  });
+  expect(mock).toHaveBeenCalledWith("/api/v1/logos/authors/marked-author.svg");
+});
+
 test("fetches each mark once across many cards", async () => {
   const mock = stubFetch({ ok: true, body: "<svg viewBox='0 0 24 24'/>" });
   render(

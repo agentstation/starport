@@ -46,12 +46,12 @@ func (s *FleetStore) AcceptedPublication(ctx context.Context) (runtime.FleetSnap
 
 // AcceptPublication selects a validated candidate under its original live acquisition grant.
 // It compares the complete candidate and accepted predecessors in the same native transaction.
+//
+// A full publication read can take longer than the maintenance lock lifetime
+// under load, and an expired lock refuses the write. Thus the read and the
+// decode occur before the lock. Under the lock, the acceptance confirms the
+// same retained publication and each precondition again before it writes.
 func (s *FleetStore) AcceptPublication(ctx context.Context, selected, expected runtime.FleetHead) error {
-	m, err := s.maintain(ctx)
-	if err != nil {
-		return err
-	}
-	defer m.finish()
 	if err := s.checkApproval(ctx); err != nil {
 		return err
 	}
@@ -64,26 +64,37 @@ func (s *FleetStore) AcceptPublication(ctx context.Context, selected, expected r
 	if selected.Identity != s.identity || (expected != (runtime.FleetHead{}) && expected.Identity != s.identity) {
 		return fleetStoreConflict("catalog acceptance belongs to another recovery identity")
 	}
-	current, encoded, err := s.readAcceptance(ctx)
+	current, _, err := s.readAcceptance(ctx)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
-	if current.Head == selected {
-		return nil
+	if settled, err := acceptanceSettled(current, selected, expected); settled || err != nil {
+		return err
 	}
-	if current.Head != expected || selected.Revision <= expected.Revision {
-		return fleetStoreConflict("the accepted catalog predecessor changed or the candidate regressed")
-	}
-	blob, ok := m.publication(selected)
-	if !ok {
-		return fleetStoreConflict("candidate publication is no longer retained")
-	}
-	snapshot, err := m.read(ctx, blob)
+	blob, snapshot, err := s.readCandidate(ctx, selected)
 	if err != nil {
 		return err
 	}
 	entry, err := fleetIndexEntry(snapshot.Publication.Generation)
 	if err != nil {
+		return err
+	}
+	m, err := s.maintain(ctx)
+	if err != nil {
+		return err
+	}
+	defer m.finish()
+	if err := s.checkApproval(ctx); err != nil {
+		return err
+	}
+	current, encoded, err := s.readAcceptance(ctx)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
+	if settled, err := acceptanceSettled(current, selected, expected); settled || err != nil {
+		return err
+	}
+	if err := m.confirmRetained(ctx, blob); err != nil {
 		return err
 	}
 	history := slices.DeleteFunc(slices.Clone(current.History), func(prior GenerationIndexEntry) bool {
@@ -114,6 +125,41 @@ func (s *FleetStore) AcceptPublication(ctx context.Context, selected, expected r
 		return err
 	}
 	return nil
+}
+
+// acceptanceSettled reports an acceptance that already selects the candidate.
+// It refuses a changed accepted predecessor or a candidate that regressed.
+func acceptanceSettled(current fleetAcceptance, selected, expected runtime.FleetHead) (bool, error) {
+	if current.Head == selected {
+		return true, nil
+	}
+	if current.Head != expected || selected.Revision <= expected.Revision {
+		return false, fleetStoreConflict("the accepted catalog predecessor changed or the candidate regressed")
+	}
+	return false, nil
+}
+
+// readCandidate reads and decodes a retained candidate publication without the
+// maintenance lock. The caller confirms the returned entry under the lock
+// before it writes anything that the decoded publication supplies.
+func (s *FleetStore) readCandidate(ctx context.Context, selected runtime.FleetHead) (fleetBlob, runtime.FleetSnapshot, error) {
+	reader := &fleetMaintenance{owner: s}
+	if err := reader.load(ctx); err != nil {
+		return fleetBlob{}, runtime.FleetSnapshot{}, err
+	}
+	blob, ok := reader.publication(selected)
+	if !ok {
+		return fleetBlob{}, runtime.FleetSnapshot{}, fleetStoreConflict("candidate publication is no longer retained")
+	}
+	snapshot, err := reader.read(ctx, blob)
+	if errors.Is(err, storage.ErrNotFound) {
+		// A collection that started after the inventory read removed the candidate.
+		return fleetBlob{}, runtime.FleetSnapshot{}, fleetStoreConflict("candidate publication is no longer retained")
+	}
+	if err != nil {
+		return fleetBlob{}, runtime.FleetSnapshot{}, err
+	}
+	return blob, snapshot, nil
 }
 
 // AcceptedHistory returns a bounded index from the same record as the accepted head.

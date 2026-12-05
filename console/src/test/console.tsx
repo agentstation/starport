@@ -4,6 +4,7 @@ import { cleanup, render } from "@testing-library/react";
 import { vi } from "vitest";
 
 import { openSession } from "@/lib/api";
+import { retryOnMountPolicy } from "@/lib/queries";
 import { createConsoleRouter } from "@/router";
 
 // A route test renders the real router at one address, with the session
@@ -76,7 +77,9 @@ export async function resetGateway() {
 // openConsole renders the router at one address and returns it, so a test can
 // read the location or navigate.
 export function openConsole(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, retryOnMount: retryOnMountPolicy } },
+  });
   const router = createConsoleRouter(
     queryClient,
     createMemoryHistory({ initialEntries: [path] }),

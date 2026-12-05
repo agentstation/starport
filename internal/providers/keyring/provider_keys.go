@@ -561,6 +561,23 @@ func (m *keyManager) ListShared(ctx context.Context) ([]*credentials.ProviderKey
 	return keys, nil
 }
 
+// SharedCredentialCounts counts each provider's shared credentials in one read
+// of the shared plane. A provider with no shared credential is absent from
+// the map, so a missing entry and a zero mean the same thing.
+func SharedCredentialCounts(ctx context.Context, keys ProviderKeys) (map[string]int, error) {
+	records, err := keys.ListShared(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int, len(records))
+	for _, record := range records {
+		if count := len(record.Shared); count > 0 {
+			counts[record.Provider] = count
+		}
+	}
+	return counts, nil
+}
+
 func indexOfSharedCredential(shared []credentials.SharedCredential, credentialID string) int {
 	for index := range shared {
 		if shared[index].ID == credentialID {

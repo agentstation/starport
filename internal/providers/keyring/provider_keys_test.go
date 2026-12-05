@@ -262,6 +262,26 @@ func TestListSharedReadsCanonicalRecord(t *testing.T) {
 	require.Len(t, keys[0].Shared, 1)
 }
 
+func TestSharedCredentialCountsCountsEachProvidersSharedPlane(t *testing.T) {
+	ctx, _, manager := newProviderCredentialFixture(t)
+	for range 2 {
+		_, err := manager.AddSharedCredential(ctx, "openai",
+			map[string]string{"api-key": "sk-shared"}, nil, SharedCredentialParams{})
+		require.NoError(t, err)
+	}
+	_, err := manager.AddSharedCredential(ctx, "anthropic",
+		map[string]string{"api-key": "sk-shared"}, nil, SharedCredentialParams{})
+	require.NoError(t, err)
+	// An account credential is BYOK, not the operator's shared plane.
+	_, err = manager.AddKey(ctx, AccountScope("account-a"), "groq",
+		map[string]string{"api-key": "sk-account"}, nil, false, 0)
+	require.NoError(t, err)
+
+	counts, err := SharedCredentialCounts(ctx, manager)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"openai": 2, "anthropic": 1}, counts)
+}
+
 func TestProviderCredentialRepositoryContract(t *testing.T) {
 	assert.Equal(t, 1, credentials.ProviderCredentialStorageSchemaVersion)
 	assert.Equal(t, "credentials:v1:scope:Kg:", credentials.ScopePrefix("*"))

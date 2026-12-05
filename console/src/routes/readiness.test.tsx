@@ -38,7 +38,7 @@ const MODELS = {
 
 const STATUS = {
   providers: [
-    { provider_id: "anthropic", operator_credential: { usable: false } },
+    { provider_id: "anthropic", operator_credential: { usable: false }, shared_credentials: 0 },
     { provider_id: "openai", operator_credential: { usable: true } },
   ],
 };
@@ -82,7 +82,7 @@ test("the model page says why chat on a model without a credential fails", async
 test("chat with no provider that can answer leads to Providers", async () => {
   gateway({
     providers: [
-      { provider_id: "anthropic", operator_credential: { usable: false } },
+      { provider_id: "anthropic", operator_credential: { usable: false }, shared_credentials: 0 },
       // A usable credential for a provider that serves no catalog model
       // answers nothing either.
       { provider_id: "ollama", operator_credential: { usable: true } },
@@ -143,4 +143,40 @@ test("compare states readiness for each model", async () => {
   const notes = screen.getAllByTestId("chat-readiness");
   const fable = notes.find((note) => within(note).queryByText(/anthropic\/claude-fable-5/));
   expect(fable?.getAttribute("data-state")).toBe("no_credential");
+});
+
+// D6. A shared credential pays a provider with no environment credential, so
+// chat keeps its composer and names the provider; a shared count the gateway
+// could not read is not a missing credential, so chat does not claim that no
+// provider can answer.
+test("chat keeps its composer when only a shared credential pays", async () => {
+  gateway({
+    providers: [
+      { provider_id: "anthropic", operator_credential: { usable: false }, shared_credentials: 1 },
+      { provider_id: "openai", operator_credential: { usable: false }, shared_credentials: 0 },
+    ],
+  });
+  openConsole("/chat?model=anthropic%2Fclaude-fable-5");
+
+  expect(await screen.findByRole("textbox", { name: "Message" })).toBeTruthy();
+  const note = await screen.findByTestId("chat-readiness");
+  await waitFor(() => expect(note.getAttribute("data-state")).toBe("ready"));
+  expect(note.textContent).toBe("Ready: Anthropic can answer chat completions with a usable credential.");
+  expect(screen.queryByRole("link", { name: "Open Providers" })).toBeNull();
+});
+
+test("chat with an unread shared plane keeps its composer and says readiness is not known", async () => {
+  gateway({
+    providers: [
+      { provider_id: "anthropic", operator_credential: { usable: false } },
+      { provider_id: "openai", operator_credential: { usable: false } },
+    ],
+  });
+  openConsole("/chat?model=anthropic%2Fclaude-fable-5");
+
+  expect(await screen.findByRole("textbox", { name: "Message" })).toBeTruthy();
+  const note = await screen.findByTestId("chat-readiness");
+  await waitFor(() => expect(note.getAttribute("data-state")).toBe("unknown"));
+  expect(note.textContent).toMatch(/could not read the shared credentials/);
+  expect(screen.queryByRole("link", { name: "Open Providers" })).toBeNull();
 });

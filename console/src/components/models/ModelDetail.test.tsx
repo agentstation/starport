@@ -79,6 +79,7 @@ const model: Model = {
 const providers: ProviderRuntimeStatus[] = [
   {
     provider_id: "groq",
+    operator_credential: { state: "ready", usable: true },
     offerings: [{ provider_model_id: "llama-3.1-8b-instant", state: "healthy" }],
   },
 ];
@@ -130,13 +131,14 @@ test("renders one row per offering with prices and provider links", () => {
   expect(screen.getByText("Groq").closest("a")?.getAttribute("href")).toBe(
     "/providers/groq",
   );
-  expect(screen.getByText("llama-3.1-8b-instant")).toBeDefined();
+  // The provider model ID keeps both ends and its full value in the title.
+  expect(screen.getByTitle("llama-3.1-8b-instant")).toBeDefined();
   // Per-million display of the per-token catalog price.
   // Prompt and completion read as the console-wide price pair.
   expect(screen.getByText("$0.05 / M in \u00b7 $0.08 / M out")).toBeDefined();
-  expect(screen.getByText("healthy")).toBeDefined();
+  expect(screen.getByText("Healthy")).toBeDefined();
   // The offering without runtime state falls back to catalog availability.
-  expect(screen.getByText("available")).toBeDefined();
+  expect(screen.getByText("Available")).toBeDefined();
 });
 
 test("states when no provider offers the model", () => {
@@ -190,7 +192,7 @@ const reranker: Model = {
 test("a rerank offering shows the unit it bills in and the documents it ranks", () => {
   render(<OfferingTable model={reranker} providers={[]} />);
 
-  const row = screen.getByText("rerank-v3.5").closest("tr");
+  const row = screen.getByTitle("rerank-v3.5").closest('[role="row"]');
   // The unit is named beside the number. Alone it reads as a fifth token price.
   expect(row?.textContent).toContain("$0.0025 / search");
   // A caller that sends more documents than this gets a refusal, so the bound
@@ -203,33 +205,59 @@ test("a chat offering claims no unit price and no document limit", () => {
 
   // Reading a page or search price off an offering that publishes neither would
   // bill a chat turn in a unit no provider charges for.
-  const row = screen.getByText("llama-3.1-8b-instant").closest("tr");
+  const row = screen.getByTitle("llama-3.1-8b-instant").closest('[role="row"]');
   expect(row?.textContent).not.toContain("/ search");
   expect(row?.textContent).not.toContain("/ page");
 });
 
 // --- Table and chip semantics
 
-// A screen reader announces a column header for a cell only when the header
-// declares its scope, and a numeric column reads as a column only when its
-// digits share a right edge.
+// A screen reader announces a column header for each cell of the grid, and a
+// numeric column reads as a column only when its digits share a right edge.
+// Columns that only some operations fill (cache read, unit price, max docs)
+// show only when an offering of the model has a value.
 test("the offering table declares every column and right-aligns the numbers", () => {
   render(<OfferingTable model={model} providers={providers} />);
 
-  const headers = Array.from(document.querySelectorAll("th"));
-  expect(headers.length).toBe(13);
-  expect(headers.every((th) => th.getAttribute("scope") === "col")).toBe(true);
-  const aligned = headers
-    .filter((th) => (th.getAttribute("class") ?? "").includes("text-right"))
-    .map((th) => th.textContent);
-  expect(aligned).toEqual([
-    "Context",
-    "Max out",
+  const headers = screen.getAllByRole("columnheader");
+  expect(headers.map((header) => header.textContent)).toEqual([
+    "Provider",
     "Price / M",
-    "Cache read / M",
-    "Unit price",
-    "Max docs",
+    "Credential",
+    "Circuit",
+    "Routing",
+    "Provider model ID",
+    "Context",
+    "Lifecycle",
+    "Availability",
+    "Max out",
   ]);
+  const aligned = headers
+    .filter((header) => (header.getAttribute("class") ?? "").includes("justify-end"))
+    .map((header) => header.textContent);
+  expect(aligned).toEqual(["Price / M", "Context", "Max out"]);
+});
+
+test("a price cell reads as the console-wide line in mono", () => {
+  const priced: Model = {
+    id: "x/y",
+    offerings: [
+      { provider: "a", provider_model_id: "sub-cent", pricing: { prompt: "0.000000005", completion: "0.00000001" } },
+      { provider: "b", provider_model_id: "four-digit", pricing: { prompt: "0.0012", completion: "0.0024" } },
+      { provider: "c", provider_model_id: "half-known", pricing: { prompt: "0.000001" } },
+      { provider: "d", provider_model_id: "unpriced" },
+    ],
+  };
+  render(<OfferingTable model={priced} providers={[]} />);
+
+  const cells = screen.getAllByTestId("offering-price");
+  expect(cells).toHaveLength(4);
+  for (const cell of cells) {
+    expect(cell.className).toContain("font-mono");
+    expect(cell.textContent).toMatch(/^(\$[\d.]+ \/ M in · \$[\d.]+ \/ M out|—|Free)$/);
+  }
+  // One unknown side makes the whole line unknown (lead price decision).
+  expect(cells.map((cell) => cell.textContent).slice(2)).toEqual(["\u2014", "\u2014"]);
 });
 
 // A row of bare chips leaves a reader to guess what kind of fact it lists.
@@ -244,4 +272,30 @@ test("each capability tier is a labeled group", () => {
   ]);
   expect(groups[0]?.textContent).toContain("Modalities");
   expect(groups[0]?.textContent).toContain("image in");
+});
+
+// 1,440 less the sidebar and the page padding leaves about 1,120px: the
+// state columns are wide enough for their longest pill, and tiers 1 to 4
+// still fit, so only the catalog limits drop.
+test("a desktop-width offering table keeps every column through the lifecycle", () => {
+  const spy = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(DOMRect.fromRect({ width: 1120, height: 600 }));
+  render(<OfferingTable model={model} providers={providers} />);
+
+  expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+    "Provider",
+    "Price / M",
+    "Credential",
+    "Circuit",
+    "Routing",
+    "Provider model ID",
+    "Context",
+    "Lifecycle",
+  ]);
+  const row = document.querySelector<HTMLElement>('[style*="--min-width"]');
+  expect(Number.parseFloat(row?.style.getPropertyValue("--min-width") ?? "NaN")).toBeLessThanOrEqual(
+    1120,
+  );
+  spy.mockRestore();
 });

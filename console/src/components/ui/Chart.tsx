@@ -26,6 +26,37 @@ export const AXIS_TICK = {
   fill: CHART.axis,
 } as const;
 
+type EdgeTickProps = {
+  x?: number | string;
+  y?: number | string;
+  payload?: { value?: string | number; coordinate?: number };
+  index?: number;
+  visibleTicksCount?: number;
+};
+
+// EdgeTick draws a time label on the x axis. The first and last labels sit
+// on the plot edges, where a centered label spills half its width past the
+// chart and is cut. Recharts moves such a label inward by its own measure
+// of the text, which misses the mono face. These two anchor at their point
+// instead, the first by its start and the last by its end; the others
+// center where Recharts put them.
+export function EdgeTick({ x, y, payload, index = 0, visibleTicksCount = 0 }: EdgeTickProps) {
+  const first = index === 0;
+  const last = index === visibleTicksCount - 1;
+  const edge = (first || last) && payload?.coordinate !== undefined;
+  return (
+    <text
+      x={edge ? payload?.coordinate : x}
+      y={y}
+      dy="0.71em"
+      textAnchor={first ? "start" : last ? "end" : "middle"}
+      {...AXIS_TICK}
+    >
+      {payload?.value}
+    </text>
+  );
+}
+
 // USAGE_SYNC_ID joins the charts that share one bucket array, so a hover
 // on one draws the cursor and tooltip on all of them at the same slice.
 export const USAGE_SYNC_ID = "usage";

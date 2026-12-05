@@ -28,6 +28,12 @@ const MODELS = vi.hoisted(() => [
     // has to look for.
     architecture: { input_modalities: ["text", "image", "audio", "pdf"] },
   },
+  {
+    id: "openai/o4-mini",
+    name: "o4-mini",
+    architecture: { input_modalities: ["text"] },
+    supported_parameters: ["reasoning"],
+  },
 ]);
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -337,4 +343,38 @@ test("the audio format falls back to the media type", () => {
     { type: "text", text: "transcribe" },
     { type: "input_audio", input_audio: { data: "SUQz", format: "mp3" } },
   ]);
+});
+
+// DESIGN.md: a target is 24px at least, and 44px below md. jsdom evaluates
+// no media query, so each case reads the classes that set both sizes.
+function classesOf(element: Element | null): string[] {
+  return (element?.getAttribute("class") ?? "").split(" ");
+}
+
+test("the attachment remove control is a 24px target, 44px below md", async () => {
+  mount();
+  await waitFor(() => expect(screen.getByLabelText("Attach image")).toBeTruthy());
+  const file = new File(["fake-bytes"], "photo.png", { type: "image/png" });
+  fireEvent.change(screen.getByLabelText("Attach images"), { target: { files: [file] } });
+  const remove = await screen.findByRole("button", { name: "Remove attachment 1" });
+  expect(classesOf(remove)).toEqual(expect.arrayContaining(["size-6", "max-md:size-11"]));
+});
+
+test("the compare remove control is a 24px target, 44px below md", () => {
+  mount({ compareActive: true, compareModels: ["openai/gpt-4o"], onCompareToggle: () => {} });
+  const remove = screen.getByRole("button", { name: "Remove openai/gpt-4o from comparison" });
+  expect(classesOf(remove)).toEqual(expect.arrayContaining(["size-6", "max-md:size-11"]));
+  expect(classesOf(remove.parentElement)).toContain("max-md:h-11");
+});
+
+test("each effort choice is 44px tall below md", async () => {
+  mount({ model: "openai/o4-mini" });
+  fireEvent.click(await screen.findByRole("button", { name: "Reasoning effort" }));
+  const choice = await screen.findByRole("button", { name: "Default effort" });
+  expect(classesOf(choice)).toEqual(expect.arrayContaining(["min-h-8", "max-md:min-h-11"]));
+});
+
+test("the message box is 44px tall below md", () => {
+  mount();
+  expect(classesOf(screen.getByRole("textbox", { name: "Message" }))).toContain("max-md:min-h-11");
 });
