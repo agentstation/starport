@@ -52,7 +52,8 @@ import { queries } from "@/lib/queries";
 // runtime status count decides: a counted shared credential pays, and a
 // status that could not read the shared plane is Unknown. Only "none"
 // teaches the setup lesson, so a failed or empty list read never claims
-// that nothing pays.
+// that nothing pays. A locked reader keeps the pointer to their own
+// credential in every case.
 
 export function ProviderCredentialCard({
   providerId,
@@ -84,6 +85,11 @@ export function ProviderCredentialCard({
   // the one a request reaches first; the payer line names it.
   const servingLabel = stored.data?.[0]?.label;
   const source = providerCredentialSource(status);
+  // The count fallback waits for the list read and never applies to a locked
+  // reader: grants decide which accounts a shared credential serves, so that
+  // reader keeps the pointer to their own credential.
+  const paidByStored =
+    storedApplied || (!stored.isPending && !locked && source === "shared");
   const [envName, prefixedEnvName] = operatorEnvNames(providerId);
 
   return (
@@ -111,7 +117,7 @@ export function ProviderCredentialCard({
             the gateway runs.
           </span>
         </p>
-      ) : storedApplied || source === "shared" ? (
+      ) : paidByStored ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-text-2">
           <SourcePill
             label="Active"

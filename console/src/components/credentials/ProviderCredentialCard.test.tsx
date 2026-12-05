@@ -127,8 +127,8 @@ test("a stored shared credential pays when the environment does not", async () =
     ).toBeTruthy(),
   );
   // A provider can hold several shared credentials, so the payer line names
-  // the one requests reach first, once the stored list answers.
-  expect(await screen.findByText("team-a")).toBeTruthy();
+  // the one requests reach first.
+  expect(screen.getByText("team-a")).toBeTruthy();
 });
 
 // The empty state is the setup lesson. It teaches all three sources and leads
@@ -198,6 +198,21 @@ test("a reader without the admin scope is sent to their own credential", async (
     ).toBeTruthy(),
   );
   expect(screen.queryByText("Set shared credential")).toBeNull();
+});
+
+// The status count says a shared credential is stored, but grants decide
+// which accounts it serves, so a reader without the admin scope still gets
+// the pointer to their own credential, not an Active payer line.
+test("a reader without the admin scope is sent to their own credential when a shared one is counted", async () => {
+  gateway.locked = true;
+  mount({ state: "not_configured", usable: false }, 1);
+
+  await waitFor(() =>
+    expect(
+      screen.getByText(/Shared credentials are applied by an operator/),
+    ).toBeTruthy(),
+  );
+  expect(screen.queryByText("Active")).toBeNull();
 });
 
 test("the manage drawer separates shared sources from the account's own", async () => {
