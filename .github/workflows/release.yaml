@@ -118,10 +118,28 @@ jobs:
           version: ${{ env.GORELEASER_VERSION }}
           args: check
 
+  # A push to main runs no race detector (see the changes job in ci.yml), so
+  # each release tag runs the complete CI with race on every platform that
+  # has it before publication. The input selects race, because a called
+  # workflow sees the caller's push event. The call passes no secrets, and
+  # each permission is read-only: no CI job writes with its token. A recovery
+  # run (workflow_dispatch) publishes a distribution that this gate already
+  # passed, so it skips the gate.
+  race-gate:
+    name: Race Gate
+    if: github.event_name == 'push'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      race: true
+
   release:
     name: Assemble, Verify, and Publish
     if: github.event_name == 'push'
-    needs: test
+    needs: [test, race-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:

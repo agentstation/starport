@@ -123,13 +123,13 @@ function ConnectionSection() {
             aria-label="Gateway API key"
             autoComplete="off"
             spellCheck={false}
-            className={cn(INPUT_CLASS, "w-full pr-9 font-mono")}
+            className={cn(INPUT_CLASS, "w-full pr-9 font-mono max-md:pr-11")}
           />
           <button
             type="button"
             onClick={() => setReveal((value) => !value)}
             aria-label={reveal ? "Hide key" : "Show key"}
-            className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-text-3 transition-colors duration-150 ease-standard hover:text-text-2"
+            className="absolute inset-y-0 right-0 flex w-9 items-center max-md:w-11 justify-center text-text-3 transition-colors duration-150 ease-standard hover:text-text-2"
           >
             {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
@@ -212,7 +212,7 @@ function AppearanceSection() {
             aria-checked={choice === value}
             onClick={() => setTheme(value)}
             className={cn(
-              "flex h-8 items-center gap-1.5 rounded-xs px-3 text-sm transition-colors duration-150 ease-standard",
+              "flex h-8 items-center gap-1.5 rounded-xs px-3 text-sm transition-colors duration-150 ease-standard max-md:h-11",
               choice === value ? "bg-bg-hover text-text-1" : "text-text-3 hover:text-text-2",
             )}
           >
@@ -240,7 +240,7 @@ function AppearanceSection() {
               aria-checked={logoChoice === value}
               onClick={() => setLogoStyle(value)}
               className={cn(
-                "flex h-8 items-center rounded-xs px-3 text-sm transition-colors duration-150 ease-standard",
+                "flex h-8 items-center rounded-xs px-3 text-sm transition-colors duration-150 ease-standard max-md:h-11",
                 logoChoice === value ? "bg-bg-hover text-text-1" : "text-text-3 hover:text-text-2",
               )}
             >
@@ -302,7 +302,7 @@ function ChatDataSection() {
           type="button"
           onClick={() => setConfirming(true)}
           disabled={count === 0}
-          className="flex h-9 items-center rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+          className="flex h-9 items-center rounded-sm px-3 text-sm text-text-2 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50 max-md:min-h-11"
         >
           <Trash2 className="mr-1.5 size-4" />
           Delete all
@@ -355,6 +355,7 @@ function SourceSection() {
         icon={GitHubMark}
         iconClassName="size-4 shrink-0"
         variant="button"
+        className="max-md:min-h-11"
       >
         agentstation/starport
       </ExternalLink>

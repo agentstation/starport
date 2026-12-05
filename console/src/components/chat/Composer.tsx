@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { ModelPicker, supportsReasoning } from "@/components/chat/ModelPicker";
+import { Button } from "@/components/ui/button";
 import { INPUT_CLASS, TEXTAREA_CLASS } from "@/components/ui/Form";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -110,9 +111,9 @@ function BarButton({
             type="button"
             aria-label={label}
             className={cn(
-              "flex h-11 items-center gap-1 rounded-sm px-2 text-sm transition-colors duration-150 ease-standard sm:h-8",
+              "flex h-8 items-center justify-center gap-1 rounded-sm px-2 text-sm transition-colors duration-150 ease-standard max-md:h-11 max-md:min-w-11",
               active ? "bg-bg-hover text-text-1" : "text-text-3 hover:bg-bg-hover hover:text-text-2",
-              "disabled:cursor-not-allowed disabled:text-text-4 disabled:hover:bg-transparent",
+              "disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent",
               className,
             )}
             {...props}
@@ -245,7 +246,7 @@ function ParamsPopover({
             />,
           )}
         </div>
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           Provider routing — comma-separated provider IDs.
         </p>
         <div className="grid grid-cols-2 gap-3">
@@ -445,7 +446,7 @@ export function Composer({
         rows={1}
         placeholder={compareActive ? "Message every attached model…" : "Message the model…"}
         aria-label="Message"
-        className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base text-text-1 outline-none placeholder:text-text-3"
+        className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base text-text-1 outline-none placeholder:text-text-3 max-md:min-h-11"
       />
       {attachments.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 px-3 pb-1">
@@ -465,9 +466,9 @@ export function Composer({
                 // chip carries the name the reader picked the file by.
                 <span className="flex h-14 items-center gap-1.5 bg-bg-panel pl-2 pr-6 text-xs text-text-2">
                   {attachment.kind === "audio" ? (
-                    <AudioLines aria-hidden="true" className="size-3.5 shrink-0 text-text-4" />
+                    <AudioLines aria-hidden="true" className="size-3.5 shrink-0 text-text-3" />
                   ) : (
-                    <FileText aria-hidden="true" className="size-3.5 shrink-0 text-text-4" />
+                    <FileText aria-hidden="true" className="size-3.5 shrink-0 text-text-3" />
                   )}
                   <span className="max-w-32 truncate">{attachment.name}</span>
                 </span>
@@ -480,9 +481,13 @@ export function Composer({
                   )
                 }
                 aria-label={`Remove attachment ${index + 1}`}
-                className="absolute right-0.5 top-0.5 rounded-full bg-black/60 p-0.5 text-white transition-colors duration-150 ease-standard hover:bg-black/80"
+                className="group/remove absolute right-0 top-0 flex size-6 items-start justify-end p-0.5 max-md:size-11"
               >
-                <X aria-hidden="true" className="size-3" />
+                {/* The dot stays a 16px mark in the corner. The button around
+                    it is the target: 24px, 44px below md. */}
+                <span className="rounded-full bg-black/60 p-0.5 text-white transition-colors duration-150 ease-standard group-hover/remove:bg-black/80">
+                  <X aria-hidden="true" className="size-3" />
+                </span>
               </button>
             </span>
           ))}
@@ -515,7 +520,7 @@ export function Composer({
             (compareModels ?? []).map((id) => (
               <span
                 key={id}
-                className="flex h-7 items-center gap-1 rounded-full border border-border-2 bg-bg-panel py-0.5 pl-2.5 pr-1 font-mono text-xs text-text-2"
+                className="flex h-7 items-center gap-1 rounded-full border border-border-2 bg-bg-panel pl-2.5 font-mono text-xs text-text-2 max-md:h-11"
                 title={id}
               >
                 <span className="max-w-36 truncate">{shortModelName(id)}</span>
@@ -524,7 +529,7 @@ export function Composer({
                   onClick={() => onCompareRemove?.(id)}
                   disabled={streaming}
                   aria-label={`Remove ${id} from comparison`}
-                  className="rounded-full p-0.5 text-text-4 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1 disabled:opacity-40"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1 disabled:opacity-40 max-md:size-11"
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -656,7 +661,7 @@ export function Composer({
                       setMenu("none");
                     }}
                     className={cn(
-                      "rounded-sm px-2 py-1.5 text-left text-sm transition-colors duration-150 ease-standard hover:bg-bg-hover",
+                      "flex min-h-8 items-center rounded-sm px-2 text-left text-sm transition-colors duration-150 ease-standard hover:bg-bg-hover max-md:min-h-11",
                       effort === choice.value ? "text-text-1" : "text-text-3",
                     )}
                   >
@@ -680,27 +685,26 @@ export function Composer({
           </Popover>
 
           {streaming ? (
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="icon"
               onClick={onStop}
               aria-label="Stop generating"
-              className="flex size-8 items-center justify-center rounded-sm bg-bg-hover text-text-1 transition-colors duration-150 ease-standard hover:bg-border-2"
             >
               <Square aria-hidden="true" className="size-3.5" fill="currentColor" />
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="button"
+              variant={canSend ? "default" : "secondary"}
+              size="icon"
               onClick={send}
               disabled={!canSend}
               aria-label="Send message"
-              className={cn(
-                "flex size-8 items-center justify-center rounded-sm transition-colors duration-150 ease-standard",
-                canSend ? "bg-accent text-accent-ink hover:opacity-90" : "bg-bg-hover text-text-4",
-              )}
             >
-              <ArrowUp aria-hidden="true" className="size-4" />
-            </button>
+              <ArrowUp aria-hidden="true" />
+            </Button>
           )}
         </div>
       </div>

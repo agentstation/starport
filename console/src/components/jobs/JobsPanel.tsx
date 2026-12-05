@@ -7,12 +7,14 @@ import {
   GhostButton,
   PrimaryButton,
 } from "@/components/ui/Form";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty } from "@/components/ui/Empty";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Select } from "@/components/ui/Select";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { LoadingStatus, Skeleton, TableSkeleton } from "@/components/ui/skeleton";
+import { QueryError } from "@/components/ui/QueryError";
 import {
   accessMessage,
   ApiError,
@@ -171,7 +173,16 @@ export function JobsPanel() {
     enabled: access,
     refetchInterval: (query) => {
       const listed = query.state.data?.jobs ?? [];
-      return listed.some((job) => !terminal(job) && !job.polling_status && !job.submission_status) ? POLL_MS : false;
+      // An unconfirmed job changes only through its own worker, so the list
+      // refreshes only until that worker's deadline passes.
+      return listed.some(
+        (job) =>
+          !terminal(job) &&
+          !job.polling_status &&
+          (!job.submission_status || job.owner_deadline_status === "not_reached"),
+      )
+        ? POLL_MS
+        : false;
     },
   });
 
@@ -217,13 +228,12 @@ export function JobsPanel() {
 
   let body: ReactNode;
   if (jobs.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {jobs.error instanceof ApiError && jobs.error.needsKey
-          ? accessMessage(jobs.error, "videos:write")
-          : `Failed to load jobs: ${jobs.error.message}`}
-      </p>
-    );
+    body =
+      jobs.error instanceof ApiError && jobs.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(jobs.error, "videos:write")}</p>
+      ) : (
+        <QueryError what="jobs" error={jobs.error} onRetry={() => void jobs.refetch()} />
+      );
   } else if (jobs.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
@@ -235,92 +245,98 @@ export function JobsPanel() {
     );
   } else {
     body = (
-      <div className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th scope="col" className="px-4 py-2.5">Job</th>
-              <th scope="col" className="px-4 py-2.5">Model</th>
-              <th scope="col" className="px-4 py-2.5">State</th>
-              <th scope="col" className="px-4 py-2.5 text-right">Elapsed</th>
-              <th scope="col" className="px-4 py-2.5">Result</th>
-              <th scope="col" className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((job) => (
-              <tr
-                key={job.id}
-                data-testid="job-row"
-                className="border-b border-border-1 last:border-0 align-top"
-              >
-                <td className="px-4 py-2.5 font-mono text-xs text-text-2">
-                  {job.id}
-                </td>
-                <td className="px-4 py-2.5 text-text-2">{job.model}</td>
-                <td className="px-4 py-2.5">
-                  <Pill tone={STATUS_TONE[job.status] ?? "neutral"}>
-                    {job.status.replaceAll("_", " ")}
-                  </Pill>
-                </td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-xs text-text-3">
-                  {formatMs(elapsed(job, now))}
-                </td>
-                <td className="px-4 py-2.5">
-                  {job.polling_status === "paused" && (
-                    <p data-testid="job-polling-paused" className="text-xs text-text-3">
-                      Automatic polling paused. Provider work remains unconfirmed and holds a job slot.
-                      Check the provider before submitting again.
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Job</TableHead>
+            <TableHead>Model</TableHead>
+            <TableHead>State</TableHead>
+            <TableHead numeric>Elapsed</TableHead>
+            <TableHead>Result</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((job) => (
+            <TableRow key={job.id} data-testid="job-row" className="align-top">
+              <TableCell kind="code">
+                {job.id}
+              </TableCell>
+              <TableCell>{job.model}</TableCell>
+              <TableCell kind="control">
+                <Pill tone={STATUS_TONE[job.status] ?? "neutral"}>
+                  {job.status.replaceAll("_", " ")}
+                </Pill>
+              </TableCell>
+              <TableCell kind="meta" numeric>
+                {formatMs(elapsed(job, now))}
+              </TableCell>
+              <TableCell kind="control">
+                {job.polling_status === "paused" && (
+                  <p data-testid="job-polling-paused" className="text-xs text-text-3">
+                    Automatic polling paused. Provider work remains unconfirmed and holds a job slot.
+                    Check the provider before submitting again.
+                  </p>
+                )}
+                {job.owner_deadline_status === "not_reached" && (
+                  <p data-testid="job-owner-pending" className="text-xs text-text-3">
+                    The gateway can record a provider answer until {formatUnixTime(job.owner_deadline_at)}.
+                  </p>
+                )}
+                {job.owner_deadline_status === "passed" && (
+                  <p data-testid="job-owner-passed" className="text-xs text-text-3">
+                    The gateway can no longer record a provider answer. Its deadline was{" "}
+                    {formatUnixTime(job.owner_deadline_at)}. The provider can still have made and charged for this
+                    video. Give the job ID to an administrator. Do not submit it again.
+                  </p>
+                )}
+                {job.status === "failed" && (
+                  <p data-testid="job-failure" className="text-xs text-error">
+                    {job.error?.message ??
+                      "The provider gave no reason for the failure."}
+                  </p>
+                )}
+                {job.status === "completed" && !playable(job, now) && (
+                  <p data-testid="job-expired" className="text-xs text-text-3">
+                    This gateway no longer holds the video. The work finished
+                    and the retention window closed.
+                  </p>
+                )}
+                {playable(job, now) && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-xs text-text-3">
+                      Playable until {formatUnixTime(job.expires_at)}
                     </p>
-                  )}
-                  {job.status === "failed" && (
-                    <p data-testid="job-failure" className="text-xs text-error">
-                      {job.error?.message ??
-                        "The provider gave no reason for the failure."}
-                    </p>
-                  )}
-                  {job.status === "completed" && !playable(job, now) && (
-                    <p data-testid="job-expired" className="text-xs text-text-3">
-                      This gateway no longer holds the video. The work finished
-                      and the retention window closed.
-                    </p>
-                  )}
-                  {playable(job, now) && (
-                    <div className="flex flex-col gap-2">
-                      <p className="text-xs text-text-3">
-                        Playable until {formatUnixTime(job.expires_at)}
-                      </p>
-                      {playing === job.id && <JobPlayer jobID={job.id} />}
-                    </div>
-                  )}
-                </td>
-                <td className="px-4 py-2.5">
-                  <div className="flex items-center justify-end gap-2">
-                    {playable(job, now) && playing !== job.id && (
-                      <GhostButton onClick={() => setPlaying(job.id)}>
-                        <Play className="size-3.5" />
-                        Play
-                      </GhostButton>
-                    )}
-                    {!terminal(job) && !job.submission_status && (
-                      <Button variant="ghost" disabled={check.isPending} onClick={() => check.mutate(job)}>
-                        <RefreshCw data-icon="inline-start" />
-                        {check.isPending && check.variables.id === job.id ? "Checking…" : "Check provider"}
-                      </Button>
-                    )}
-                    {!terminal(job) && (
-                      <GhostButton onClick={() => setCancelling(job)}>
-                        <X className="size-3.5" />
-                        Cancel
-                      </GhostButton>
-                    )}
+                    {playing === job.id && <JobPlayer jobID={job.id} />}
                   </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                )}
+              </TableCell>
+              <TableCell kind="control">
+                <div className="flex items-center justify-end gap-2">
+                  {playable(job, now) && playing !== job.id && (
+                    <GhostButton onClick={() => setPlaying(job.id)}>
+                      <Play className="size-3.5" />
+                      Play
+                    </GhostButton>
+                  )}
+                  {!terminal(job) && !job.submission_status && (
+                    <Button variant="ghost" disabled={check.isPending} onClick={() => check.mutate(job)}>
+                      <RefreshCw data-icon="inline-start" />
+                      {check.isPending && check.variables.id === job.id ? "Checking…" : "Check provider"}
+                    </Button>
+                  )}
+                  {!terminal(job) && (
+                    <GhostButton onClick={() => setCancelling(job)}>
+                      <X className="size-3.5" />
+                      Cancel
+                    </GhostButton>
+                  )}
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     );
   }
 
@@ -369,7 +385,7 @@ export function JobsPanel() {
       )}
       {body}
       {jobs.data?.capped && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The listing is capped, so this shows the newest jobs only.
         </p>
       )}

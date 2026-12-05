@@ -2,13 +2,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   accessMessage,
+  buildLabel,
   ApiError,
   identityProviders,
   isCredentialRejected,
+  READ_TIMEOUT_MS,
   request,
+  RequestTimeout,
   setApiKey,
   streamChat,
 } from "./api";
+import { retryPolicy } from "./queries";
 
 function respond(status: number): Response {
   return new Response(status === 204 ? null : JSON.stringify({}), {
@@ -277,4 +281,93 @@ test("identity providers carry the operator's labels", async () => {
 
   vi.stubGlobal("fetch", answer({ providers: ["github"] }));
   expect(await identityProviders()).toEqual([{ name: "github" }]);
+});
+
+// A refusal from the identity route is a gateway answer like any other read's,
+// so it fails as an ApiError with the gateway's message. A plain Error reads
+// as a request that never arrived, and the client would retry it, which held
+// the members and teams pages for two more seconds before they showed it.
+test("a refused identity provider read fails as an ApiError", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: 500, message: "store unavailable" } }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+    ),
+  );
+  const error = await identityProviders().catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(ApiError);
+  expect((error as ApiError).status).toBe(500);
+  expect((error as ApiError).message).toBe("store unavailable");
+  expect(retryPolicy(0, error)).toBe(false);
+});
+
+// hang answers nothing until the request's signal aborts, the way a browser
+// fetch rejects with the abort reason.
+function hang() {
+  return vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      }),
+  );
+}
+
+// A gateway that never answers a read must not hold a page in its skeleton.
+// The read fails with its own error at the bound, and the silence says
+// nothing about the credential.
+test("a read the gateway never answers fails with RequestTimeout at the bound", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", hang());
+    const read = request("/api/v1/models");
+    const settled = expect(read).rejects.toBeInstanceOf(RequestTimeout);
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    await settled;
+    expect(isCredentialRejected()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// A query the router cancelled is not a timeout: the caller's abort reaches
+// the fetch with its own reason.
+test("a caller abort ends a read as an abort, not a timeout", async () => {
+  vi.stubGlobal("fetch", hang());
+  const controller = new AbortController();
+  const read = request("/api/v1/models", { signal: controller.signal });
+  controller.abort(new DOMException("route left", "AbortError"));
+  const error = await read.catch((caught: unknown) => caught);
+  expect(error).not.toBeInstanceOf(RequestTimeout);
+  expect((error as DOMException).name).toBe("AbortError");
+});
+
+// A write has no bound: the console cannot know whether an abandoned write
+// landed, so it waits for the gateway's answer.
+test("a write is not bounded by the read timeout", async () => {
+  vi.useFakeTimers();
+  try {
+    const fetch = hang();
+    vi.stubGlobal("fetch", fetch);
+    let done = false;
+    void request("/api/v1/keys", { method: "POST", body: {} }).finally(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 2);
+    expect(done).toBe(false);
+    expect(fetch.mock.calls[0]?.[1]?.signal).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an unstamped build reads as a dev build and a release as its version", () => {
+  expect(buildLabel("dev")).toBe("dev build");
+  expect(buildLabel("1.4.0")).toBe("v1.4.0");
+  expect(buildLabel("v1.4.2-49-gc7c487c9")).toBe("v1.4.2-49-gc7c487c9");
+  expect(buildLabel(undefined)).toBeUndefined();
+  expect(buildLabel("")).toBeUndefined();
 });

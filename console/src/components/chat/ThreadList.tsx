@@ -1,6 +1,7 @@
 import { Pencil, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/IconButton";
 import { DestructiveButton, GhostButton } from "@/components/ui/Form";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -93,7 +94,7 @@ function ThreadRow({
           }
         }}
         aria-label="Conversation title"
-        className="h-8 w-full rounded-sm border border-border-2 bg-bg-canvas px-2 text-sm text-text-1 outline-none"
+        className="h-8 w-full rounded-sm border border-border-2 bg-bg-canvas px-2 text-sm text-text-1 outline-none max-md:h-11"
       />
     );
   }
@@ -101,7 +102,7 @@ function ThreadRow({
   return (
     <div
       className={cn(
-        "group relative flex h-8 items-center rounded-sm transition-colors duration-150 ease-standard",
+        "group relative flex h-8 items-center rounded-sm transition-colors duration-150 ease-standard max-md:h-11",
         active ? "bg-bg-hover" : "hover:bg-bg-hover",
       )}
     >
@@ -116,7 +117,9 @@ function ThreadRow({
       >
         {conversation.title || "Untitled"}
       </button>
-      <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-focus-within:flex group-hover:flex">
+      {/* A pointer that hovers finds the actions on hover or focus. A touch
+          screen has no hover, so there and below md they always show. */}
+      <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-focus-within:flex group-hover:flex max-md:flex pointer-coarse:flex">
         <IconButton
           label={conversation.pinned ? "Unpin conversation" : "Pin conversation"}
           onClick={onTogglePin}
@@ -184,35 +187,31 @@ export function ThreadList({
   return (
     <div className="flex h-full w-64 shrink-0 flex-col border-r border-border-1 bg-bg-panel">
       <div className="flex flex-col gap-2 p-3">
-        <button
-          type="button"
-          onClick={onNew}
-          className="flex h-9 items-center gap-2 rounded-sm border border-border-2 px-3 text-sm font-medium text-text-1 transition-colors duration-150 ease-standard hover:bg-bg-hover"
-        >
-          <Plus aria-hidden="true" className="size-4" />
+        <Button type="button" variant="outline" size="lg" onClick={onNew}>
+          <Plus aria-hidden="true" data-icon="inline-start" />
           New chat
-        </button>
+        </Button>
         <div className="relative">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-4" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search chats…"
             aria-label="Search conversations"
-            className="h-8 w-full rounded-sm bg-bg-canvas pl-8 pr-2 text-sm text-text-1 outline-none placeholder:text-text-3"
+            className="h-8 w-full rounded-sm bg-bg-canvas pl-8 pr-2 text-sm text-text-1 outline-none placeholder:text-text-3 max-md:h-11"
           />
         </div>
       </div>
       <nav aria-label="Conversations" className="flex-1 overflow-y-auto px-3 pb-3">
         {groups.length === 0 && (
-          <p className="px-2 pt-2 text-sm text-text-4">
+          <p className="px-2 pt-2 text-sm text-text-3">
             {query ? "No matches." : "No conversations yet."}
           </p>
         )}
         {groups.map((group) => (
           <div key={group.label} className="mb-2">
-            <p className="px-2 pb-1 pt-2 text-xs font-medium text-text-4">
+            <p className="px-2 pb-1 pt-2 text-xs font-medium text-text-3">
               {group.label}
             </p>
             <div className="flex flex-col gap-0.5">

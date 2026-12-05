@@ -20,6 +20,10 @@ type AuthorInfo struct {
 	HuggingFace  string   `json:"huggingface,omitempty"`
 	Twitter      string   `json:"twitter,omitempty"`
 	Models       []string `json:"models"`
+
+	// HasLogo reports whether GET /api/v1/logos/authors/{id}.svg serves a
+	// mark, so a reader can draw initials without a request that fails.
+	HasLogo bool `json:"has_logo"`
 }
 
 // Authors projects every catalog author sorted by ID. A nil snapshot
@@ -64,6 +68,7 @@ func authorInfo(catalog *starmapcatalogs.Catalog, author starmapcatalogs.Author)
 		Name:   author.Name,
 		Models: authorModelIDs(catalog, author.ID),
 	}
+	info.HasLogo = logoServed(LogoKindAuthors, string(author.ID), author.Logo)
 	if author.Description != nil {
 		info.Description = *author.Description
 	}

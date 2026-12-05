@@ -11,17 +11,24 @@ import { CatalogChangesSection } from "./CatalogChanges";
 // the stub answers with.
 const gateway = vi.hoisted(() => ({
   diff: {} as Record<string, unknown>,
+  failure: null as Error | null,
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
-    catalogChanges: async () => gateway.diff,
+    catalogChanges: async () => {
+      if (gateway.failure) throw gateway.failure;
+      return gateway.diff;
+    },
   };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  gateway.failure = null;
+});
 
 function mount() {
   const client = new QueryClient({
@@ -81,4 +88,17 @@ test("a diff without history leads with the answer and reads the reason as a sen
   expect(empty.textContent).toBe(
     "Nothing to compare yet.Fewer than two accepted generations are recorded; nothing to compare yet.",
   );
+});
+
+// A diff the gateway fails to serve is the one failed-read state, with the
+// failure quoted and a retry, never a hand-written sentence.
+test("a failed diff read shows the failed-read state with a retry", async () => {
+  gateway.failure = new Error("gateway unreachable");
+  mount();
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Could not load catalog changes.");
+  expect(alert.textContent).toContain("gateway unreachable");
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(document.body.textContent).not.toContain("Failed to load");
 });

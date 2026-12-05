@@ -90,3 +90,32 @@ func TestAuthRecoversTheTokenPastAnUnrelatedInvalidSetting(t *testing.T) {
 		t.Errorf("auth status token file = %q, want %q", got, want)
 	}
 }
+
+// TestConfigPathsReportsAnAbsentSchedulerIdentityWithoutWrites runs the wired
+// command on a new home. The report names no identity, because the first
+// serve selects it, and the inspection creates no runtime directory.
+func TestConfigPathsReportsAnAbsentSchedulerIdentityWithoutWrites(t *testing.T) {
+	firstRunEnvironment(t)
+	t.Setenv("STARPORT_SCHEDULER_IDENTITY", "")
+	code, stdout, stderr := runStarport(t, "config", "paths", "--json")
+	if code != 0 {
+		t.Fatalf("config paths exit code = %d; stderr = %s", code, stderr)
+	}
+	var paths struct {
+		RuntimeDir        string `json:"runtime_dir"`
+		SchedulerIdentity struct {
+			Status   string `json:"status"`
+			Identity string `json:"identity"`
+			Error    string `json:"error"`
+		} `json:"scheduler_identity"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &paths); err != nil {
+		t.Fatalf("decode config paths: %v; stdout = %s", err, stdout)
+	}
+	if got := paths.SchedulerIdentity; got.Status != "absent" || got.Identity != "" || got.Error != "" {
+		t.Errorf("scheduler identity = %+v, want absent", got)
+	}
+	if _, err := os.Lstat(paths.RuntimeDir); !os.IsNotExist(err) {
+		t.Errorf("config paths created the runtime directory %q: %v", paths.RuntimeDir, err)
+	}
+}

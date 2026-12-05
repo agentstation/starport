@@ -11,7 +11,13 @@ import { queries, settle } from "@/lib/queries";
 
 export const Route = createFileRoute("/documents")({
   component: DocumentsPage,
-  loader: ({ context }) => settle(context.queryClient.ensureQueryData(queries.documentActivity())),
+  // The page waits for the activity read. The catalog read, which prices
+  // the recognition models, starts here too and is not awaited, so a gateway
+  // that does not answer costs one read bound for each and not two.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(queries.models());
+    return settle(context.queryClient.ensureQueryData(queries.documentActivity()));
+  },
 });
 
 function DocumentsPage() {

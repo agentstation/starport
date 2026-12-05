@@ -132,6 +132,22 @@ routes_with_search() {
   [ "$n" -ge 11 ]
 }
 
+# plain_tables_scope_columns reports that the Table primitive gives each
+# column header scope="col", that no raw header cell exists outside
+# components/ui, and that the plain tables compose TableHead.
+plain_tables_scope_columns() {
+  grep -q 'scope = "col"' $UI/table.tsx || return 1
+  ! grep -rqE --include='*.tsx' '<(table|th)[ >]' --exclude-dir=ui $C || return 1
+  count_at_least 7 '<TableHead' \
+    $C/components/documents/DocumentsPanel.tsx \
+    $C/components/files/FilesPanel.tsx \
+    $C/components/jobs/JobsPanel.tsx \
+    $C/components/jobs/BatchesPanel.tsx \
+    $C/components/shell/CatalogChanges.tsx \
+    $C/routes/members.tsx \
+    $C/routes/teams.tsx
+}
+
 # --- Phase B, data layer ---
 
 check CPL-V01 "lib/queries.ts owns the query factories through queryOptions" \
@@ -216,15 +232,8 @@ check CPL-V25 "the audit route uses DataTable" \
 check CPL-V26 "provider offerings use DataTable" \
   all_present 'DataTable' -- $C/components/providers/ProviderDetail.tsx
 
-check CPL-V27 "the seven plain tables carry column scopes" \
-  count_at_least 7 'scope="col"' \
-  $C/components/models/ModelDetail.tsx \
-  $C/components/documents/DocumentsPanel.tsx \
-  $C/components/files/FilesPanel.tsx \
-  $C/components/jobs/JobsPanel.tsx \
-  $C/components/shell/CatalogChanges.tsx \
-  $C/routes/accounts.tsx \
-  $C/routes/teams.tsx
+check CPL-V27 "the plain tables carry column scopes through the Table primitive" \
+  plain_tables_scope_columns
 
 check CPL-V28 "the usage charts share a syncId" \
   all_present 'syncId' -- $UI/Chart.tsx $C/routes/usage.tsx

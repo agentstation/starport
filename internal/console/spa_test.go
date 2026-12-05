@@ -2,11 +2,14 @@ package console
 
 import (
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -373,5 +376,229 @@ func TestNewSPAHandlerUsesEmbeddedDist(t *testing.T) {
 	}
 	if !handler.Built() && recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unbuilt handler status = %d, want 503", recorder.Code)
+	}
+}
+
+// scriptTag matches the opening tag of every script element.
+var scriptTag = regexp.MustCompile(`(?is)<script\b[^>]*>`)
+
+// inlineScripts returns each script opening tag that has no src, which is
+// an inline script the console's script-src 'self' policy refuses.
+func inlineScripts(page string) []string {
+	var inline []string
+	for _, tag := range scriptTag.FindAllString(page, -1) {
+		if !regexp.MustCompile(`(?i)\ssrc\s*=`).MatchString(tag) {
+			inline = append(inline, tag)
+		}
+	}
+	return inline
+}
+
+// TestBuiltIndexHasNoInlineScript holds the claim in spaContentSecurityPolicy:
+// script-src 'self' with no nonce and no hash works only while no page the
+// handler serves carries an inline script. The source index.html is checked
+// in every checkout. Each built page is checked when this checkout built the
+// console (`pnpm -C console build`); without a build that part skips.
+func TestBuiltIndexHasNoInlineScript(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "console", "index.html"))
+	if err != nil {
+		t.Fatalf("read console/index.html: %v", err)
+	}
+	if inline := inlineScripts(string(source)); len(inline) > 0 {
+		t.Fatalf("console/index.html has inline scripts %q; load them from console/public", inline)
+	}
+	if !strings.Contains(string(source), `src="/`+themeBootPath+`"`) {
+		t.Fatalf("console/index.html does not load /%s", themeBootPath)
+	}
+
+	dist, err := fs.Sub(distFiles, "dist")
+	if err != nil {
+		t.Fatalf("dist: %v", err)
+	}
+	if _, err := fs.Stat(dist, "index.html"); err != nil {
+		t.Skip("the console is not built in this checkout; the source check ran")
+	}
+	pages := 0
+	err = fs.WalkDir(dist, ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() || !strings.HasSuffix(name, ".html") {
+			return walkErr
+		}
+		data, err := fs.ReadFile(dist, name)
+		if err != nil {
+			return err
+		}
+		pages++
+		if inline := inlineScripts(string(data)); len(inline) > 0 {
+			t.Errorf("built %s has inline scripts %q", name, inline)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk dist: %v", err)
+	}
+	if _, err := fs.Stat(dist, themeBootPath); err != nil {
+		t.Errorf("the build has no %s: %v", themeBootPath, err)
+	}
+	t.Logf("checked %d built pages", pages)
+}
+
+func TestInlineScriptsFindsOnlyScriptsWithoutSrc(t *testing.T) {
+	page := `<script>boot()</script><script src="/theme-boot.js"></script>` +
+		`<script type="module" src="/assets/a.js"></script><SCRIPT type="text/javascript">x()</SCRIPT>`
+	inline := inlineScripts(page)
+	if len(inline) != 2 {
+		t.Fatalf("inline = %q, want the two scripts without src", inline)
+	}
+}
+
+var linkTag = regexp.MustCompile(`(?i)<link\b[^>]*>`)
+var linkAttr = regexp.MustCompile(`(?i)\b(rel|href)="([^"]*)"`)
+
+// iconHrefs returns the href of each <link rel="icon"> in a page.
+func iconHrefs(page string) []string {
+	var hrefs []string
+	for _, tag := range linkTag.FindAllString(page, -1) {
+		attrs := map[string]string{}
+		for _, match := range linkAttr.FindAllStringSubmatch(tag, -1) {
+			attrs[strings.ToLower(match[1])] = match[2]
+		}
+		if attrs["rel"] == "icon" {
+			hrefs = append(hrefs, attrs["href"])
+		}
+	}
+	return hrefs
+}
+
+// TestBuiltDocsDeclareTheConsoleIcon holds the docs site to the console's
+// one icon. A page that declares none makes the browser ask for
+// /favicon.ico, which the gateway does not serve, and the console then logs
+// a 404 on every first docs visit. Each built docs page must link one icon
+// inside the docs tree, so the pages also work from a directory on disk, and
+// that file must be console/src/favicon.svg. Without a build the test skips.
+func TestBuiltDocsDeclareTheConsoleIcon(t *testing.T) {
+	want, err := os.ReadFile(filepath.Join("..", "..", "console", "src", "favicon.svg"))
+	if err != nil {
+		t.Fatalf("read console/src/favicon.svg: %v", err)
+	}
+	docs, err := fs.Sub(distFiles, "dist/"+docsDir)
+	if err != nil {
+		t.Fatalf("docs: %v", err)
+	}
+	if _, err := fs.Stat(docs, "index.html"); err != nil {
+		t.Skip("the docs are not built in this checkout")
+	}
+	pages := 0
+	err = fs.WalkDir(docs, ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() || !strings.HasSuffix(name, ".html") {
+			return walkErr
+		}
+		data, err := fs.ReadFile(docs, name)
+		if err != nil {
+			return err
+		}
+		pages++
+		hrefs := iconHrefs(string(data))
+		if len(hrefs) != 1 {
+			t.Errorf("built docs page %s declares %d icons, want 1", name, len(hrefs))
+			return nil
+		}
+		target := path.Join(path.Dir(name), hrefs[0])
+		icon, err := fs.ReadFile(docs, target)
+		if err != nil {
+			t.Errorf("built docs page %s links icon %q, which the build does not hold: %v", name, hrefs[0], err)
+			return nil
+		}
+		if string(icon) != string(want) {
+			t.Errorf("built docs page %s links icon %s, which is not console/src/favicon.svg", name, target)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk docs: %v", err)
+	}
+	t.Logf("checked %d built docs pages", pages)
+}
+
+func TestIconHrefsFindsOnlyIconLinks(t *testing.T) {
+	page := `<link rel="stylesheet" href="assets/a.css"/><link rel="icon" type="image/svg+xml" href="../assets/favicon-1.svg"/>` +
+		`<LINK HREF="x.svg" REL="icon">`
+	got := iconHrefs(page)
+	if len(got) != 2 || got[0] != "../assets/favicon-1.svg" || got[1] != "x.svg" {
+		t.Fatalf("iconHrefs = %q, want the two icon hrefs", got)
+	}
+}
+
+func TestSPAHandlerServesTheThemeBootstrapUncached(t *testing.T) {
+	dist := builtDist()
+	dist[themeBootPath] = &fstest.MapFile{Data: []byte(`document.documentElement.dataset.theme = "dark";`)}
+	router := newSPARouter(t, dist)
+
+	recorder := serve(router, "/"+themeBootPath)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/javascript") {
+		t.Fatalf("Content-Type = %q, want text/javascript", got)
+	}
+	if got := recorder.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("Cache-Control = %q, want no-cache", got)
+	}
+	if !strings.Contains(recorder.Body.String(), "dataset.theme") {
+		t.Fatalf("body %q is not the bootstrap", recorder.Body.String())
+	}
+
+	missing := serve(newSPARouter(t, builtDist()), "/"+themeBootPath)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("a build without the bootstrap: status = %d, want 404", missing.Code)
+	}
+}
+
+func TestSPAFallbackServesTheShellForAnUnknownPage(t *testing.T) {
+	logger := zerolog.Nop()
+	handler := NewSPAHandlerFS(&logger, builtDist())
+
+	for _, page := range []string{"/no-such-page", "/keys/x/y", "/models/openai/gpt-x/extra"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			recorder := httptest.NewRecorder()
+			if !handler.Fallback(recorder, httptest.NewRequest(method, page, nil)) {
+				t.Fatalf("%s %s: Fallback declined a page path", method, page)
+			}
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("%s %s: status = %d, want 200", method, page, recorder.Code)
+			}
+			if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+				t.Fatalf("%s %s: Content-Type = %q, want text/html", method, page, got)
+			}
+		}
+	}
+}
+
+func TestSPAFallbackDeclinesFilesAssetsDocsAndWrites(t *testing.T) {
+	logger := zerolog.Nop()
+	handler := NewSPAHandlerFS(&logger, builtDist())
+
+	declined := []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/favicon.ico", nil),
+		httptest.NewRequest(http.MethodGet, "/robots.txt", nil),
+		httptest.NewRequest(http.MethodGet, "/keys/export.csv", nil),
+		httptest.NewRequest(http.MethodGet, "/assets", nil),
+		httptest.NewRequest(http.MethodGet, "/assets/x", nil),
+		httptest.NewRequest(http.MethodGet, "/docs/x", nil),
+		httptest.NewRequest(http.MethodPost, "/no-such-page", nil),
+		httptest.NewRequest(http.MethodDelete, "/no-such-page", nil),
+	}
+	for _, request := range declined {
+		recorder := httptest.NewRecorder()
+		if handler.Fallback(recorder, request) {
+			t.Fatalf("%s %s: Fallback served the shell", request.Method, request.URL.Path)
+		}
+		if recorder.Body.Len() != 0 || len(recorder.Header()) != 0 {
+			t.Fatalf("%s %s: a declined request wrote a response", request.Method, request.URL.Path)
+		}
+	}
+
+	unbuilt := NewSPAHandlerFS(&logger, fstest.MapFS{".gitkeep": &fstest.MapFile{}})
+	if unbuilt.Fallback(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/no-such-page", nil)) {
+		t.Fatal("an unbuilt console served a shell it does not have")
 	}
 }

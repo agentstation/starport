@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { ApiError } from "./api";
+import { ApiError, RequestTimeout } from "./api";
 import * as api from "./api";
-import { queries, retryPolicy } from "./queries";
+import { FRESH_MS, queries, retryOnMountPolicy, retryPolicy } from "./queries";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -51,6 +51,18 @@ test("retryPolicy retries a network failure once and an API error never", () => 
   expect(retryPolicy(1, new TypeError("Failed to fetch"))).toBe(false);
   expect(retryPolicy(0, new ApiError(500, "provider down", null))).toBe(false);
   expect(retryPolicy(0, new ApiError(403, "forbidden", null))).toBe(false);
+  expect(retryPolicy(0, new RequestTimeout("/api/v1/models"))).toBe(false);
+});
+
+// A page that mounts over a read its loader just timed out on shows the
+// failure at once. An older timeout, and every other failure, reads again.
+test("retryOnMountPolicy skips only a fresh timeout", () => {
+  const now = Date.now();
+  const state = (error: unknown, at: number) => ({ state: { error, errorUpdatedAt: at } });
+  expect(retryOnMountPolicy(state(new RequestTimeout("/x"), now))).toBe(false);
+  expect(retryOnMountPolicy(state(new RequestTimeout("/x"), now - FRESH_MS - 1))).toBe(true);
+  expect(retryOnMountPolicy(state(new ApiError(500, "down", null), now))).toBe(true);
+  expect(retryOnMountPolicy(state(null, 0))).toBe(true);
 });
 
 // The scope probe asks the admin listing once. A refusal is the answer

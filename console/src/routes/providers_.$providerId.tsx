@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Activity, ArrowLeft, BookOpen, Globe } from "lucide-react";
-import { useMemo } from "react";
+import { Activity, BookOpen, Globe } from "lucide-react";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { EntityLogo } from "@/components/catalog/EntityLogo";
@@ -10,12 +9,14 @@ import { ServedCredentialPanel } from "@/components/credentials/ServedCredential
 import {
   availableOfferings,
   HealthBadge,
-  providerHealth,
+  providerListHealth,
 } from "@/components/providers/ProviderCard";
+import { providerHasCredential } from "@/lib/providerCredential";
 import { ProviderCredentialCard } from "@/components/credentials/ProviderCredentialCard";
 import { IncidentLog } from "@/components/providers/IncidentLog";
 import { DetailSkeleton } from "@/components/ui/skeleton";
-import { LoadFailed } from "@/components/ui/LoadFailed";
+import { BackLink } from "@/components/ui/BackLink";
+import { QueryError } from "@/components/ui/QueryError";
 import {
   HealthPanel,
   OfferingsTable,
@@ -24,23 +25,33 @@ import {
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { queries, settle } from "@/lib/queries";
 import { formatCount, providerLabel } from "@/lib/format";
+import { ApiError } from "@/lib/api";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
 export const Route = createFileRoute("/providers_/$providerId")({
   // A provider is known to the catalog or to the runtime. Only when both
   // answered and neither names it is the address a not-found page.
+  // The three reads start together, so a gateway that does not answer
+  // costs one read bound and not two. The health panel's activity read
+  // starts here too and is not awaited. Its window is set here, once per
+  // load, and the page reads the same window, so the page meets the read
+  // under way and refetches keep comparable bounds.
   loader: async ({ context, params }) => {
+    const sinceISO = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    void context.queryClient.prefetchQuery(queries.providerActivity(params.providerId, sinceISO));
+    const incidents = settle(
+      context.queryClient.ensureQueryData(queries.providerIncidents(params.providerId)),
+    );
     const [catalog, status] = await Promise.all([
       context.queryClient.ensureQueryData(queries.providerCatalog()).catch(() => undefined),
       context.queryClient.ensureQueryData(queries.providerStatus()).catch(() => undefined),
     ]);
-    await settle(
-      context.queryClient.ensureQueryData(queries.providerIncidents(params.providerId)),
-    );
+    await incidents;
     const known =
       catalog?.some((entry) => entry.id === params.providerId) ||
       status?.providers?.some((entry) => entry.provider_id === params.providerId);
     if (catalog && status && !known) throw notFound();
+    return { sinceISO };
   },
   component: ProviderDetailPage,
 });
@@ -62,13 +73,10 @@ function ProviderDetailPage() {
       report.providers?.find((candidate) => candidate.provider_id === providerId) ?? null,
   });
 
-  // The health window is pinned per mount so refetches keep comparable
-  // bounds. Admin keys read the cross-key log; other keys fall back to
-  // their own activity; a locked log leaves the panel on circuit state.
-  const sinceISO = useMemo(
-    () => new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-    [],
-  );
+  // The loader set the health window. Admin keys read the cross-key log;
+  // other keys fall back to their own activity; a locked log leaves the
+  // panel on circuit state.
+  const { sinceISO } = Route.useLoaderData();
   const activity = useQuery({
     ...queries.providerActivity(providerId, sinceISO),
     enabled: keyUsable,
@@ -84,6 +92,16 @@ function ProviderDetailPage() {
   const offerings = runtime?.offerings ?? [];
   const available = availableOfferings(offerings);
   const name = providerLabel(providerId, entry?.name);
+  // The credential rule decides (lib/providerCredential.ts). Only when no
+  // credential exists did no request test a circuit. An unread shared plane
+  // claims nothing either way. The credential card reads the stored list for
+  // its own display; the list does not decide here.
+  const checked = runtime !== undefined && providerHasCredential(runtime) !== false;
+  const health = runtime && providerListHealth(runtime);
+  // A read that failed for a reason other than a missing key is a failure
+  // to show, never an absence.
+  const failed = (error: unknown) =>
+    Boolean(error) && !(error instanceof ApiError && error.needsKey);
 
   if (catalog.isPending && !entry) {
     return <DetailSkeleton />;
@@ -91,19 +109,13 @@ function ProviderDetailPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Link
-        to="/providers"
-        className="flex items-center gap-1.5 text-xs text-text-3 transition-colors duration-150 ease-standard hover:text-text-1"
-      >
-        <ArrowLeft className="size-3.5" />
-        Providers
-      </Link>
+      <BackLink to="/providers">Providers</BackLink>
 
       <PageHeader
         leading={<EntityLogo kind="providers" id={providerId} name={name} size={40} />}
         title={name}
-        meta={<span className="shrink-0 font-mono text-xs text-text-4">{providerId}</span>}
-        aside={runtime && <HealthBadge health={providerHealth(runtime)} />}
+        meta={<span className="shrink-0 font-mono text-xs text-text-3">{providerId}</span>}
+        aside={health && <HealthBadge health={health} />}
       >
         {entry?.description && (
           <p className="mt-1 max-w-prose text-sm text-text-3">
@@ -128,14 +140,15 @@ function ProviderDetailPage() {
       <div className="flex flex-wrap items-center gap-4 text-sm text-text-2">
         {runtime && (
           <span className="tabular-nums">
-            {formatCount(available)} of {formatCount(offerings.length)} models
-            available
+            {checked
+              ? `${formatCount(available)} of ${formatCount(offerings.length)} models available`
+              : `${formatCount(offerings.length)} models, not checked`}
           </span>
         )}
         <Link
           to="/models"
           search={{ provider: providerId }}
-          className="text-accent-link transition-colors duration-150 ease-standard hover:underline"
+          className="inline-flex items-center text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:min-h-11"
         >
           Browse models
         </Link>
@@ -143,6 +156,7 @@ function ProviderDetailPage() {
           <ExternalLink
             href={entry.url}
             icon={Globe}
+            className="max-md:min-h-11"
           >
             Website
           </ExternalLink>
@@ -151,6 +165,7 @@ function ProviderDetailPage() {
           <ExternalLink
             href={entry.docs_url}
             icon={BookOpen}
+            className="max-md:min-h-11"
           >
             Documentation
           </ExternalLink>
@@ -159,6 +174,7 @@ function ProviderDetailPage() {
           <ExternalLink
             href={entry.status_page_url}
             icon={Activity}
+            className="max-md:min-h-11"
           >
             Status
           </ExternalLink>
@@ -177,7 +193,7 @@ function ProviderDetailPage() {
               />
             </div>
             {activity.isError ? (
-              <LoadFailed
+              <QueryError
                 what="the last hour of activity"
                 error={activity.error}
                 onRetry={() => void activity.refetch()}
@@ -190,6 +206,8 @@ function ProviderDetailPage() {
             offerings={offerings}
             records={activity.data?.data}
             activityFailed={activity.isError}
+            health={health}
+            checked={checked}
           />
           <IncidentLog
             name={name}
@@ -200,11 +218,29 @@ function ProviderDetailPage() {
         </>
       )}
 
-      {runtime && <OfferingsTable providerId={providerId} offerings={offerings} />}
+      {failed(status.error) && (
+        <QueryError
+          what="the provider status"
+          error={status.error}
+          onRetry={() => void status.refetch()}
+        />
+      )}
+
+      {runtime && (
+        <OfferingsTable providerId={providerId} offerings={offerings} checked={checked} />
+      )}
 
       <PolicySummary entry={entry} />
 
-      {!entry && !catalog.isPending && (
+      {failed(catalog.error) && (
+        <QueryError
+          what="the provider catalog"
+          error={catalog.error}
+          onRetry={() => void catalog.refetch()}
+        />
+      )}
+
+      {!entry && catalog.isSuccess && (
         <p className="text-base text-text-3">
           This provider is not in the current catalog snapshot.
         </p>

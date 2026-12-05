@@ -136,14 +136,25 @@ export interface IdentityProvider {
 // configured. An unconfigured deployment answers with an empty list. A
 // request that fails throws, so first contact can tell a gateway with no
 // providers from a gateway it could not reach.
+//
+// The read holds the same bound as every gateway read, so a gateway that
+// never answers ends in RequestTimeout rather than a page that waits for good.
 export async function identityProviders(init?: {
   signal?: AbortSignal;
 }): Promise<IdentityProvider[]> {
-  const response = await fetch(`${IDENTITY_PATH}/providers`, { signal: init?.signal });
-  if (!response.ok) {
-    throw new Error(`Identity providers request failed with status ${response.status}`);
+  const path = `${IDENTITY_PATH}/providers`;
+  const bound = readSignal(init?.signal);
+  let parsed: { providers?: unknown; labels?: unknown };
+  try {
+    const response = await fetch(path, { signal: bound.signal });
+    if (!response.ok) throw await parseError(response);
+    parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
+  } catch (error) {
+    if (bound.timedOut()) throw new RequestTimeout(path);
+    throw error;
+  } finally {
+    bound.release();
   }
-  const parsed = (await response.json()) as { providers?: unknown; labels?: unknown };
   if (!Array.isArray(parsed.providers)) return [];
   const labels =
     parsed.labels !== null && typeof parsed.labels === "object"
@@ -267,6 +278,50 @@ async function parseError(response: Response): Promise<ApiError> {
 // the abort signal a query passes so a route change ends the request.
 export type ReadOptions = { signal?: AbortSignal };
 
+// READ_TIMEOUT_MS bounds one read. A gateway that never answers would hold a
+// page in its skeleton for good, so a read that outlives this bound fails
+// with RequestTimeout and the page draws its failed state with a retry. A
+// write has no bound here: a write the console abandoned may still land, so
+// its caller waits for the real answer.
+export const READ_TIMEOUT_MS = 15_000;
+
+// RequestTimeout is a read the gateway did not answer in time. It is not an
+// answer, so it says nothing about the credential, and a second identical
+// read would wait the same way, so no policy retries it.
+export class RequestTimeout extends Error {
+  constructor(readonly path: string) {
+    super(`The gateway did not answer within ${READ_TIMEOUT_MS / 1000} seconds.`);
+    this.name = "RequestTimeout";
+  }
+}
+
+// readSignal joins the caller's abort signal with the read bound. The caller
+// abort keeps its own reason, so a query that a route change cancelled is
+// never reported as a timeout.
+function readSignal(signal: AbortSignal | undefined): {
+  signal: AbortSignal;
+  timedOut: () => boolean;
+  release: () => void;
+} {
+  const controller = new AbortController();
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort();
+  }, READ_TIMEOUT_MS);
+  const forward = () => controller.abort(signal?.reason);
+  if (signal?.aborted) forward();
+  else signal?.addEventListener("abort", forward, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    release: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forward);
+    },
+  };
+}
+
 export async function request<T>(
   path: string,
   {
@@ -274,6 +329,24 @@ export async function request<T>(
     body,
     signal,
   }: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
+  if (method !== "GET") return send<T>(path, method, body, signal);
+  const bound = readSignal(signal);
+  try {
+    return await send<T>(path, method, body, bound.signal);
+  } catch (error) {
+    if (bound.timedOut()) throw new RequestTimeout(path);
+    throw error;
+  } finally {
+    bound.release();
+  }
+}
+
+async function send<T>(
+  path: string,
+  method: string,
+  body: unknown,
+  signal: AbortSignal | undefined,
 ): Promise<T> {
   const held = credential();
   const response = await fetch(path, {
@@ -300,6 +373,16 @@ export async function request<T>(
 // --- Response shapes the console consumes ---
 
 export type Health = { status?: string; version?: string };
+
+// buildLabel is how the console names a running gateway build. A stamped
+// release reads as its version with one leading "v", whether the stamp holds
+// one or not; an unstamped build reports "dev" and reads as a dev build
+// wherever the console states it.
+export function buildLabel(version: string | undefined): string | undefined {
+  if (!version) return undefined;
+  if (version === "dev") return "dev build";
+  return version.startsWith("v") ? version : `v${version}`;
+}
 
 // SystemInfo is what GET /api/v1/admin/info states about the running
 // gateway. Every value comes from the linker, the clock, or the loaded
@@ -390,6 +473,10 @@ export type ProviderRuntimeStatus = {
   // The provider's own status-page verdict, present only while the
   // provider reports an incident about itself.
   incident?: { indicator?: string; description?: string; checked_at?: string };
+  // How many shared credentials the operator holds for the provider. The
+  // operator credential above is the environment credential alone. Absent
+  // when the gateway could not read the shared plane.
+  shared_credentials?: number;
 };
 
 // ProviderStatus is the safe provider-state snapshot from
@@ -635,6 +722,9 @@ export type CatalogAuthor = {
   github?: string;
   huggingface?: string;
   twitter?: string;
+  // Whether the logo route serves a mark for the author. false means the
+  // console draws initials and requests no logo.
+  has_logo?: boolean;
   models?: string[];
 };
 
@@ -2122,6 +2212,11 @@ export const RERANK_OPERATION = "rerank";
 export type VideoJob = {
   polling_status?: "paused";
   submission_status?: "unconfirmed";
+  // owner_deadline_at and owner_deadline_status travel only with an
+  // unconfirmed submission. After the deadline, no gateway worker can record
+  // the provider answer. Neither field says if the provider charged.
+  owner_deadline_at?: number;
+  owner_deadline_status?: "not_reached" | "passed";
   id: string;
   object?: string;
   model: string;

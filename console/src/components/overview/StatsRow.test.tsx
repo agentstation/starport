@@ -36,7 +36,7 @@ test("an empty window shows a dash for each timing and no trend", async () => {
   expect(await screen.findByText("No requests in 24 hours")).toBeTruthy();
   expect(screen.queryByText(/0ms/)).toBeNull();
   expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
-  expect(screen.queryByText(/^Partial:/)).toBeNull();
+  expect(screen.queryByText(/end to end/)).toBeNull();
   expect(container.querySelector("svg")).toBeNull();
 });
 
@@ -52,4 +52,27 @@ test("a window with requests keeps its timings and trends", async () => {
   expect(screen.getByText("p95 900ms")).toBeTruthy();
   expect(screen.queryByText("No requests in 24 hours")).toBeNull();
   expect(container.querySelectorAll("svg").length).toBeGreaterThan(0);
+});
+
+// Requests that spent no tokens leave the token count at zero. The sample
+// beside it may still hold records, and a line or a delta under the zero
+// would claim a measured change that the headline denies.
+test("a stat whose value is zero draws no trend and no delta", async () => {
+  const container = overview({
+    requests: { total: 12, errors: 0, rate_1min: 1 },
+    tokens: { total: 0 },
+    latency: { p50: 420, p95: 900, p99: 1500, boundary: GATEWAY_SERVICE, complete: false },
+    overhead: { p50: 3, p95: 8, p99: 12, boundary: GATEWAY_ADDED, complete: false },
+    sample: { records: 12, window: "24h0m0s", truncated: false },
+  });
+
+  expect(await screen.findByText("No tokens in 24 hours")).toBeTruthy();
+  const tokens = screen.getByText("Tokens").parentElement;
+  expect(tokens?.querySelector("svg")).toBeNull();
+  expect(tokens?.textContent).not.toMatch(/%/);
+  const errors = screen.getByText("Errors").parentElement;
+  expect(errors?.querySelector("svg")).toBeNull();
+  const requests = screen.getByText("Requests 24h").parentElement;
+  expect(requests?.querySelector("svg")).not.toBeNull();
+  expect(container.querySelectorAll("svg").length).toBe(1);
 });

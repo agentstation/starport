@@ -17,6 +17,8 @@ import { Select } from "@/components/ui/Select";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -87,7 +89,7 @@ function LimitChips({ limits }: { limits: AccountLimits | null | undefined }) {
       `${formatCount(limits.tokens.limit)} tok/${limits.tokens.interval}`,
     );
   }
-  if (chips.length === 0) return <span className="text-text-4">no ceiling</span>;
+  if (chips.length === 0) return <span className="text-text-3">no ceiling</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {chips.map((chip) => (
@@ -165,7 +167,7 @@ function AccountDetail({
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium text-text-2">Account ID</span>
               <span className="font-mono text-sm text-text-1">{account.id}</span>
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 created <RelativeTime iso={account.created_at} />
               </span>
             </div>
@@ -197,7 +199,7 @@ function AccountDetail({
               <span className="text-xs font-medium text-text-2">Account limits</span>
               <LimitChips limits={account.limits} />
               <BudgetMeters budgets={account.budgets} />
-              <span className="text-xs text-text-4">
+              <span className="text-xs text-text-3">
                 Metered across every key in the account. A key with its own limit
                 satisfies both.
               </span>
@@ -234,7 +236,7 @@ function AccountDetail({
               )}
               <Link
                 to="/keys"
-                className="text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+                className="inline-flex min-h-6 items-center self-start text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:min-h-11"
               >
                 Manage keys →
               </Link>
@@ -296,7 +298,7 @@ const ACCOUNT_COLUMNS = accountColumns.columns([
         <button
           type="button"
           onClick={() => accountsMeta(table).select(row.original.id)}
-          className="min-w-0 truncate font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+          className="-my-0.5 min-h-6 min-w-6 truncate text-left font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:-my-2.5 max-md:min-h-11 max-md:min-w-11"
         >
           {row.original.id}
         </button>
@@ -357,14 +359,13 @@ const ACCOUNT_COLUMNS = accountColumns.columns([
         <div className="flex items-center justify-end gap-1">
           <RowAction onClick={() => accountsMeta(table).select(account.id)}>open</RowAction>
           {account.id !== DEFAULT_ACCOUNT_ID && !accountsMeta(table).readOnly && (
-            <button
-              type="button"
+            <IconButton
               onClick={() => accountsMeta(table).remove(account)}
-              aria-label={`Delete the ${account.id} account`}
-              className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+              label={`Delete the ${account.id} account`}
+              variant="destructive"
             >
               <Trash2 className="size-3.5" />
-            </button>
+            </IconButton>
           )}
         </div>
       );
@@ -414,13 +415,16 @@ function AccountsPage() {
 
   let body: ReactNode;
   if (accounts.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {accounts.error instanceof ApiError && accounts.error.needsKey
-          ? accessMessage(accounts.error, "admin")
-          : `Failed to load accounts: ${accounts.error.message}`}
-      </p>
-    );
+    body =
+      accounts.error instanceof ApiError && accounts.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(accounts.error, "admin")}</p>
+      ) : (
+        <QueryError
+          what="accounts"
+          error={accounts.error}
+          onRetry={() => void accounts.refetch()}
+        />
+      );
   } else if (accounts.isPending) {
     body = <TableSkeleton columns={6} />;
   } else {

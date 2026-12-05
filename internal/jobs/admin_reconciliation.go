@@ -67,6 +67,8 @@ type ReconciliationView struct {
 	Status                      string                  `json:"status"`
 	Accounted                   bool                    `json:"accounted"`
 	ReportingExpiredAt          time.Time               `json:"reporting_expired_at,omitzero"`
+	OwnerDeadline               time.Time               `json:"owner_deadline_at,omitzero"`
+	OwnerDeadlineStatus         string                  `json:"owner_deadline_status,omitempty"`
 	Decision                    *ReconciliationDecision `json:"decision,omitempty"`
 	LateProviderEvidence        *LateProviderEvidence   `json:"late_provider_evidence,omitempty"`
 }
@@ -210,6 +212,9 @@ func (s *Service) InspectReconciliation(ctx context.Context, account, id string)
 		return ReconciliationView{}, err
 	}
 	view := job.reconciliationView()
+	if status := s.OwnerDeadlineStatus(job); status != "" {
+		view.OwnerDeadline, view.OwnerDeadlineStatus = job.OwnerDeadline, status
+	}
 	if job.adminDecision != nil {
 		binding, err := s.correctionBudgetBinding(ctx, job)
 		if err == nil {

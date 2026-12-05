@@ -11,12 +11,14 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { DataTable, dataColumns } from "@/components/ui/DataTable";
 import type { RowData, TableFeatures } from "@tanstack/react-table";
 import { Empty } from "@/components/ui/Empty";
-import { DestructiveButton, Field, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
+import { CheckboxField, DestructiveButton, Field, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { PageHeader } from "@/components/shell/PageHeader";
 import {
   accessMessage,
@@ -93,9 +95,11 @@ function ScopePill({ scope }: { scope: string }) {
 // reserved for action, links, focus, and selection (DESIGN.md law 1), and an
 // all-scopes key is the normal state of the operator's own key, so a warning
 // tint on every operator row would be noise, not a risk signal. Past four
-// scopes, the rest fold into a count whose tooltip lists them.
+// scopes, the rest fold into a count whose tooltip lists them. The count is
+// a 20px chip inside a 24px target, 44px below md; negative margins keep the
+// row at the chip's height.
 export function ScopePills({ scopes }: { scopes: string[] }) {
-  if (scopes.length === 0) return <span className="text-text-4">—</span>;
+  if (scopes.length === 0) return <span className="text-text-3">—</span>;
   const everyScope = scopes.find((scope) => scope === "admin" || scope === "*");
   if (everyScope) {
     return (
@@ -122,11 +126,13 @@ export function ScopePills({ scopes }: { scopes: string[] }) {
                 <button
                   type="button"
                   aria-label={`${rest.length} more scopes: ${rest.join(", ")}`}
-                  className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 font-mono text-xs text-text-2"
+                  className="-my-0.5 inline-flex min-h-6 min-w-6 items-center justify-center max-md:-my-3 max-md:min-h-11 max-md:min-w-11"
                 />
               }
             >
-              +{rest.length}
+              <span className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 font-mono text-xs text-text-2">
+                +{rest.length}
+              </span>
             </TooltipTrigger>
             <TooltipContent className="max-w-sm">
               <span className="font-mono">{rest.join(", ")}</span>
@@ -185,7 +191,7 @@ function LimitsCell({ apiKey, budgets }: { apiKey: GatewayKey; budgets?: Budgets
   if (apiKey.expires_at) {
     chips.push(`expires ${formatRelativeTime(apiKey.expires_at)}`);
   }
-  if (chips.length === 0) return <span className="text-text-4">—</span>;
+  if (chips.length === 0) return <span className="text-text-3">—</span>;
 
   const budgeted = hasBudget(apiKey);
   return (
@@ -486,17 +492,9 @@ function CreateKeyModal({
                 className={INPUT_CLASS}
               />
             </Field>
-            <label className="flex items-start gap-2 text-sm text-text-2">
-              <input
-                type="checkbox"
-                checked={admin}
-                onChange={(event) => setAdmin(event.target.checked)}
-                className="mt-0.5 accent-(--accent)"
-              />
-              <span>
-                Admin scope — can manage keys, providers, and the catalog
-              </span>
-            </label>
+            <CheckboxField checked={admin} onChange={setAdmin}>
+              Admin scope — can manage keys, providers, and the catalog
+            </CheckboxField>
             <LimitsFields draft={draft} onChange={setDraft} expiryLocked={false} />
           </div>
         </DialogBody>
@@ -759,7 +757,14 @@ const KEY_COLUMNS = keyColumns.columns([
     sortFn: "alphanumeric",
     size: 140,
     minSize: 120,
-    meta: { flex: true, className: "whitespace-nowrap font-medium text-text-1" },
+    meta: { flex: true, className: "font-medium text-text-1" },
+    // A long name truncates inside its column. The title keeps the whole
+    // name one hover away, so the row never overlaps the key beside it.
+    cell: ({ getValue }) => (
+      <span title={getValue()} className="block truncate">
+        {getValue()}
+      </span>
+    ),
   }),
   keyColumns.display({
     id: "key",
@@ -789,7 +794,7 @@ const KEY_COLUMNS = keyColumns.columns([
     cell: ({ getValue }) => (
       <Link
         to="/accounts"
-        className="font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline"
+        className="-my-0.5 inline-flex min-h-6 items-center font-mono text-xs text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:-my-2.5 max-md:min-h-11"
       >
         {getValue()}
       </Link>
@@ -849,14 +854,13 @@ const KEY_COLUMNS = keyColumns.columns([
           >
             {apiKey.active === false ? "enable" : "disable"}
           </RowAction>
-          <button
-            type="button"
+          <IconButton
             onClick={() => keysMeta(table).remove(apiKey)}
-            aria-label={`Delete ${apiKey.name || apiKey.id}`}
-            className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error"
+            label={`Delete ${apiKey.name || apiKey.id}`}
+            variant="destructive"
           >
             <Trash2 className="size-3.5" />
-          </button>
+          </IconButton>
         </div>
       );
     },
@@ -912,9 +916,7 @@ function KeysPage() {
       );
     } else {
       body = (
-        <p className="text-base text-text-3">
-          Failed to load keys: {keys.error.message}
-        </p>
+        <QueryError what="keys" error={keys.error} onRetry={() => void keys.refetch()} />
       );
     }
   } else if (keys.isPending) {

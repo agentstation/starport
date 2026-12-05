@@ -11,7 +11,10 @@ import { routeTree } from "./routeTree.gen";
 // loader early, and the preload stale time is zero because the query client,
 // not the router, owns how long a read stays fresh. The three default
 // components own what a route shows while it loads, when it fails, and when
-// it names nothing.
+// it names nothing. A loader that runs past 100 ms shows the route's
+// skeleton, so a slow gateway never leaves the page area blank, and once
+// shown the skeleton stays 250 ms, so a read that lands just past the
+// threshold does not flicker. A faster read shows no skeleton at all.
 export function createConsoleRouter(queryClient: QueryClient, history?: RouterHistory) {
   return createRouter({
     routeTree,
@@ -20,6 +23,8 @@ export function createConsoleRouter(queryClient: QueryClient, history?: RouterHi
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,
+    defaultPendingMs: 100,
+    defaultPendingMinMs: 250,
     defaultPendingComponent: RoutePending,
     defaultErrorComponent: RouteError,
     defaultNotFoundComponent: RouteNotFound,

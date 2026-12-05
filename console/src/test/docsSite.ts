@@ -20,7 +20,11 @@ export const TEST_FACTS: BuildFacts = {
   contentRevision: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 };
 
-export const TEST_ASSETS = { script: "assets/docs-test.js", stylesheet: "assets/docs-test.css" };
+export const TEST_ASSETS = {
+  script: "assets/docs-test.js",
+  stylesheet: "assets/docs-test.css",
+  icon: "assets/favicon-test.svg",
+};
 
 export function pinnedRepositoryUrl(repositoryPath: string): string {
   return `https://github.com/agentstation/starport/blob/${TEST_FACTS.release}/${repositoryPath}`;

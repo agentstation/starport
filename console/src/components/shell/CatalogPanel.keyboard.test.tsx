@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { CatalogIndicator } from "@/components/shell/CatalogPanel";
@@ -78,4 +78,15 @@ test("Escape closes the panel and the focus returns to the chip", async () => {
   await waitFor(() => expect(screen.queryByTestId("catalog-panel")).toBeNull());
   expect(control.getAttribute("aria-expanded")).toBe("false");
   await waitFor(() => expect(document.activeElement).toBe(control));
+});
+
+// The sheet once put the focus on Refresh sources, the last control of a
+// long panel, so the panel opened scrolled to its end. The heading takes it.
+test("opening the panel puts the focus on its heading", async () => {
+  mount();
+  fireEvent.keyDown(await chip(), { key: "Enter" });
+  const panel = await screen.findByTestId("catalog-panel");
+
+  const heading = within(panel).getByRole("heading", { name: "Catalog" });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
 });

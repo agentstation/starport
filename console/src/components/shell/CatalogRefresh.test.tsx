@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CatalogAdminRead } from "@/components/shell/CatalogSummary";
@@ -106,6 +106,16 @@ describe("catalog refresh", () => {
     mount({ id: RUN, state: "running" });
 
     await screen.findByText("The gateway no longer keeps this run.");
+  });
+
+  it("states a failed run read with a retry, not the last state alone", async () => {
+    gateway(json({}), [json({ error: { message: "synthetic failure", type: "server_error" } }, 500)]);
+    mount({ id: RUN, state: "running" });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load the refresh run");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("The gateway no longer keeps this run.")).toBeNull();
   });
 
   it("names the cause and the admission of a failed run", () => {

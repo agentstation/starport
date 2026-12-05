@@ -219,4 +219,24 @@ describe("settings", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Rotate token" })).toBeNull());
     expect(screen.queryByRole("button", { name: "Create token" })).toBeNull();
   });
+
+  // C9: a long mono value or variable must not push the page past a phone
+  // screen. The fact grid lets its value column shrink below its content,
+  // and the value and variable wrap anywhere. jsdom has no layout, so this
+  // holds the class contract; the 390 capture proves the width.
+  it("lets a fact value shrink and wrap so a long variable cannot widen the page", async () => {
+    stubGateway({
+      "/api/v1/admin/info": INFO,
+      "/api/v1/admin/webhooks": WEBHOOKS,
+    });
+    openConsole("/settings");
+
+    const variable = await screen.findByText("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+    const grid = variable.closest("dl");
+    expect(grid?.className).toContain("grid-cols-[auto_minmax(0,1fr)]");
+    expect(grid?.className).toContain("@2xl:grid-cols-[auto_minmax(0,1fr)_auto]");
+    expect(variable.className.split(/\s+/)).toContain("wrap-anywhere");
+    const value = screen.getByText("otel.example.com:4318");
+    expect(value.className.split(/\s+/)).toContain("wrap-anywhere");
+  });
 });

@@ -137,11 +137,16 @@ func (Planner) Plan(request Request, snapshot Snapshot) (*Plan, error) {
 			)
 		}
 		// The price check is the last one, so a price rejection belongs to a
-		// route that met every other condition: the cap alone refused it. The
-		// message names no route, because the caller may not be permitted to
-		// see the offering the cap refused.
-		if request.Providers.capped() {
-			if rejection, found := firstRejection(rejections, RejectionPriceExceeded); found {
+		// route that met every other condition: the ":free" variant or the cap
+		// alone refused it. The ":free" check comes first in that check, so a
+		// price rejection of a ":free" route is its refusal. The message names
+		// no route, because the caller may not be permitted to see the
+		// offering that the price refused.
+		if rejection, found := firstRejection(rejections, RejectionPriceExceeded); found {
+			if requiresZeroPrice(rejection.Route, zeroPriceModels) {
+				return plan, fmt.Errorf("%w: %w: %s", ErrNoCandidate, ErrZeroPriceUnavailable, rejection.Detail)
+			}
+			if request.Providers.capped() {
 				return plan, fmt.Errorf("%w: %w: %s", ErrNoCandidate, ErrPriceExceeded, rejection.Detail)
 			}
 		}
@@ -363,9 +368,7 @@ func rejectPrice(
 	policy ProviderPolicy,
 	zeroPriceModels map[string]struct{},
 ) (RejectionCode, string, bool) {
-	_, zeroByModel := zeroPriceModels[candidate.Route.ModelID]
-	_, zeroByRoute := zeroPriceModels[candidate.Route.ID()]
-	requireZero := zeroByModel || zeroByRoute
+	requireZero := requiresZeroPrice(candidate.Route, zeroPriceModels)
 	capped := policy.capped()
 	if !requireZero && !capped {
 		return "", "", false
@@ -383,6 +386,14 @@ func rejectPrice(
 		return RejectionPriceExceeded, "completion price exceeds the request max_price", true
 	}
 	return "", "", false
+}
+
+// requiresZeroPrice reports whether the ":free" variant names the route's
+// model or the route itself.
+func requiresZeroPrice(route Route, zeroPriceModels map[string]struct{}) bool {
+	_, byModel := zeroPriceModels[route.ModelID]
+	_, byRoute := zeroPriceModels[route.ID()]
+	return byModel || byRoute
 }
 
 // capped reports whether the request sets a prompt or completion price cap.

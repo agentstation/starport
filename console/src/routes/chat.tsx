@@ -16,7 +16,9 @@ import { AssistantMessage, UserMessage } from "@/components/chat/Messages";
 import { supportsReasoning } from "@/components/chat/ModelPicker";
 import { ThreadList } from "@/components/chat/ThreadList";
 import { Empty } from "@/components/ui/Empty";
+import { IconButton } from "@/components/ui/IconButton";
 import { PrimaryLink } from "@/components/ui/Form";
+import { QueryError } from "@/components/ui/QueryError";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   ApiError,
@@ -26,6 +28,7 @@ import {
 import { queries } from "@/lib/queries";
 import type { Attachment, ContentPart } from "@/lib/attachments";
 import {
+  chatProviderUnknown,
   chatReadiness,
   defaultChatModel,
   servableChatModels,
@@ -128,6 +131,11 @@ function ChatPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
   const [activeId, setActiveId] = useState<string | null>(null);
+  // composerFocus turns true at the first action a reader takes in the chat:
+  // opening or starting a thread, sending, or entering compare. Until then
+  // the page leaves focus where the browser put it, so the first Tab reaches
+  // the skip link; after it, the composer takes focus each time it moves.
+  const [composerFocus, setComposerFocus] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
   // Below the breakpoint the thread list is a sheet, closed until asked
   // for, and its stored preference belongs to the desktop layout only.
@@ -240,14 +248,16 @@ function ChatPage() {
   const params = active ? active.params : newParams;
   // A catalog with models but no provider that can answer a chat turn opens
   // on an empty state that leads to Providers, not on a composer whose first
-  // send fails. Without provider status (a key that cannot read it) the
-  // console cannot tell, so the composer stays.
+  // send fails. Without provider status (a key that cannot read it), or when
+  // the gateway could not read the shared credentials of a provider that
+  // serves a chat model, the console cannot tell, so the composer stays.
   const noProvider =
     !models.isPending &&
     !status.isPending &&
     Boolean(models.data?.length) &&
     providers !== undefined &&
-    servableChatModels(models.data ?? [], providers).length === 0;
+    servableChatModels(models.data ?? [], providers).length === 0 &&
+    !chatProviderUnknown(models.data ?? [], providers);
 
   const setModel = (next: string) => {
     rememberModel(next);
@@ -345,6 +355,7 @@ function ChatPage() {
 
   const send = (text: string, attachments?: Attachment[]) => {
     if (streamingId || compare.streaming) return;
+    setComposerFocus(true);
     if (compare.active) {
       compare.send(text, newParams);
       setDrafts((previous) => ({ ...previous, [draftKey]: "" }));
@@ -578,36 +589,52 @@ function ChatPage() {
     setStartersDismissed(true);
   };
 
+  // A failed models read leaves the picker with nothing to choose. The page
+  // states the failure above the composer, so the reader sees it without
+  // opening the picker.
   const composer = (
-    <Composer
-      draft={draft}
-      onDraftChange={setDraft}
-      onSend={send}
-      streaming={
-        compare.active
-          ? compare.streaming
-          : streamingId !== null && streamingId === (activeId ?? streamingId)
-      }
-      onStop={compare.active ? compare.stopAll : stop}
-      compareActive={compare.active}
-      compareModels={compare.models}
-      onCompareToggle={() => {
-        if (streamingId) return;
-        if (!compare.active) setActiveId(null);
-        compare.toggle(model);
-      }}
-      onCompareAdd={compare.add}
-      onCompareRemove={compare.remove}
-      model={model}
-      onModelChange={setModel}
-      favorites={favorites}
-      onToggleFavorite={toggleFavorite}
-      params={params}
-      onParamsChange={setParams}
-      pickerOpen={pickerOpen}
-      onPickerOpenChange={setPickerOpen}
-      autoFocus
-    />
+    <>
+      {models.isError && (
+        <div className="mb-2">
+          <QueryError
+            variant="inline"
+            what="models"
+            error={models.error}
+            onRetry={() => void models.refetch()}
+          />
+        </div>
+      )}
+      <Composer
+        draft={draft}
+        onDraftChange={setDraft}
+        onSend={send}
+        streaming={
+          compare.active
+            ? compare.streaming
+            : streamingId !== null && streamingId === (activeId ?? streamingId)
+        }
+        onStop={compare.active ? compare.stopAll : stop}
+        compareActive={compare.active}
+        compareModels={compare.models}
+        onCompareToggle={() => {
+          if (streamingId) return;
+          setComposerFocus(true);
+          if (!compare.active) setActiveId(null);
+          compare.toggle(model);
+        }}
+        onCompareAdd={compare.add}
+        onCompareRemove={compare.remove}
+        model={model}
+        onModelChange={setModel}
+        favorites={favorites}
+        onToggleFavorite={toggleFavorite}
+        params={params}
+        onParamsChange={setParams}
+        pickerOpen={pickerOpen}
+        onPickerOpenChange={setPickerOpen}
+        autoFocus={composerFocus}
+      />
+    </>
   );
 
   const threadList = (
@@ -617,12 +644,14 @@ function ChatPage() {
       onOpen={(id) => {
         compare.exit();
         setActiveId(id);
+        setComposerFocus(true);
         setPickerOpen(false);
         if (small) setSidebarOpen(false);
       }}
       onNew={() => {
         compare.exit();
         setActiveId(null);
+        setComposerFocus(true);
         if (small) setSidebarOpen(false);
       }}
       onTogglePin={(id) =>
@@ -658,33 +687,34 @@ function ChatPage() {
         sidebarOpen && threadList
       )}
       <div className="flex h-full min-w-0 flex-1 flex-col @container">
-        <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-          <button
-            type="button"
-            onClick={() => {
-              setSidebarOpen((open) => {
-                if (!small) saveSidebarClosed(open);
-                return !open;
-              });
-            }}
-            aria-label={sidebarOpen ? "Hide conversations" : "Show conversations"}
-            className="rounded-sm p-1.5 text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-2"
-          >
-            {sidebarOpen ? (
-              <PanelLeftClose aria-hidden="true" className="size-4" />
-            ) : (
-              <PanelLeftOpen aria-hidden="true" className="size-4" />
-            )}
-          </button>
-          {compare.active ? (
-            <p className="truncate text-sm text-text-2">Compare models</p>
-          ) : (
-            active && (
-              <p className="min-w-0 flex-1 truncate text-sm text-text-2">
-                {active.title}
+        {/* The title line of the chat. The page title takes the title step
+            of every other page, and the line yields the catalog chip's width
+            at its right end, where the shell floats the chip. */}
+        <div className="flex h-12 shrink-0 items-center px-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 pr-(--catalog-clearance)">
+            <IconButton
+              label={sidebarOpen ? "Hide conversations" : "Show conversations"}
+              size="md"
+              onClick={() => {
+                setSidebarOpen((open) => {
+                  if (!small) saveSidebarClosed(open);
+                  return !open;
+                });
+              }}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose aria-hidden="true" className="size-4" />
+              ) : (
+                <PanelLeftOpen aria-hidden="true" className="size-4" />
+              )}
+            </IconButton>
+            <h1 className="shrink-0 text-lg font-semibold text-text-1">Chat</h1>
+            {(compare.active || active) && (
+              <p className="min-w-0 flex-1 truncate text-sm text-text-3">
+                {compare.active ? "Compare models" : active?.title}
               </p>
-            )
-          )}
+            )}
+          </div>
         </div>
 
         {compare.active ? (
@@ -765,9 +795,9 @@ function ChatPage() {
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center px-4">
             <div className="w-full max-w-[768px] pb-24">
-              <h1 className="mb-6 text-center text-2xl font-semibold">
+              <h2 className="mb-6 text-center text-lg font-semibold text-text-1">
                 Try a model through this gateway
-              </h1>
+              </h2>
               {noProvider ? (
                 <Empty
                   icon={PlugZap}
@@ -785,17 +815,12 @@ function ChatPage() {
               {!noProvider && !startersDismissed && (
                 <div className="mt-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="text-xs font-medium text-text-4">
+                    <p className="text-xs font-medium text-text-3">
                       Starter prompts
                     </p>
-                    <button
-                      type="button"
-                      onClick={dismissStarters}
-                      aria-label="Dismiss starter prompts"
-                      className="rounded-xs p-1 text-text-4 hover:text-text-2"
-                    >
+                    <IconButton label="Dismiss starter prompts" size="xs" onClick={dismissStarters}>
                       <X aria-hidden="true" className="size-3.5" />
-                    </button>
+                    </IconButton>
                   </div>
                   <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2">
                     {STARTER_PROMPTS.map((prompt) => (
@@ -804,7 +829,7 @@ function ChatPage() {
                         type="button"
                         onClick={() => send(prompt)}
                         disabled={!model}
-                        className="rounded-md border border-border-1 px-3 py-2.5 text-left text-sm text-text-2 transition-colors duration-150 ease-standard hover:border-border-2 hover:bg-bg-hover hover:text-text-1 disabled:opacity-50"
+                        className="rounded-md border border-border-1 px-3 py-2.5 text-left text-sm text-text-2 transition-colors duration-150 ease-standard hover:border-border-2 hover:bg-bg-hover hover:text-text-1 disabled:opacity-50 max-md:min-h-11"
                       >
                         {prompt}
                       </button>

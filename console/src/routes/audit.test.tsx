@@ -114,6 +114,20 @@ describe("audit log", () => {
     expect(exported?.searchParams.get("action")).toBeNull();
   });
 
+  // The upper bound is the shared DateField button, not a native date
+  // input, and the visible "Until" label names it.
+  it("edits the upper bound with a labeled DateField", async () => {
+    stubGateway({ "/api/v1/admin/audit": { data: [RECORD] } });
+    openConsole("/audit?until=2026-09-02T00:00:00.000Z");
+
+    await screen.findByTestId("audit-row");
+    const until = screen.getByRole("button", { name: /^Until/ });
+    expect(until.id).toBe("audit-until");
+    expect(until.textContent).not.toContain("Now");
+    const url = new URL(auditUrls()[0] ?? "", "http://console.test");
+    expect(url.searchParams.get("until")).toBe("2026-09-02T00:00:00.000Z");
+  });
+
   // An empty bounded window says what it covered and offers the wider one.
   it("offers a wider range when the window is empty", async () => {
     stubGateway({ "/api/v1/admin/audit": { data: [] } });
@@ -123,5 +137,21 @@ describe("audit log", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Show all time" })).toBeTruthy());
     const url = new URL(auditUrls()[0] ?? "", "http://console.test");
     expect(url.searchParams.get("since")).not.toBeNull();
+  });
+
+  // C32: the actor and request controls in a row are 24 px tall at desktop
+  // and 44 px below md. Negative block margins keep the hit area inside the
+  // row, so the row height does not grow. jsdom has no layout, so this
+  // holds the class contract; the 1440 and 390 captures prove the size.
+  it("gives the actor and request controls in a row a 24 px hit area, 44 px below md", async () => {
+    stubGateway({ "/api/v1/admin/audit": { data: [RECORD] } });
+    openConsole("/audit?range=all");
+
+    const request = await screen.findByRole("link", { name: "req-42" });
+    const actor = screen.getByText("ci-deployer").closest("[tabindex]");
+    for (const control of [request, actor]) {
+      const classes = control?.className.split(/\s+/) ?? [];
+      expect(classes).toEqual(expect.arrayContaining(["min-h-6", "-my-0.5", "max-md:min-h-11", "max-md:-my-2.5"]));
+    }
   });
 });

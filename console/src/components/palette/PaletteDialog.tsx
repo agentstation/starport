@@ -83,7 +83,7 @@ function docsSearchHref(query: string): string {
 
 function Kbd({ children }: { children: string }) {
   return (
-    <kbd className="rounded-xs border border-border-1 bg-bg-panel px-1.5 py-0.5 font-sans text-2xs text-text-4">
+    <kbd className="rounded-xs border border-border-1 bg-bg-panel px-1.5 py-0.5 font-sans text-2xs text-text-3">
       {children}
     </kbd>
   );
@@ -183,6 +183,7 @@ export default function PaletteDialog({
         id: author.id,
         label: author.name || author.id,
         hint: author.id,
+        hasMark: author.has_logo,
       })),
       ...(keys.data ?? []).map((key) => ({
         kind: "key" as const,
@@ -266,12 +267,13 @@ export default function PaletteDialog({
           id={item.id}
           name={item.label}
           size={20}
+          hasMark={item.hasMark}
         />
       );
     }
-    if (item.kind === "key") return <Key className="size-4 shrink-0 text-text-4" />;
+    if (item.kind === "key") return <Key className="size-4 shrink-0 text-text-3" />;
     if (item.kind === "docs") return <BookOpen className="size-4 shrink-0 text-text-3" />;
-    return <Sparkles className="size-4 shrink-0 text-text-4" />;
+    return <Sparkles className="size-4 shrink-0 text-text-3" />;
   };
 
   return (
@@ -304,7 +306,7 @@ export default function PaletteDialog({
                   onSelect={() => run(item)}
                 >
                   {group.key === "recent" ? (
-                    <Clock className="size-4 shrink-0 text-text-4" />
+                    <Clock className="size-4 shrink-0 text-text-3" />
                   ) : (
                     iconFor(item)
                   )}
@@ -317,7 +319,7 @@ export default function PaletteDialog({
                     {item.label}
                   </span>
                   {item.hint && (
-                    <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-text-4">
+                    <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-text-3">
                       {item.hint}
                     </span>
                   )}
@@ -326,7 +328,7 @@ export default function PaletteDialog({
             </CommandGroup>
           ))}
         </CommandList>
-        <div className="flex items-center gap-4 border-t border-border-1 px-4 py-2 text-xs text-text-4">
+        <div className="flex items-center gap-4 border-t border-border-1 px-4 py-2 text-xs text-text-3">
           <span className="flex items-center gap-1.5">
             <Kbd>↑</Kbd>
             <Kbd>↓</Kbd>

@@ -3,6 +3,7 @@ import { Lock, LockOpen } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
 import { GhostButton, PrimaryButton } from "@/components/ui/Form";
+import { QueryError } from "@/components/ui/QueryError";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   ApiError,
@@ -45,7 +46,7 @@ export function AuthModeControl() {
   const [failure, setFailure] = useState("");
   const readOnly = useAdminReadOnly();
 
-  const { data, isPending } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     ...queries.authMode(),
   });
 
@@ -71,6 +72,20 @@ export function AuthModeControl() {
 
   if (isPending) {
     return <p className="text-md text-text-3">Reading the gateway setting…</p>;
+  }
+  // A failed read is not a gateway without a mode. Say what failed and
+  // offer the retry, as the other settings sections do. A refetch that
+  // fails after a good read keeps the switch: its answer is still the last
+  // one the gateway gave, and the gateway refuses a stale write.
+  if (error && !data) {
+    return (
+      <QueryError
+        what="the authentication mode"
+        error={error}
+        onRetry={() => void refetch()}
+        variant="inline"
+      />
+    );
   }
   if (!data) {
     return (
@@ -104,7 +119,7 @@ export function AuthModeControl() {
               setPending(mode);
             }}
             className={cn(
-              "flex h-8 items-center gap-1.5 rounded-xs px-3 text-sm transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-50",
+              "flex h-8 items-center gap-1.5 rounded-xs px-3 text-sm transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-50 max-md:h-11",
               data.mode === mode ? "bg-bg-hover text-text-1" : "text-text-3 hover:text-text-2",
             )}
           >

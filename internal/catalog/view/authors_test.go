@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentstation/starport/internal/catalog/logos"
 )
 
 func TestAuthorsNilSnapshot(t *testing.T) {
@@ -43,4 +45,31 @@ func TestAuthorByIDUnknown(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "anthropic", author.ID)
 	require.Equal(t, "Anthropic", author.Name)
+}
+
+// TestAuthorsStateWhetherTheLogoRouteServesAMark pins has_logo to what the
+// logo route answers: the bundled mark, else the catalog's bytes. A reader
+// that trusts the field requests no mark the route answers with 404.
+func TestAuthorsStateWhetherTheLogoRouteServesAMark(t *testing.T) {
+	snapshot := fixtureSnapshot(t, "anthropic")
+	authors := Authors(snapshot)
+	require.NotEmpty(t, authors)
+
+	var served, missing int
+	for _, author := range authors {
+		_, _, bundled := logos.Bytes(logos.KindAuthors, author.ID)
+		_, carried := Logo(snapshot, LogoKindAuthors, author.ID)
+		require.Equal(t, bundled || carried, author.HasLogo, author.ID)
+		if author.HasLogo {
+			served++
+		} else {
+			missing++
+		}
+	}
+	require.Positive(t, served, "the fixture catalog must hold an author with a mark")
+	require.Positive(t, missing, "the fixture catalog must hold an author without a mark")
+
+	anthropic, ok := AuthorByID(snapshot, "anthropic")
+	require.True(t, ok)
+	require.True(t, anthropic.HasLogo, "the bundle holds the anthropic mark")
 }

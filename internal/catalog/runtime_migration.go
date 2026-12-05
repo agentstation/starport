@@ -58,6 +58,28 @@ func (s Settings) InspectUpgradeSource(ctx context.Context) error {
 	return nil
 }
 
+// RetainedSchedulerIdentity reports the scheduler identity that the selected
+// runtime directory retains. A runtime migration names this identity.
+type RetainedSchedulerIdentity struct {
+	// Status is retained, absent, conflict, unavailable, or unverified.
+	Status string `json:"status"`
+	// Identity is the value for the migration --identity flag when Status is retained.
+	Identity string `json:"identity,omitempty"`
+	// Origin is configured or instance_seed when Status is retained.
+	Origin string `json:"origin,omitempty"`
+}
+
+// InspectRetainedSchedulerIdentity reads the runtime owner record and the
+// instance seed. It creates no file, takes no lock, and accepts an active runtime.
+func (s Settings) InspectRetainedSchedulerIdentity(ctx context.Context) (RetainedSchedulerIdentity, error) {
+	retained, err := runtime.InspectRetainedSchedulerIdentity(ctx, s.StateDirectory, s.directoryOwner(), s.Values[catalogconfig.SchedulerIdentity])
+	report := RetainedSchedulerIdentity{Status: string(retained.Status), Identity: retained.Identity, Origin: string(retained.Origin)}
+	if retained.Status == runtime.OwnerRecordMatches {
+		report.Status = "retained"
+	}
+	return report, err
+}
+
 // ReadUpgradeSourceIdentity reads the identity of an owned, stopped runtime offline.
 func (s Settings) ReadUpgradeSourceIdentity(ctx context.Context, store storage.KVStore) (string, error) {
 	if err := s.InspectUpgradeSource(ctx); err != nil {
