@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestAuthBootstrapUsesInjectedRunnerAndJSONOutput(t *testing.T) {
@@ -120,6 +122,39 @@ func TestAuthBootstrapRollsBackWhenCredentialOutputFails(t *testing.T) {
 	if rollbackCalls != 1 {
 		t.Fatalf("rollback calls = %d, want 1", rollbackCalls)
 	}
+}
+
+// TestAuthBootstrapFinishesASlowRollback keeps a slow machine from leaving
+// storage that holds a key the operator never saw. A rollback stopped between
+// its steps leaves the setup ready or partial.
+func TestAuthBootstrapFinishesASlowRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		deps, _, _ := testDependencies()
+		outputErr := errors.New("output unavailable")
+		deps.Stdout = failingWriter{err: outputErr}
+		deps.Initialize = func(context.Context, InitOptions) (InitResult, error) {
+			return InitResult{
+				APIKeyName: "developer", APIKey: "gateway-key",
+				Rollback: func(ctx context.Context) error {
+					select {
+					case <-time.After(time.Minute):
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				},
+			}, nil
+		}
+
+		err := runAuth(t, deps, "bootstrap", "--name", "developer")
+
+		if !errors.Is(err, outputErr) || ExitCode(err) != ExitCodeRuntime {
+			t.Fatalf("output error = %v, exit code = %d", err, ExitCode(err))
+		}
+		if strings.Contains(err.Error(), "rollback initialization") {
+			t.Errorf("the rollback did not finish: %v", err)
+		}
+	})
 }
 
 func TestAuthBootstrapReturnsCredentialBeforePostCommitFailure(t *testing.T) {

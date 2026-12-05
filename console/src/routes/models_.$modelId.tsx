@@ -19,6 +19,7 @@ import {
 import { queries, settle } from "@/lib/queries";
 import { formatContext } from "@/lib/format";
 import { chatReadiness } from "@/lib/modelFilter";
+import { useAuthorMarks } from "@/lib/useAuthorMarks";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 
 export const Route = createFileRoute("/models_/$modelId")({
@@ -27,6 +28,9 @@ export const Route = createFileRoute("/models_/$modelId")({
   // snapshot is the whole answer: a model it does not hold is a not-found
   // page rather than a page with an empty body.
   loader: async ({ context, params }) => {
+    // The authors list says whether the author's logo exists. The page does
+    // not wait for it, but it starts with the page's other reads.
+    void context.queryClient.prefetchQuery(queries.authors());
     const [models] = await Promise.all([
       context.queryClient.ensureQueryData(queries.models()).catch(() => undefined),
       settle(context.queryClient.ensureQueryData(queries.providerStatus())),
@@ -63,6 +67,7 @@ function ModelDetailPage() {
     ...queries.providerStatus(),
     enabled: keyUsable,
   });
+  const authorMark = useAuthorMarks();
 
   const model = models.data ?? undefined;
 
@@ -113,6 +118,7 @@ function ModelDetailPage() {
               id={author.id}
               name={author.name ?? author.id}
               size={40}
+              {...authorMark(author.id)}
             />
           )
         }

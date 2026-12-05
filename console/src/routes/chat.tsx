@@ -34,6 +34,7 @@ import {
   servableChatModels,
   usableProviderIDs,
 } from "@/lib/modelFilter";
+import { useAuthorMarks } from "@/lib/useAuthorMarks";
 import { useShellTier } from "@/lib/useMediaQuery";
 import {
   DEFAULT_PARAMS,
@@ -182,6 +183,7 @@ function ChatPage() {
   const status = useQuery({
     ...queries.providerStatus(),
   });
+  const authorMark = useAuthorMarks();
   useEffect(() => {
     if (!models.data?.length) return;
     // Wait for the credential picture; a status error ends the wait.
@@ -766,6 +768,7 @@ function ChatPage() {
                         (candidate) =>
                           candidate.id === (message.model ?? active.model),
                       )}
+                      authorMark={authorMark}
                       retryModels={retryOptions}
                       onRetry={
                         streamingId
