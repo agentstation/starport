@@ -14,6 +14,7 @@ Select the procedure for your task:
 | Capture the state of a deployment before a change, or on a schedule | [Back up a stopped deployment](#back-up-a-stopped-deployment) |
 | Put a backup set into new, empty stores | [Restore a backup set](#restore-a-backup-set) |
 | Move a local deployment to the shared recipe | [Local data to the shared recipe](migration.md#local-data-to-the-shared-recipe) |
+| Upgrade a shared deployment of v1.2.1 in its own stores | [Upgrade a shared deployment of v1.2.1](migration.md#upgrade-a-shared-deployment-of-v121) |
 | Continue after `backup activate` or `backup adopt activate` ended without a reply | [Recover a lost activation reply](#recover-a-lost-activation-reply) |
 | Open a closed shared deployment with its live stores, for example after a Valkey restart | [Adopt a populated deployment in place](#adopt-a-populated-deployment-in-place) |
 | Copy the data of a local gateway | [Copy a local data directory](#copy-a-local-data-directory) |
@@ -24,7 +25,7 @@ Select the procedure for your task:
 | --- | --- |
 | Writer fence | An external control that stops a process that writes to the stores and prevents its restart. Examples are a stopped service unit, a scaled-down deployment, or a blocked network path. Starport cannot make a fence. |
 | Fencing evidence | A text reference to the proof of the fence, such as a change ticket. It is not a secret. |
-| Recovery approval | A record in the stores that permits a shared gateway to start. `starport backup close` closes it. A recovery activation opens it again. |
+| Recovery approval | A record in the stores that permits a shared gateway to start. `starport backup close` closes it. A recovery activation opens it again. The `approve` step of `starport upgrade run` opens it after an upgrade. |
 | Recovery epoch | A number in the recovery approval record. A recovery selects a higher epoch, so an older approval cannot open the deployment again. |
 | Import barrier | A marker that a restore writes into each target store. A gateway refuses a store with a barrier. The activation removes the barriers. |
 
@@ -37,6 +38,7 @@ A local gateway does not read the recovery approval. A closed approval does not 
 **Before you start:**
 
 - Make sure that the deployment uses persistent storage. `starport dev --ephemeral` has no backup.
+- The backup commands of this release refuse the stores of a v1.2.0 or v1.2.1 deployment. Before its upgrade, dump each store with its own tools. Refer to [Shared deployments of earlier releases](migration.md#shared-deployments-of-earlier-releases).
 - Use the same configuration as the gateway. The command reads the stores from the configuration.
 - Keep the master key in a secret source. Write down its reference, such as `aws-secrets-manager:my-master-key`.
 - Create a private parent directory with mode `0700`. The destination must be a new absolute directory under it.

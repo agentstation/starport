@@ -99,6 +99,10 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - Each native test group gets a timeout inside the step deadline, so a hung test fails with output before the job limit. On windows-2025, CI logs runner resources each minute (#545).
 - CI uses fewer runners. A pull request that changes only documentation runs no Go test job, and one that also changes the console runs only the ubuntu-24.04 native job, without the catalog and application packages. A push to `main` runs no race detector in the native suite and its shards. The nightly run keeps race on every platform and runs the macOS catalog package in four shards. Each release tag runs the complete CI with race before publication. A new workflow reruns a failed CI run whose job got no hosted runner (#583).
 
+### Docs
+
+- The storage migration topic tells how to upgrade a shared v1.2.1 deployment in its own stores. The procedure uses `starport upgrade inspect`, `run`, `rollback`, and `finish`. It names the supported sources, and the dumps and credential rotation before `run`. It names the refusals of each command, of `finish` before the first gateway start, and of a gateway on stores that `run` did not complete. It also names the rollback window and the job and catalog results after the upgrade.
+
 ## v1.4.2
 
 ### Catalog
