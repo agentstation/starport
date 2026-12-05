@@ -7,6 +7,7 @@ import { queries } from "@/lib/queries";
 import { formatContext, formatPricePair, providerLabel } from "@/lib/format";
 import { chattableModels } from "@/lib/modelFilter";
 
+import { QueryError } from "@/components/ui/QueryError";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -223,9 +224,13 @@ export function ModelPicker({
           </div>
         )}
         {models.isError && (
-          <p className="px-3 py-2 text-sm text-text-3">
-            Models unavailable. Check the API key in Settings.
-          </p>
+          <QueryError
+            variant="inset"
+            what="models"
+            error={models.error}
+            onRetry={() => void models.refetch()}
+            fix={{ label: "Check the key in Settings", to: "/settings" }}
+          />
         )}
         {!models.isPending && !models.isError && flat.length === 0 && (
           <p className="px-3 py-2 text-sm text-text-3">No matches.</p>

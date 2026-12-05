@@ -14,12 +14,12 @@ export const BROWSER_ROUND_TRIP = "browser_round_trip";
 // TIMING_BOUNDARY gives each boundary code a short name and one sentence.
 export const TIMING_BOUNDARY: Record<string, { name: string; sentence: string }> = {
   [GATEWAY_SERVICE]: {
-    name: "gateway service",
+    name: "gateway time",
     sentence:
       "From the start of the gateway service to the response or the stream end. Authentication, limits, budgets, and request decoding are outside.",
   },
   [GATEWAY_ADDED]: {
-    name: "gateway added",
+    name: "time the gateway adds",
     sentence: "The gateway service time minus the provider waits inside it. The same stages are outside.",
   },
   [BROWSER_ROUND_TRIP]: {
@@ -33,7 +33,7 @@ export type Timing = { boundary?: string; complete?: boolean };
 
 export type TimingLabel = {
   complete: boolean;
-  // text is the visible label, for example "Partial: gateway service".
+  // text is the visible label, for example "Gateway time, not end to end".
   text: string;
   // sentence states the boundary in full.
   sentence: string;
@@ -47,9 +47,11 @@ export function timingLabel(timing: Timing | undefined, sample?: { truncated?: b
   const known = timing?.boundary ? TIMING_BOUNDARY[timing.boundary] : undefined;
   const complete = timing?.complete === true && known !== undefined && sample?.truncated !== true;
   const name = known?.name ?? timing?.boundary ?? "boundary not reported";
-  const parts = [`${complete ? "Complete" : "Partial"}: ${name}`];
-  if (sample?.truncated) parts.push("partial sample");
+  // The label names what was timed, then whether it spans the whole request,
+  // in words a reader needs no legend for.
+  const parts = [`${name.charAt(0).toUpperCase()}${name.slice(1)}, ${complete ? "end to end" : "not end to end"}`];
+  if (sample?.truncated) parts.push("newest requests only");
   const sentences = [known?.sentence ?? "The gateway does not report what this timing measures."];
   if (sample?.truncated) sentences.push("The sample holds only the newest requests.");
-  return { complete, text: parts.join(", "), sentence: sentences.join(" ") };
+  return { complete, text: parts.join(" · "), sentence: sentences.join(" ") };
 }

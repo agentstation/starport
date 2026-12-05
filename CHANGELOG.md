@@ -66,6 +66,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A console session has its own request meter: 10 times the deployment default, at least 600 a minute. A limit stored on the key or the account still applies. A 429 names the meter that refused (#576).
 - An unknown console address opens the console with a "not found" page. API and machine paths keep their own 404 (#576).
 - The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
+- The shell and page header paint at once, and a hung read stops after 15 s. The catalog chip and panel show one state and name their sources. The phone sheet scrolls to Settings, chat puts no focus in a control at load, and the shell, home, catalog panel, and chat use one error view with a retry (#585).
 
 ### Catalog
 

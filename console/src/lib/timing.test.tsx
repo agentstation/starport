@@ -39,13 +39,13 @@ describe("timing labels", () => {
 
     expect(await screen.findByText("Gateway latency p50")).toBeTruthy();
     expect(screen.queryByText("Latency p50")).toBeNull();
-    const service = screen.getByText("Partial: gateway service");
+    const service = screen.getByText("Gateway time, not end to end");
     expect(service.getAttribute("title")).toMatch(/Authentication, limits, budgets, and request decoding are outside/);
-    expect(screen.getByText("Partial: gateway added")).toBeTruthy();
-    expect(screen.queryByText(/^Complete/)).toBeNull();
+    expect(screen.getByText("Time the gateway adds, not end to end")).toBeTruthy();
+    expect(screen.queryByText(/, end to end/)).toBeNull();
 
     // A gateway that claims complete with no known boundary stays partial.
-    expect(timingLabel({ complete: true }).text).toBe("Partial: boundary not reported");
+    expect(timingLabel({ complete: true }).text).toBe("Boundary not reported, not end to end");
     expect(timingLabel(undefined).complete).toBe(false);
   });
 
@@ -57,7 +57,7 @@ describe("timing labels", () => {
       />,
     );
 
-    const scope = screen.getByText("Complete: browser round trip");
+    const scope = screen.getByText("Browser round trip, end to end");
     expect(scope.getAttribute("title")).toBe(
       "From the browser request to the last byte. It includes the network and every gateway stage.",
     );
@@ -67,12 +67,12 @@ describe("timing labels", () => {
   it("a truncated metrics sample is labeled partial", async () => {
     overview(metrics({ records: 1000, window: "24h0m0s", truncated: true }));
 
-    const service = await screen.findByText("Partial: gateway service, partial sample");
+    const service = await screen.findByText("Gateway time, not end to end · newest requests only");
     expect(service.getAttribute("title")).toMatch(/The sample holds only the newest requests\.$/);
-    expect(screen.getByText("Partial: gateway added, partial sample")).toBeTruthy();
+    expect(screen.getByText("Time the gateway adds, not end to end · newest requests only")).toBeTruthy();
 
     // A truncated sample makes even a complete timing partial.
     const label = timingLabel({ boundary: BROWSER_ROUND_TRIP, complete: true }, { truncated: true });
-    expect(label).toMatchObject({ complete: false, text: "Partial: browser round trip, partial sample" });
+    expect(label).toMatchObject({ complete: false, text: "Browser round trip, not end to end · newest requests only" });
   });
 });

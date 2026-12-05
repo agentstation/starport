@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { Sparkline } from "@/components/overview/Sparkline";
 import { Card } from "@/components/ui/Card";
-import { LoadFailed } from "@/components/ui/LoadFailed";
+import { QueryError } from "@/components/ui/QueryError";
 import { StatSkeleton } from "@/components/ui/skeleton";
 import {
   ApiError,
@@ -57,6 +57,7 @@ function Stat({
   max,
   delta,
   scope,
+  zero = false,
 }: {
   label: string;
   value: string;
@@ -66,23 +67,30 @@ function Stat({
   delta?: string | null;
   // scope states the boundary of a timing and whether it is complete.
   scope?: TimingLabel;
+  // zero says the counted value is zero.
+  zero?: boolean;
 }) {
+  // A stat whose own value is zero has nothing to trend and nothing to
+  // compare, even when the sample beside it holds records. A line or a delta
+  // under a zero would claim a measured change the headline denies.
+  const shownTrend = zero ? undefined : trend;
+  const shownDelta = zero ? null : delta;
   return (
     <div className="flex flex-col gap-1">
       <div className="text-xs text-text-3">{label}</div>
       <div className="flex items-baseline gap-2">
         <span className="font-mono text-xl font-medium tabular-nums text-text-1">{value}</span>
-        {delta && (
+        {shownDelta && (
           <span
             className="text-xs tabular-nums text-text-3"
             title="Against the 24 hours before this window"
           >
-            {delta}
+            {shownDelta}
           </span>
         )}
       </div>
       <div className="flex h-5 items-center gap-2">
-        {trend && <Sparkline points={trend} max={max} />}
+        {shownTrend && <Sparkline points={shownTrend} max={max} />}
         {detail && <span className="text-xs text-text-3">{detail}</span>}
       </div>
       {scope && (
@@ -123,7 +131,8 @@ export function StatsRow() {
       return <LockedCard>Gateway metrics need an admin-scoped key.</LockedCard>;
     }
     return (
-      <LoadFailed
+      <QueryError
+        variant="inline"
         what="gateway metrics"
         error={metrics.error}
         onRetry={() => void metrics.refetch()}
@@ -168,6 +177,7 @@ export function StatsRow() {
           }
           trend={requestTrend}
           delta={delta(() => 1)}
+          zero={total === 0}
         />
         <Stat
           label="Errors"
@@ -176,12 +186,15 @@ export function StatsRow() {
           trend={errorTrend}
           max={requestPeak}
           delta={delta(countErrors)}
+          zero={errors === 0}
         />
         <Stat
           label="Tokens"
           value={formatCount(tokens.total ?? 0)}
+          detail={!idle && !tokens.total ? "No tokens in 24 hours" : null}
           trend={tokenTrend}
           delta={delta(countTokens)}
+          zero={!tokens.total}
         />
         <Stat
           label="Spend"

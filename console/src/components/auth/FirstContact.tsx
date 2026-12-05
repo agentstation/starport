@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { ApiError, openSession, setApiKey } from "@/lib/api";
 import { useGatewayAccessRejected } from "@/lib/useGatewayAccess";
 
@@ -102,13 +103,9 @@ export function FirstContact({ next }: { next?: string }) {
             {problem}
           </p>
         ) : null}
-        <button
-          type="submit"
-          disabled={pending || !token.trim()}
-          className="h-9 rounded-sm bg-accent px-4 text-sm font-medium text-accent-ink transition-colors duration-150 ease-standard hover:bg-accent-hover disabled:opacity-50"
-        >
+        <Button type="submit" size="lg" disabled={pending || !token.trim()}>
           {pending ? "Opening…" : "Open console"}
-        </button>
+        </Button>
       </form>
 
       <IdentitySignIn />
@@ -126,7 +123,7 @@ export function FirstContact({ next }: { next?: string }) {
       </section>
 
       <details className="group rounded-sm border border-border-1 px-3 py-2">
-        <summary className="cursor-pointer text-sm text-text-2 marker:text-text-4">
+        <summary className="cursor-pointer text-sm text-text-2 marker:text-text-3">
           Reaching this gateway from another machine
         </summary>
         <div className="mt-3 flex flex-col gap-3">
