@@ -71,7 +71,7 @@ Each architecture target has a usual policy:
 | Catalog critical | `freshness.catalog` is `critical` | Page an operator. |
 | Channel stale | `freshness.channel` is `warn` or worse for 30 minutes | Examine the upstream publication chain. |
 | Source check stale | `freshness.source_check` is `critical` | Examine the network path to the source. |
-| Fallback active | `runtime.fallback` is `true` 15 minutes after the `STARPORT_CATALOG_STARTUP_SPREAD` period, on a single gateway with scheduled source reads: a source other than `embedded`, no generation pin, the `automatic` source refresh mode, the `configured` network mode, and the `starmap` source or a `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` above `0s` | Restore the source. |
+| Fallback active | `runtime.fallback` is `true` 15 minutes after the `STARPORT_CATALOG_STARTUP_SPREAD` period, on a single gateway with scheduled source reads: a source other than `embedded`, no generation pin, the `automatic` source refresh mode, and one of these: the `starmap` source in the `configured` network mode, a `file` source with a `STARPORT_CATALOG_SOURCE_POLL_INTERVAL` above `0s` in either network mode, or another source with an interval above `0s` in the `configured` network mode | Restore the source. |
 | Gateway not ready | `GET /health/ready` returns `503`, or `route_validation.accepted.generation_id` has no value | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 | New generation refused | `route_validation.state` is `rejected` | Read [Catalog failures](../troubleshoot/catalog-failures.md). |
 
@@ -106,6 +106,9 @@ if RUN_ID=$(curl --fail-with-body -sS -X POST -H "Authorization: Bearer $STARPOR
     sleep 5
   done
   jq '{state, changed, generation_id, reason}' run.json && jq -e '.state == "succeeded"' run.json
+else
+  echo "FAIL: the refresh run did not start"
+  false
 fi
 ```
 
@@ -114,12 +117,14 @@ fi
 **Verification:**
 
 ```bash
-set -o pipefail
-curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/status" | jq '{catalog: .freshness.catalog, validation: .route_validation.state}'
+rm -f status.json
+curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/catalog/status" &&
+  jq '{catalog: .freshness.catalog, validation: .route_validation.state, accepted: .route_validation.accepted.generation_id}' status.json &&
+  jq -e '.route_validation.state != "rejected" and (.route_validation.accepted.generation_id // "") != ""' status.json
 ```
 
-The validation state is not `rejected`. The catalog grade is `current` when the accepted generation is younger than `STARPORT_CATALOG_SOURCE_MAX_AGE`. A successful run can keep an older generation, so the grade can be `warn` or `critical`.
+The last line is `true`: Starport did not refuse the newest generation, and it has an accepted head. The catalog grade grades the generation that the Starmap runtime holds. The grade is `current` when that generation is younger than `STARPORT_CATALOG_SOURCE_MAX_AGE`. A successful run can keep an older generation, so the grade can be `warn` or `critical`. A refused generation can show `current` while the older accepted head routes, so read the grade only with the validation state.
 
 **If it fails:** A `failed` run has a `reason` field. The accepted head continues to route, except under `require_authority` after the authority permission expires. Read [Catalog failures](../troubleshoot/catalog-failures.md).
 
@@ -166,10 +171,12 @@ jq '{status, previous, promoted, refusal}' <<<"$RECEIPT"
 **Verification:**
 
 ```bash
-starport catalog baseline-status --json | jq '{packaged, retained}'
+starport catalog baseline-status --json |
+  jq -e '(.packaged.generation_id // "") != "" and .retained == .packaged' ||
+  echo "FAIL: the retained baseline is not the packaged baseline"
 ```
 
-The `retained` generation ID is now the same as the `packaged` generation ID.
+The command prints `true`. The `retained` baseline has the same generation ID and the same checksum as the `packaged` baseline. The checksum match proves the content, not only the ID.
 
 **If it fails:**
 

@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { preload } from 'react-dom';
 import { RootProvider } from 'fumadocs-ui/provider/next';
 
 import { SITE_URL } from '@/lib/layout.shared';
 import { SOCIAL_CARD } from '@/lib/social-card';
+import './fonts.css';
 import './global.css';
 
 export const metadata: Metadata = {
@@ -22,6 +24,12 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: LayoutProps<'/'>) {
+  // Every page sets its text in the two regular faces. The preload starts
+  // both downloads with the HTML, so the swap from the fallback face lands
+  // before the first paint on most loads. React dedupes these with the same
+  // calls on the splash page.
+  preload('/fonts/Geist-Regular.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
+  preload('/fonts/GeistMono-Regular.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">

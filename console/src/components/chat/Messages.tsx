@@ -30,6 +30,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/IconButton";
 import type { Model } from "@/lib/api";
 import type { GeneratedMedia } from "@/lib/attachments";
@@ -472,21 +473,12 @@ export function UserMessage({
             className="w-full resize-y rounded-xl border border-border-2 bg-bg-raised px-4 py-2.5 text-base text-text-1 placeholder:text-text-3"
           />
           <div className="mt-1 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="rounded-sm px-2.5 py-1 text-sm text-text-3 hover:bg-bg-hover hover:text-text-1"
-            >
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
               Cancel
-            </button>
-            <button
-              type="button"
-              onClick={submit}
-              disabled={!text.trim()}
-              className="rounded-sm bg-accent px-2.5 py-1 text-sm font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-50"
-            >
+            </Button>
+            <Button type="button" size="sm" onClick={submit} disabled={!text.trim()}>
               Send
-            </button>
+            </Button>
           </div>
         </div>
       </div>

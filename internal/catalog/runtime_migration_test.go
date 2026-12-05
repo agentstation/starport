@@ -33,7 +33,10 @@ func TestRuntimeDirectoryMigrationPreservesAcceptedCatalog(t *testing.T) {
 	require.NoError(t, original.Accept(t.Context(), candidate))
 	accepted, err := original.accepted.Get(t.Context(), candidate.State.GenerationID)
 	require.NoError(t, err)
-	migration := RuntimeMigration{OperationID: "move-runtime", SourceDirectory: settings.StateDirectory, TargetDirectory: filepath.Join(root, "target"), JournalRoot: filepath.Join(root, "journal"), SourceIdentity: original.runtime.Status().InstanceIdentity}
+	inspected, err := settings.InspectRetainedSchedulerIdentity(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, RetainedSchedulerIdentity{Status: "retained", Identity: original.runtime.Status().InstanceIdentity, Origin: "instance_seed"}, inspected)
+	migration := RuntimeMigration{OperationID: "move-runtime", SourceDirectory: settings.StateDirectory, TargetDirectory: filepath.Join(root, "target"), JournalRoot: filepath.Join(root, "journal"), SourceIdentity: inspected.Identity}
 	_, err = migration.Prepare(t.Context(), store, settings)
 	require.Error(t, err, "an active source must retain its directory lock")
 	require.NoError(t, original.Close(t.Context()))
@@ -109,4 +112,24 @@ func TestRuntimeMigrationRefusesUnpublishedTargetBeforeStorage(t *testing.T) {
 	require.NoDirExists(t, settings.StateDirectory)
 	require.NoDirExists(t, settings.BaselineDirectory)
 	require.NoDirExists(t, migration.JournalRoot)
+}
+
+func TestRetainedSchedulerIdentityReportsOverrideAndAbsence(t *testing.T) {
+	root := t.TempDir()
+	settings := identityTestSettings(filepath.Join(root, "state"), "", "")
+	settings.Values = map[string]string{catalogconfig.SchedulerIdentity: "replica-a"}
+	absent, err := settings.InspectRetainedSchedulerIdentity(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, RetainedSchedulerIdentity{Status: "absent"}, absent)
+	require.NoDirExists(t, settings.StateDirectory)
+
+	require.Equal(t, "replica-a", instanceIdentity(t, settings))
+	configured, err := settings.InspectRetainedSchedulerIdentity(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, RetainedSchedulerIdentity{Status: "retained", Identity: "replica-a", Origin: "configured"}, configured)
+
+	settings.Values = map[string]string{}
+	conflict, err := settings.InspectRetainedSchedulerIdentity(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, RetainedSchedulerIdentity{Status: "conflict"}, conflict)
 }

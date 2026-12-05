@@ -58,3 +58,72 @@ export function searchKey<T>(view: SearchView<T>, key: string): SearchKeyAction<
   if (key === 'Enter') return { open: active };
   return undefined;
 }
+
+// A page shows at most this many of its matching headings and paragraphs.
+// The rest wait behind one "more" row, so one page cannot fill the list.
+export const ROWS_PER_PAGE = 3;
+
+// The row that stands for the hidden rows of a page. Opening it shows them.
+export interface MoreRow {
+  id: string;
+  type: 'more';
+  // The id of the page row.
+  page: string;
+  url: string;
+  hidden: number;
+}
+
+// The rows that the list shows for search results, which come as each page
+// row followed by its own rows. A page in `expanded` shows all its rows.
+export function searchRows<T extends { id: string; type: string; url: string }>(
+  items: readonly T[],
+  expanded: ReadonlySet<string>,
+): (T | MoreRow)[] {
+  const rows: (T | MoreRow)[] = [];
+  let page: T | undefined;
+  let shown = 0;
+  let hidden = 0;
+  const close = () => {
+    if (page && hidden > 0) rows.push({ id: `${page.id}#more`, type: 'more', page: page.id, url: page.url, hidden });
+  };
+  for (const item of items) {
+    if (item.type === 'page') {
+      close();
+      page = item;
+      shown = 0;
+      hidden = 0;
+      rows.push(item);
+    } else if (!page || expanded.has(page.id) || shown < ROWS_PER_PAGE) {
+      shown++;
+      rows.push(item);
+    } else {
+      hidden++;
+    }
+  }
+  close();
+  return rows;
+}
+
+// The characters of a search token, as the tokenizer in docs-search.ts
+// splits them.
+const WORD = String.raw`[\p{L}\p{M}0-9_'-]`;
+
+// The parts of a text, with `mark` on each place where a word starts with
+// one of the search tokens. The match ignores case, as the search does.
+export function markTerms(text: string, tokens: readonly string[]): { text: string; mark: boolean }[] {
+  const terms = tokens.filter(Boolean).toSorted((a, b) => b.length - a.length);
+  if (terms.length === 0) return text ? [{ text, mark: false }] : [];
+  const pattern = new RegExp(
+    `(?<!${WORD})(?:${terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+    'giu',
+  );
+  const parts: { text: string; mark: boolean }[] = [];
+  let at = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > at) parts.push({ text: text.slice(at, match.index), mark: false });
+    parts.push({ text: match[0], mark: true });
+    at = match.index + match[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), mark: false });
+  return parts;
+}

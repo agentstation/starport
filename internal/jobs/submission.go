@@ -52,6 +52,7 @@ type submissionRecorder struct {
 	service          *Service
 	submission       Submission
 	job              Job
+	ownerDeadline    time.Time
 	attempted        bool
 	accepted         bool
 }
@@ -73,6 +74,9 @@ func (j Job) validateSubmission() error {
 	if j.ReservationID != "" && j.CatalogGeneration == "" {
 		return fmt.Errorf("%w: reservation names no catalog generation", ErrInvalidJob)
 	}
+	if !j.OwnerDeadline.IsZero() && j.CatalogGeneration == "" {
+		return fmt.Errorf("%w: owner deadline names no dispatch", ErrInvalidJob)
+	}
 	return nil
 }
 
@@ -92,6 +96,7 @@ func (r *submissionRecorder) BeforeDispatch(ctx context.Context, dispatch Dispat
 	job.CatalogGeneration = dispatch.CatalogGeneration
 	job.ReservationID = dispatch.ReservationID
 	job.SubmissionPending = true
+	job.OwnerDeadline = r.ownerDeadline
 	job.Native = dispatch.Native
 	job.Valuation = copyValuation(dispatch.Valuation)
 	if job.Native {

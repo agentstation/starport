@@ -80,8 +80,8 @@ test("stores a credential against the account, not the deployment", async () => 
   fireEvent.change(screen.getByLabelText("Provider"), {
     target: { value: "groq" },
   });
-  await waitFor(() => expect(screen.getByLabelText("api_key")).toBeTruthy());
-  fireEvent.change(screen.getByLabelText("api_key"), {
+  await waitFor(() => expect(screen.getByLabelText(/^API key/)).toBeTruthy());
+  fireEvent.change(screen.getByLabelText(/^API key/), {
     target: { value: "gsk-account-secret" },
   });
   fireEvent.click(screen.getByText("Store credential"));

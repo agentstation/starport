@@ -1,5 +1,5 @@
 import type { CredentialField } from "@/lib/api";
-import { INPUT_CLASS } from "@/components/ui/Form";
+import { Field, INPUT_CLASS } from "@/components/ui/Form";
 import { cn } from "@/lib/utils";
 
 // The catalog declares what a provider's credential is made of, so neither
@@ -55,6 +55,19 @@ export function credentialBody(
   };
 }
 
+// The catalog names a field by its wire id alone. The form shows that id as
+// words, with the usual acronyms in capitals, so "base_url" reads "Base URL".
+const ACRONYMS = new Set(["api", "arn", "id", "url", "uri"]);
+
+export function credentialFieldLabel(id: string): string {
+  const words = id
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((word) => (ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : word.toLowerCase()));
+  const text = words.join(" ");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : id;
+}
+
 export function CredentialFieldInputs({
   fields,
   values,
@@ -67,19 +80,23 @@ export function CredentialFieldInputs({
   return (
     <>
       {fields.map((field) => (
-        <input
+        <Field
           key={field.id}
-          type={field.kind === "secret" ? "password" : "text"}
-          value={values[field.id] ?? ""}
-          onChange={(event) => onChange(field.id, event.target.value)}
-          placeholder={
-            field.default ? `${field.id} (${field.default})` : field.id
-          }
-          autoComplete="off"
-          spellCheck={false}
-          aria-label={field.id}
-          className={cn(INPUT_CLASS, "font-mono")}
-        />
+          label={credentialFieldLabel(field.id)}
+          hint={field.description}
+          required={field.required}
+        >
+          <input
+            type={field.kind === "secret" ? "password" : "text"}
+            value={values[field.id] ?? ""}
+            onChange={(event) => onChange(field.id, event.target.value)}
+            // A placeholder is an example of the value, never the field id.
+            placeholder={field.default}
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(INPUT_CLASS, "font-mono")}
+          />
+        </Field>
       ))}
     </>
   );

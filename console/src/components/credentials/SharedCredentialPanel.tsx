@@ -7,6 +7,8 @@ import { SourcePill } from "@/components/credentials/SourcePill";
 import { DestructiveButton, Field, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "@/components/ui/Form";
 import { Dialog, DialogBody, DialogContent, DialogError, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import {
   ApiError,
@@ -85,7 +87,7 @@ function AccessChoice({
         />
         <span>
           Every account
-          <span className="block text-xs text-text-4">
+          <span className="block text-xs text-text-3">
             Any account&rsquo;s requests can use this credential.
           </span>
         </span>
@@ -100,7 +102,7 @@ function AccessChoice({
         />
         <span>
           Only granted accounts
-          <span className="block text-xs text-text-4">
+          <span className="block text-xs text-text-3">
             Only the accounts chosen below can use it; everyone else resolves
             past it.
           </span>
@@ -108,12 +110,14 @@ function AccessChoice({
       </label>
       {access === "granted" &&
         (accounts.error ? (
-          <p className="pl-6 text-xs text-text-4">
-            Could not list accounts:{" "}
-            {accounts.error instanceof Error
-              ? accounts.error.message
-              : String(accounts.error)}
-          </p>
+          <div className="pl-6">
+            <QueryError
+              what="the accounts"
+              error={accounts.error}
+              onRetry={() => void accounts.refetch()}
+              variant="inline"
+            />
+          </div>
         ) : (
           <div className="flex flex-col gap-1 pl-6">
             {(accounts.data ?? []).map((account) => (
@@ -130,7 +134,7 @@ function AccessChoice({
               </label>
             ))}
             {accounts.data?.length === 0 && (
-              <p className="text-xs text-text-4">
+              <p className="text-xs text-text-3">
                 No accounts exist yet to grant.
               </p>
             )}
@@ -268,9 +272,12 @@ export function SharedCredentialPanel({
           with the admin scope can read or apply one.
         </p>
       ) : credentials.error ? (
-        <p className="text-sm text-text-3">
-          Failed to load the credentials: {credentials.error.message}
-        </p>
+        <QueryError
+          what="the shared credentials"
+          error={credentials.error}
+          onRetry={() => void credentials.refetch()}
+          variant="inline"
+        />
       ) : applied ? (
         <ul className="flex flex-col gap-2">
           {stored.map((credential, index) => (
@@ -311,21 +318,20 @@ export function SharedCredentialPanel({
                   <RowAction onClick={() => setEditingAccess(credential)}>
                     access…
                   </RowAction>
-                  <button
-                    type="button"
+                  <IconButton
+                    variant="destructive"
                     onClick={() => {
                       setRemoveError("");
                       setRemoving(credential);
                     }}
-                    aria-label={`Remove the ${credential.label || providerId} shared credential`}
-                    className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+                    label={`Remove the ${credential.label || providerId} shared credential`}
                   >
                     <Trash2 className="size-3.5" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
               <p className="text-xs text-text-3">{accessWords(credential)}</p>
-              <p className="text-xs text-text-4">
+              <p className="text-xs text-text-3">
                 Stored encrypted and never returned
                 {credential.created_at ? (
                   <>

@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import { openConsole, resetGateway, stubGateway } from "@/test/console";
+import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
 
 // CPL-F4. A new conversation opens on a model that can answer, and the picker
 // lists only the models that answer a chat turn. The catalog below puts an
@@ -115,4 +115,42 @@ test("the picker lists the models that answer a chat turn and no other", async (
   expect(ids.some((text) => text.includes("anthropic/claude-fable-5"))).toBe(true);
   expect(ids.some((text) => text.includes("text-embedding"))).toBe(false);
   expect(ids.some((text) => text.includes("rerank"))).toBe(false);
+});
+
+// A page load moves no focus. The browser starts the reader at the top of
+// the document, so the first Tab reaches the skip link and not the composer.
+test("the chat page takes no focus on load and the skip link comes first", async () => {
+  openConsole("/chat");
+  const button = await modelButton();
+  await waitFor(() => expect(button.textContent).toMatch(/gpt-x/));
+
+  expect(document.activeElement).toBe(document.body);
+  const focusable = [
+    ...document.querySelectorAll<HTMLElement>("a[href], button, textarea, input, select, [tabindex]"),
+  ].filter((element) => element.tabIndex >= 0 && !element.hasAttribute("disabled"));
+  expect(focusable[0]?.textContent).toBe("Skip to content");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Chat");
+});
+
+// A failed models read is stated on the page with a retry. The picker is
+// closed, so a failure shown only inside it would read as a page with no
+// models.
+test("a failed models read shows the failed-read state above the composer", async () => {
+  stubGateway({
+    "/api/v1/models": () => json({ error: { message: "synthetic failure", type: "server_error" } }, 500),
+    "/api/v1/admin/providers": STATUS,
+  });
+  openConsole("/chat");
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Could not load models");
+  expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(screen.getByRole("textbox")).toBeTruthy();
+});
+
+test("starting a new conversation puts focus in the composer", async () => {
+  openConsole("/chat");
+  await modelButton();
+  fireEvent.click(await screen.findByRole("button", { name: /new chat/i }));
+  await waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"));
 });

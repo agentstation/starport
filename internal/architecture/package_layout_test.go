@@ -28,6 +28,7 @@ func TestApprovedInternalPackageLayout(t *testing.T) {
 		{path: "internal/providers/state", name: "state"},
 		{path: "internal/repotest", name: "repotest"},
 		{path: "internal/response/cache", name: "cache"},
+		{path: "internal/upgrade", name: "upgrade"},
 	}
 	removed := []string{
 		filepath.Join("internal", "http"+"api"),

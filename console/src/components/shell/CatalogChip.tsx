@@ -42,20 +42,56 @@ export function verdictOf(freshness: string | undefined): CatalogVerdict {
 // freshness, and a gateway with no catalog has no freshness to state.
 export type CatalogPosture = "authorization" | "unusable" | "catalog";
 
+function readFailed(read: CatalogSummaryRead): boolean {
+  return read.error !== null && read.error !== undefined;
+}
+
 export function postureOf(read: CatalogSummaryRead): CatalogPosture {
   if (read.refused) return "authorization";
-  if (read.error !== null && read.error !== undefined) return "unusable";
+  if (readFailed(read)) return "unusable";
   if (read.summary !== undefined && read.summary.usable === false) return "unusable";
   return "catalog";
 }
 
+// CatalogAlerts are the operator states the chip raises beside the dot. An
+// admin session reads them from the catalog status; any other session raises
+// none.
+export type CatalogAlerts = {
+  degraded: boolean;
+  fallback: boolean;
+  sourceDown: boolean;
+};
+
+const NO_ALERTS: CatalogAlerts = { degraded: false, fallback: false, sourceDown: false };
+
+export function alertsOf(read: CatalogSummaryRead, admin: CatalogAdminRead): CatalogAlerts {
+  if (!admin.admin) return NO_ALERTS;
+  const status = admin.status;
+  return {
+    degraded: status?.snapshot?.degraded === true,
+    fallback: (status?.runtime?.fallback ?? read.summary?.fallback) === true,
+    // Only the source this gateway read itself raises the source pill. A
+    // problem the upstream reported about its own sources belongs to the hop
+    // chain in the panel, not to the chip.
+    sourceDown: status?.source_health === "unavailable",
+  };
+}
+
 // chipSentence is the accessible name of the chip and the text of its tooltip.
 // The small-screen control shows the glyph alone, so this sentence carries the
-// label, the age, and the verdict for a reader who cannot see them.
-export function chipSentence(read: CatalogSummaryRead): string {
+// label, the age, the verdict, and each raised pill for a reader who cannot
+// see them.
+export function chipSentence(read: CatalogSummaryRead, alerts: CatalogAlerts = NO_ALERTS): string {
   const posture = postureOf(read);
   if (posture === "authorization") return UNAUTHORIZED_SENTENCE;
-  if (posture === "unusable") return "No catalog is available. Open the catalog panel.";
+  if (posture === "unusable") {
+    // A failed read says nothing about the catalog itself. Only a summary that
+    // reports the catalog as unusable states that none is available.
+    if (readFailed(read)) {
+      return "The catalog is unavailable: the console could not read its state from the gateway. Open the catalog panel.";
+    }
+    return "No catalog is available. Open the catalog panel.";
+  }
   if (read.summary === undefined) return "The catalog state is loading.";
   const verdict = verdictOf(read.summary.freshness);
   const age = formatAge(read.summary.age_seconds);
@@ -65,29 +101,45 @@ export function chipSentence(read: CatalogSummaryRead): string {
       : verdict === "stale"
         ? "The catalog is stale."
         : "The catalog freshness is unknown.";
-  return `${grade} It is ${age} old. Open the catalog panel.`;
+  const raised = [
+    alerts.degraded ? "The catalog is degraded." : "",
+    alerts.fallback ? "The gateway serves a fallback catalog." : "",
+    alerts.sourceDown ? "The catalog source is down." : "",
+  ].filter(Boolean);
+  return [grade, `It is ${age} old.`, ...raised, "Open the catalog panel."].join(" ");
 }
 
-// FreshnessDot reports liveness. A stale dot carries a short exclamation mark
-// inside it, so the state reads without color alone.
-function FreshnessDot({ verdict }: { verdict: CatalogVerdict }) {
-  const tone =
-    verdict === "fresh"
-      ? "bg-success text-bg-canvas"
-      : verdict === "stale"
-        ? "bg-warning text-bg-canvas"
-        : "bg-border-2 text-text-3";
+// DotTone is the one state the dot draws. Freshness sets it, and a raised
+// pill can only make it worse, so the dot never reads healthy beside a pill
+// that does not.
+export type DotTone = "ok" | "warning" | "error" | "unknown";
+
+export function dotToneOf(verdict: CatalogVerdict, alerts: CatalogAlerts): DotTone {
+  if (alerts.sourceDown) return "error";
+  if (alerts.degraded || alerts.fallback || verdict === "stale") return "warning";
+  return verdict === "fresh" ? "ok" : "unknown";
+}
+
+// FreshnessDot reports liveness. A dot in a warning or error tone carries a
+// short exclamation mark inside it, so the state reads without color alone.
+// data-verdict keeps the freshness the server graded; data-tone is what the
+// dot draws.
+function FreshnessDot({ verdict, tone }: { verdict: CatalogVerdict; tone: DotTone }) {
   return (
     <span
       data-testid="catalog-freshness-dot"
       data-verdict={verdict}
+      data-tone={tone}
       aria-hidden="true"
       className={cn(
         "inline-flex size-2.5 shrink-0 items-center justify-center rounded-full text-2xs font-bold leading-none",
-        tone,
+        tone === "ok" && "bg-success text-bg-canvas",
+        tone === "warning" && "bg-warning text-bg-canvas",
+        tone === "error" && "bg-error text-bg-canvas",
+        tone === "unknown" && "bg-border-2 text-text-3",
       )}
     >
-      {verdict === "stale" ? "!" : ""}
+      {tone === "warning" || tone === "error" ? "!" : ""}
     </span>
   );
 }
@@ -105,15 +157,11 @@ export type CatalogChipProps = {
 
 export function CatalogChip({ read, admin, open, onToggle, small, chipRef }: CatalogChipProps) {
   const posture = postureOf(read);
-  const sentence = chipSentence(read);
+  const alerts = alertsOf(read, admin);
+  const { degraded, fallback, sourceDown } = alerts;
+  const sentence = chipSentence(read, alerts);
   const summary = read.summary;
-  const status = admin.status;
-  const degraded = admin.admin && status?.snapshot?.degraded === true;
-  const fallback = admin.admin && (status?.runtime?.fallback ?? summary?.fallback) === true;
-  // Only the source this gateway read itself raises the source pill. A problem
-  // the upstream reported about its own sources belongs to the hop chain in
-  // the panel, not to the chip.
-  const sourceDown = admin.admin && status?.source_health === "unavailable";
+  const verdict = verdictOf(summary?.freshness);
   const working = admin.admin && admin.working !== undefined;
 
   const glyph =
@@ -122,10 +170,13 @@ export function CatalogChip({ read, admin, open, onToggle, small, chipRef }: Cat
     ) : posture === "unusable" ? (
       <CircleSlash data-testid="catalog-unusable-glyph" aria-hidden="true" className="size-3.5 text-error" />
     ) : (
-      <FreshnessDot verdict={verdictOf(summary?.freshness)} />
+      <FreshnessDot verdict={verdict} tone={dotToneOf(verdict, alerts)} />
     );
 
-  const label = posture === "unusable" ? "No catalog" : "Catalog";
+  // A read that failed says the catalog is unavailable to this console. It
+  // never claims the gateway has no catalog, which it cannot know.
+  const label =
+    posture !== "unusable" ? "Catalog" : readFailed(read) ? "Catalog unavailable" : "No catalog";
 
   return (
     <Tooltip>

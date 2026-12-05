@@ -112,6 +112,8 @@ func TestProductionVideoSubmissionPersistsBeforeDispatch(t *testing.T) {
 						if path == prefix+"/videos" {
 							require.Equal(t, 200, status.StatusCode, string(body))
 							require.Contains(t, string(body), `"submission_status":"unconfirmed"`)
+							require.Contains(t, string(body), `"owner_deadline_status":"not_reached"`)
+							require.Contains(t, string(body), `"owner_deadline_at":`)
 						} else {
 							require.Equal(t, 503, status.StatusCode, string(body))
 						}
