@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
 
@@ -173,4 +173,55 @@ test("starting a new conversation puts focus in the composer", async () => {
   await modelButton();
   fireEvent.click(await screen.findByRole("button", { name: /new chat/i }));
   await waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"));
+});
+
+// The chat turn names its model's maker beside the model name. The maker's
+// logo answer comes from the authors list, so a maker with no mark draws its
+// initials with no request that the logo route would answer with 404.
+test("an answer from a maker with no mark draws initials with no logo request", async () => {
+  stubGateway({
+    "/api/v1/models": {
+      data: [
+        ...MODELS.data,
+        {
+          id: "quiet-chat/model-q",
+          name: "Model Q",
+          authors: [{ id: "quiet-labs-chat", name: "Quiet Chat" }],
+          offerings: [
+            { provider: "openai", provider_model_id: "model-q", operations: ["chat-completions"] },
+          ],
+        },
+      ],
+    },
+    "/api/v1/admin/providers": STATUS,
+    "/api/v1/authors": { authors: [{ id: "quiet-labs-chat", name: "Quiet Chat", has_logo: false }] },
+  });
+  localStorage.setItem(
+    "starport.chats",
+    JSON.stringify([
+      {
+        id: "thread-q",
+        title: "Question for Q",
+        model: "quiet-chat/model-q",
+        params: {},
+        updatedAt: Date.now(),
+        messages: [
+          { role: "user", content: "Hello" },
+          { role: "assistant", content: "Hi there.", model: "quiet-chat/model-q" },
+        ],
+      },
+    ]),
+  );
+  openConsole("/chat");
+
+  fireEvent.click(await screen.findByText("Question for Q"));
+
+  await screen.findByText("Hi there.");
+  const initials = await screen.findByTestId("entity-initials");
+  expect(initials.textContent).toBe("QC");
+  const logoReads = vi
+    .mocked(fetch)
+    .mock.calls.map(([input]) => new URL(String(input), "http://localhost").pathname)
+    .filter((path) => path.startsWith("/api/v1/logos/"));
+  expect(logoReads).toEqual([]);
 });
