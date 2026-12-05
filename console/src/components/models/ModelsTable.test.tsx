@@ -75,8 +75,9 @@ test("the model name links to the detail page and the id has its own cell", () =
   );
 
   // The routable id renders in its own aligned column, not inside the
-  // name link.
-  const id = screen.getByText("author-0/model-0");
+  // name link. It is cut in the middle with the full value in its title.
+  const id = screen.getByTitle("author-0/model-0");
+  expect(id.textContent).toBe("author-0/model-0");
   expect(id.closest("a")).toBeNull();
   expect(id.closest('[role="cell"]')).not.toBeNull();
 });
@@ -112,12 +113,12 @@ const operationCatalog: Model[] = [
 test("the operations column names what each model serves", () => {
   render(<ModelsTable models={operationCatalog} />);
 
-  const rerank = screen.getByText("cohere/rerank-v3.5").closest('[role="row"]');
+  const rerank = screen.getByTitle("cohere/rerank-v3.5").closest('[role="row"]');
   expect(rerank?.textContent).toContain("rerank");
 
   // The column reads every offering rather than the first, and it does not
   // hand one model's operation to another.
-  const chat = screen.getByText("meta/llama-3.1-8b-instruct").closest('[role="row"]');
+  const chat = screen.getByTitle("meta/llama-3.1-8b-instruct").closest('[role="row"]');
   expect(chat?.textContent).toContain("chat completions");
   expect(chat?.textContent).not.toContain("rerank");
 });
@@ -170,4 +171,86 @@ test("the id copy chip names its id and shows on keyboard focus", () => {
   expect(reveal).toContain("opacity-0");
   expect(reveal).toContain("group-focus-within:opacity-100");
   expect(reveal).toContain("focus-within:opacity-100");
+});
+
+// Every price cell reads one line: both sides per million, a dash when a side
+// is unknown, and never $0 for a price nobody published.
+test("price cells read the console-wide line in mono", () => {
+  const priced: Model[] = [
+    { id: "a/sub-cent", name: "Sub cent", pricing: { prompt: "0.000000005", completion: "0.00000001" } },
+    { id: "a/four-digit", name: "Four digit", pricing: { prompt: "0.0012", completion: "0.0024" } },
+    { id: "a/half", name: "Half", pricing: { prompt: "0.000001" } },
+    { id: "a/none", name: "None" },
+  ];
+  render(<ModelsTable models={priced} />);
+
+  expect(screen.getByRole("columnheader", { name: /Price \/ M/ })).toBeTruthy();
+  const cells = screen.getAllByTestId("model-price");
+  expect(cells).toHaveLength(4);
+  for (const cell of cells) {
+    expect(cell.className).toContain("font-mono");
+    expect(cell.textContent).toMatch(/^(\$[\d.]+ \/ M in · \$[\d.]+ \/ M out|—|Free)$/);
+  }
+});
+
+// A column of blanks costs width and says nothing. The capabilities column
+// shows only when most rows have a badge for it.
+test("the capabilities column hides when most rows have none", () => {
+  render(<ModelsTable models={catalog(3)} />);
+  expect(screen.queryByRole("columnheader", { name: /Capabilities/ })).toBeNull();
+  cleanup();
+
+  render(
+    <ModelsTable
+      models={catalog(3).map((model) => ({ ...model, supported_parameters: ["tools"] }))}
+    />,
+  );
+  expect(screen.getByRole("columnheader", { name: /Capabilities/ })).toBeTruthy();
+});
+
+// measuredWidth makes every element measure as the given width, so the
+// DataTable decides its columns as it would on a screen that wide.
+function measuredWidth(width: number) {
+  return vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(DOMRect.fromRect({ width, height: 600 }));
+}
+
+function headers(): string[] {
+  return screen.getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
+}
+
+// tableWidth is the width the shown columns need: the header row's minimum.
+function tableWidth(): number {
+  const row = document.querySelector<HTMLElement>('[style*="--min-width"]');
+  return Number.parseFloat(row?.style.getPropertyValue("--min-width") ?? "NaN");
+}
+
+// A 390px phone leaves the table 356px, too narrow for the name and the ID
+// together. Every column but the name drops by priority, so none is cut at
+// the edge; a tablet-width table keeps the ID beside the name.
+test("a phone-width models table shows only the columns that fit", () => {
+  const spy = measuredWidth(356);
+  render(<ModelsTable models={catalog(3)} />);
+  expect(headers()).toEqual(["Model"]);
+  expect(tableWidth()).toBeLessThanOrEqual(356);
+  cleanup();
+
+  spy.mockReturnValue(DOMRect.fromRect({ width: 720, height: 600 }));
+  render(<ModelsTable models={catalog(3)} />);
+  expect(headers()).toEqual(["Model", "ID", "Operations", "Context"]);
+  expect(tableWidth()).toBeLessThanOrEqual(720);
+  cleanup();
+
+  // 1,440 less the sidebar, the page padding, and a classic scrollbar. A
+  // catalog that reports tools keeps its capabilities column.
+  spy.mockReturnValue(DOMRect.fromRect({ width: 1100, height: 600 }));
+  render(
+    <ModelsTable
+      models={catalog(3).map((model) => ({ ...model, supported_parameters: ["tools"] }))}
+    />,
+  );
+  expect(headers()).toEqual(["Model", "ID", "Capabilities", "Operations", "Context", "Price / M"]);
+  expect(tableWidth()).toBeLessThanOrEqual(1100);
+  spy.mockRestore();
 });

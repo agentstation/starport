@@ -74,7 +74,9 @@ test("a model id with a slash round-trips through the address as one segment", a
     expect(router.state.location.pathname).toBe("/models/anthropic%2Fclaude-sonnet-5"),
   );
   expect(await screen.findByRole("heading", { name: "Claude Sonnet 5" })).toBeTruthy();
-  expect(screen.getByTitle("Copy model ID").textContent).toContain("anthropic/claude-sonnet-5");
+  // The header ID is cut in the middle; its title holds the whole ID.
+  expect(screen.getByTitle("anthropic/claude-sonnet-5")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Copy model ID" })).toBeTruthy();
 });
 
 // hangGateway answers no read. Each fetch stays open until its signal aborts,

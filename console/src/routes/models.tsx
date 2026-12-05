@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { Search, SearchX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ModelsTable } from "@/components/models/ModelsTable";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Empty } from "@/components/ui/Empty";
 import { FacetFilter } from "@/components/ui/FacetFilter";
+import { QueryError } from "@/components/ui/QueryError";
 import { accessMessage, ApiError } from "@/lib/api";
 import { queries, settle } from "@/lib/queries";
 import { formatCount, providerLabel } from "@/lib/format";
@@ -196,7 +199,10 @@ function ModelsPage() {
       />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-4" />
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3"
+          />
           <input
             ref={searchRef}
             type="search"
@@ -204,7 +210,7 @@ function ModelsPage() {
             aria-label="Search models"
             value={draftQuery}
             onChange={(event) => setDraftQuery(event.target.value)}
-            className="h-8 w-64 rounded-sm border border-border-1 bg-bg-panel pl-8 pr-2 text-sm text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 hover:border-border-2 focus-visible:border-accent"
+            className="h-8 w-64 rounded-sm border border-border-1 bg-bg-panel pl-8 pr-2 text-sm max-md:min-h-11 text-text-1 outline-none transition-colors duration-150 ease-standard placeholder:text-text-3 hover:border-border-2 focus-visible:border-accent"
           />
         </div>
         <FacetFilter
@@ -270,35 +276,39 @@ function ModelsPage() {
         </span>
       </div>
       {models.error ? (
-        <p className="text-base text-text-3">
-          {models.error instanceof ApiError && models.error.needsKey
-            ? accessMessage(models.error, "models:read")
-            : `Failed to load models: ${models.error.message}`}
-        </p>
+        models.error instanceof ApiError && models.error.needsKey ? (
+          <p className="text-base text-text-3">{accessMessage(models.error, "models:read")}</p>
+        ) : (
+          <QueryError what="models" error={models.error} onRetry={() => void models.refetch()} />
+        )
       ) : models.isPending ? (
         <TableSkeleton columns={6} rows={10} />
       ) : filtered.length === 0 ? (
-        <p className="text-base text-text-3">
-          No models match these filters.{" "}
-          <button
-            type="button"
-            onClick={() =>
-              setSearch({
-                q: undefined,
-                provider: undefined,
-                author: undefined,
-                tag: undefined,
-                modality: undefined,
-                output: undefined,
-                capability: undefined,
-                operation: undefined,
-              })
-            }
-            className="text-accent hover:underline"
-          >
-            Clear filters
-          </button>
-        </p>
+        <Empty
+          icon={SearchX}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setSearch({
+                  q: undefined,
+                  provider: undefined,
+                  author: undefined,
+                  tag: undefined,
+                  modality: undefined,
+                  output: undefined,
+                  capability: undefined,
+                  operation: undefined,
+                })
+              }
+            >
+              Clear filters
+            </Button>
+          }
+        >
+          No models match these filters.
+        </Empty>
       ) : (
         <ModelsTable models={filtered} />
       )}

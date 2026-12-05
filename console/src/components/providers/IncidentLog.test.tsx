@@ -67,7 +67,7 @@ test("renders a published incident with severity, link, update, and components",
   );
   const entries = screen.getAllByTestId("incident-entry");
   expect(entries).toHaveLength(2);
-  expect(screen.getByText("major")).toBeTruthy();
+  expect(screen.getByText("Major")).toBeTruthy();
   const link = screen.getByRole("link", { name: /Elevated error rates/ });
   expect(link.getAttribute("href")).toBe(
     "https://status.openai.com/incidents/abc",
@@ -77,7 +77,7 @@ test("renders a published incident with severity, link, update, and components",
   expect(screen.getByText("API")).toBeTruthy();
   expect(screen.getByText("ChatGPT")).toBeTruthy();
   // The unstated entry gets a neutral chip and plain text, no link.
-  expect(screen.getByText("incident")).toBeTruthy();
+  expect(screen.getByText("Incident")).toBeTruthy();
   expect(
     screen.queryByRole("link", { name: /Feed notice/ }),
   ).toBeNull();
@@ -224,10 +224,10 @@ test("observed transitions keep their provenance and read recovery as success", 
   );
   expect(screen.getByTestId("observed-transitions")).toBeTruthy();
   expect(screen.getByText("Observed by this gateway")).toBeTruthy();
-  expect(screen.getByText("cleared")).toBeTruthy();
+  expect(screen.getByText("Cleared")).toBeTruthy();
   expect(
     screen.getByText("The provider stopped reporting an incident."),
   ).toBeTruthy();
-  expect(screen.getByText("major")).toBeTruthy();
+  expect(screen.getByText("Major")).toBeTruthy();
   expect(screen.getByText("Elevated error rates")).toBeTruthy();
 });

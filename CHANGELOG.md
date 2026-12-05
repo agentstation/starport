@@ -65,6 +65,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The console loads in the stored theme on the first frame and logs no CSP errors. The theme bootstrap is the file `theme-boot.js`, and fonts are not inlined (#576).
 - A console session has its own request meter: 10 times the deployment default, at least 600 a minute. A limit stored on the key or the account still applies. A 429 names the meter that refused (#576).
 - An unknown console address opens the console with a "not found" page. API and machine paths keep their own 404 (#576).
+- Model and provider pages use one set of state labels, and provider detail shows one health verdict. Catalog tables fit a phone, long IDs can be read in full, credential fields have visible labels, and failed reads use one error view (#586).
 - The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
 - The shell and page header paint at once, and a hung read stops after 15 s. The catalog chip and panel show one state and name their sources. The phone sheet scrolls to Settings, chat puts no focus in a control at load, and the shell, home, catalog panel, and chat use one error view with a retry (#585).
 

@@ -1,20 +1,14 @@
-import { cn } from "@/lib/utils";
+import { termLabel } from "@/components/providers/OfferingState";
+import { Pill, type PillTone } from "@/components/ui/Pill";
 
 // SourcePill is the one-word status a credential source wears (DESIGN.md:
 // pills report lifecycle). The vocabulary is deliberately small: Active is
 // the source requests use, Applied is stored but shadowed by an earlier
 // source, Not set is absent, and a failure state names itself. Anything
-// longer than a word belongs in the row's own sentence, not the pill.
+// longer than a word belongs in the row's own sentence, not the pill. The
+// shared Pill owns the recipe, so a credential pill reads like every other.
 
-const TONES = {
-  success: "bg-success-tint text-success",
-  info: "bg-info-tint text-text-2",
-  neutral: "bg-bg-raised text-text-3",
-  warning: "bg-warning-tint text-warning",
-  error: "bg-error-tint text-error",
-} as const;
-
-export type SourceTone = keyof typeof TONES;
+export type SourceTone = PillTone;
 
 export function SourcePill({
   label,
@@ -26,15 +20,9 @@ export function SourcePill({
   title?: string;
 }) {
   return (
-    <span
-      title={title}
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-xs px-1.5 text-xs font-medium",
-        TONES[tone],
-      )}
-    >
+    <Pill tone={tone} title={title}>
       {label}
-    </span>
+    </Pill>
   );
 }
 
@@ -57,6 +45,6 @@ export function credentialSourcePill(
     case "invalid":
       return { label: "Invalid", tone: "error" };
     default:
-      return { label: (state ?? "unknown").replaceAll("_", " "), tone: "neutral" };
+      return { label: termLabel(state), tone: "neutral" };
   }
 }

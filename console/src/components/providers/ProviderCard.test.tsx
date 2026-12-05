@@ -205,7 +205,7 @@ test("shows the provider's own incident description on the card", () => {
   );
 });
 
-test("labels a missing credential 'no credential'", () => {
+test("labels a missing credential with the credential vocabulary", () => {
   render(
     <ProviderCard
       status={runtime({ operator_credential: { state: "not_configured" } })}
@@ -213,7 +213,8 @@ test("labels a missing credential 'no credential'", () => {
     />,
   );
 
-  expect(screen.getByText("no credential")).toBeDefined();
+  expect(screen.getByText("Not set")).toBeDefined();
+  expect(screen.queryByText(/not_configured/)).toBeNull();
 });
 
 test("surfaces the credential failure reason", () => {
@@ -230,8 +231,10 @@ test("surfaces the credential failure reason", () => {
     />,
   );
 
-  expect(screen.getByText("invalid")).toBeDefined();
-  expect(screen.getByText("credential rejected")).toBeDefined();
+  expect(screen.getByText("Invalid")).toBeDefined();
+  expect(screen.getByText("Credential rejected")).toBeDefined();
+  // No wire value reaches the card: every state and reason reads as words.
+  expect(screen.getByTestId("provider-card").textContent).not.toMatch(/_/);
 });
 
 test("reports an adapter with nothing to serve as 'no models'", () => {
