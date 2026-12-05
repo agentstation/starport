@@ -66,7 +66,11 @@ To set up the automation:
 
 The `Release` workflow (`.github/workflows/release.yaml`) starts when you push
 a tag that matches `v*`. Its `Release Gate` job runs the release checks before
-the build. The gate accepts only a tag in the form `vMAJOR.MINOR.PATCH` or
+the build. Its `Race Gate` job runs the complete CI workflow at the tag with
+the race detector on every platform that supports it, because a push to
+`main` runs no race detector. `Assemble, Verify, and Publish` starts only
+after both gates pass. The race gate takes about as long as the nightly CI
+run. The gate accepts only a tag in the form `vMAJOR.MINOR.PATCH` or
 `vMAJOR.MINOR.PATCH-rc.N`. The tag must point at the current head of
 `origin/main`, and the checkout must be clean.
 
@@ -96,8 +100,9 @@ does not rebuild the release. Use it only when all these conditions are true:
 - The failed `Release` run started from the tag push, and its
   `Assemble, Verify, and Publish` job failed after it pushed the container
   image. Only then does the `release-dist` artifact contain a container
-  digest. A run that failed earlier, for example in the `Release Gate` job,
-  leaves no usable artifact. Then fix the cause and cut a new version. If
+  digest. A run that failed earlier, for example in the `Release Gate` or
+  `Race Gate` job, leaves no usable artifact. If a `Race Gate` job failed
+  because no runner started, rerun the failed jobs of that `Release` run. Then fix the cause and cut a new version. If
   `main` did not move, the new tag is a second version tag on the same
   commit, and you must start the site deploy by hand.
 - The artifact is less than seven days old. The workflow keeps it for seven

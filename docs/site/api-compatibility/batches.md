@@ -95,38 +95,44 @@ A failed line has the same shape. Its `status_code` is the error status, and its
      && echo "Batch ID: $BATCH_ID"
    ```
 
-3. Read the batch until the status is `completed`, `failed`, or `cancelled`:
+3. Read the batch. Run this step again until the status is `completed`, `failed`, or `cancelled`:
 
    ```bash
-   test -n "$BATCH_ID" && curl --fail-with-body -o batch.json \
+   rm -f batch.json
+   test -n "$BATCH_ID" && curl --fail-with-body -sS -o batch.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
      "$STARPORT_URL/v1/batches/$BATCH_ID" \
      && jq '{status, request_counts, output_file_id, error_file_id}' batch.json
    ```
 
-4. Read each result file that the batch has. A missing ID means that no line has that result:
+4. Check the batch and its output file. The block prints `true` two times when the batch completed with no failed line and the output file has status `200` for each request. It prints `false`, or an error, and returns a nonzero status for each other result:
 
    ```bash
-   test -n "$BATCH_ID" && curl --fail-with-body -o batch.json \
+   rm -f batch.json output.jsonl
+   test -n "$BATCH_ID" && curl --fail-with-body -sS -o batch.json \
      -H "Authorization: Bearer $STARPORT_API_KEY" \
-     "$STARPORT_URL/v1/batches/$BATCH_ID" &&
-   for FIELD in output_file_id error_file_id; do
-     RESULT_ID=$(jq -r --arg field "$FIELD" '.[$field] // empty' batch.json)
-     if [ -z "$RESULT_ID" ]; then
-       echo "$FIELD: none"
-       continue
-     fi
-     echo "$FIELD: $RESULT_ID"
-     curl --fail-with-body -o result.jsonl \
+     "$STARPORT_URL/v1/batches/$BATCH_ID" \
+     && jq -e '.status == "completed" and .request_counts == {"total": 2, "completed": 2, "failed": 0} and (has("error_file_id") | not)' batch.json \
+     && OUTPUT_ID=$(jq -er '.output_file_id' batch.json) \
+     && curl --fail-with-body -sS -o output.jsonl \
        -H "Authorization: Bearer $STARPORT_API_KEY" \
-       "$STARPORT_URL/v1/files/$RESULT_ID/content" \
-       && jq -c '{custom_id, status: .response.status_code}' result.jsonl
-   done
+       "$STARPORT_URL/v1/files/$OUTPUT_ID/content" \
+     && jq -se 'map({key: .custom_id, value: .response.status_code}) | from_entries == {"request-1": 200, "request-2": 200}' output.jsonl
    ```
 
-**Expected result:** Step 2 returns an ID that starts with `batch-`. Step 3 shows `"status": "completed"` and `"request_counts": {"total": 2, "completed": 2, "failed": 0}`. Step 4 shows `error_file_id: none`, and the output file has one line for `request-1` and one line for `request-2`, each with the status `200`. When a line fails, step 4 shows that line in the error file with its error status. The results are derived from the code.
+**Expected result:** Step 2 returns an ID that starts with `batch-`. Step 3 shows `"status": "completed"`. Step 4 prints `true` two times. A batch with no failed line has no `error_file_id`, and a batch with no successful line has no `output_file_id`. The results are derived from the code.
 
 **If it fails:**
+
+- When step 4 prints `false` and step 3 shows an `error_file_id`, read the error file. Each line has the error status and the error body of the online route:
+
+  ```bash
+  ERROR_ID=$(jq -er '.error_file_id' batch.json) \
+    && curl --fail-with-body -sS -o errors.jsonl \
+      -H "Authorization: Bearer $STARPORT_API_KEY" \
+      "$STARPORT_URL/v1/files/$ERROR_ID/content" \
+    && jq -c '{custom_id, status: .response.status_code, error: .response.body.error.message}' errors.jsonl
+  ```
 
 - `400` with `endpoint must be one of` means that the `endpoint` is not a batch route.
 - `400` with `completion_window must be "24h"` means that the window is not `24h`.

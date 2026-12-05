@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,7 +18,23 @@ import (
 
 var updateUpgradeGolden = flag.Bool("update-upgrade-golden", false, "rewrite the upgrade JSON golden files")
 
+// upgradeTestJournal is the journal directory that the fake runner reports.
+// The command prints it as given, so the golden files hold one form on all
+// systems.
 const upgradeTestJournal = "/var/lib/starport-upgrade"
+
+// upgradeTestJournalRoot is the --journal value. The command refuses a path
+// that is not absolute on the host, and a Windows path needs a volume.
+var upgradeTestJournalRoot = upgradeTestAbsolute("var", "lib", "starport-upgrade")
+
+// upgradeTestAbsolute returns an absolute path on the host system.
+func upgradeTestAbsolute(elem ...string) string {
+	root := string(filepath.Separator)
+	if runtime.GOOS == "windows" {
+		root = `C:\`
+	}
+	return filepath.Join(append([]string{root}, elem...)...)
+}
 
 // upgradeTestResult holds a done step with a two-key evidence map and a
 // refused step with a reason, so the golden file pins every field.
@@ -69,7 +86,7 @@ func upgradeTestDependencies(t *testing.T) (Dependencies, *bytes.Buffer, *[]Upgr
 }
 
 func upgradeTestArgs(subcommand string, extra ...string) []string {
-	args := []string{"starport", "upgrade", subcommand, "--operation", "upgrade-1", "--journal", upgradeTestJournal + "/", "--key-reference", "vault:starport/master"}
+	args := []string{"starport", "upgrade", subcommand, "--operation", "upgrade-1", "--journal", upgradeTestJournalRoot + string(filepath.Separator), "--key-reference", "vault:starport/master"}
 	if subcommand == "run" {
 		args = append(args, "--fence-evidence", "replicas at zero")
 	}
@@ -125,7 +142,7 @@ func TestUpgradeCommandBindsOperatorFlags(t *testing.T) {
 	require.Len(t, *requests, 5)
 	for _, request := range *requests {
 		require.Equal(t, "upgrade-1", request.Operation.OperationID)
-		require.Equal(t, upgradeTestJournal, request.Operation.JournalRoot)
+		require.Equal(t, upgradeTestJournalRoot, request.Operation.JournalRoot)
 		require.Equal(t, "vault:starport/master", request.KeyReference)
 		require.Equal(t, "v1.0.0-test", request.Build)
 	}
@@ -198,11 +215,11 @@ func TestUpgradeCommandFailures(t *testing.T) {
 func TestUpgradeCommandRefusesBadInput(t *testing.T) {
 	for name, args := range map[string][]string{
 		"relative journal":       {"starport", "upgrade", "run", "--operation", "a", "--journal", "relative", "--key-reference", "k", "--fence-evidence", "e"},
-		"missing fence evidence": {"starport", "upgrade", "run", "--operation", "a", "--journal", "/j", "--key-reference", "k"},
-		"missing key reference":  {"starport", "upgrade", "inspect", "--operation", "a", "--journal", "/j"},
-		"blank key reference":    {"starport", "upgrade", "finish", "--operation", "a", "--journal", "/j", "--key-reference", " "},
-		"missing operation":      {"starport", "upgrade", "rollback", "--journal", "/j", "--key-reference", "k"},
-		"arguments":              {"starport", "upgrade", "inspect", "--operation", "a", "--journal", "/j", "--key-reference", "k", "extra"},
+		"missing fence evidence": {"starport", "upgrade", "run", "--operation", "a", "--journal", upgradeTestAbsolute("j"), "--key-reference", "k"},
+		"missing key reference":  {"starport", "upgrade", "inspect", "--operation", "a", "--journal", upgradeTestAbsolute("j")},
+		"blank key reference":    {"starport", "upgrade", "finish", "--operation", "a", "--journal", upgradeTestAbsolute("j"), "--key-reference", " "},
+		"missing operation":      {"starport", "upgrade", "rollback", "--journal", upgradeTestAbsolute("j"), "--key-reference", "k"},
+		"arguments":              {"starport", "upgrade", "inspect", "--operation", "a", "--journal", upgradeTestAbsolute("j"), "--key-reference", "k", "extra"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			deps, _, requests := upgradeTestDependencies(t)

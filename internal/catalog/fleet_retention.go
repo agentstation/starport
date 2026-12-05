@@ -241,6 +241,32 @@ func (m *fleetMaintenance) generation(id string) (fleetBlob, bool) {
 	return fleetBlob{}, false
 }
 
+// confirmRetained confirms under the lock that the inventory still retains the
+// exact publication that a read without the lock decoded. Each chunk key holds
+// the blob ID, and the record digest covers all of the bytes. Thus an equal
+// inventory entry and an equal receipt identify the same decoded bytes.
+func (m *fleetMaintenance) confirmRetained(ctx context.Context, blob fleetBlob) error {
+	retained, ok := m.publication(blob.Head)
+	if !ok || !reflect.DeepEqual(retained, blob) {
+		return fleetStoreConflict("candidate publication is no longer retained")
+	}
+	if err := m.owner.verifyAdoption(ctx, blob); err != nil {
+		return err
+	}
+	receipt, _, err := m.owner.store.ReadWithLifetime(ctx, m.owner.publicationKey(blob.Head), fleetDescriptorMaxBytes)
+	if err != nil {
+		return fmt.Errorf("read retained fleet receipt: %w", err)
+	}
+	var stored fleetBlob
+	if err := json.Unmarshal(receipt, &stored); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(stored, blob) {
+		return errors.New("fleet receipt differs from its retention inventory")
+	}
+	return nil
+}
+
 func (m *fleetMaintenance) read(ctx context.Context, blob fleetBlob) (runtime.FleetSnapshot, error) {
 	if err := m.owner.verifyAdoption(ctx, blob); err != nil {
 		return runtime.FleetSnapshot{}, err

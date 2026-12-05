@@ -36,8 +36,9 @@ import (
 // The binary acceptance test of the upgrade command runs the binary that
 // STARPORT_UPGRADE_BINARY names (the output of make build) against the
 // v1.2.1 fixture that STARPORT_UPGRADE_FIXTURE names. It loads the fixture
-// into a new PostgreSQL database, Valkey database 0, and a new bucket. It
-// skips as UNVERIFIED when a name is not set.
+// into a new PostgreSQL database, Valkey database
+// upgradeCommandValkeyDatabase, and a new bucket. It skips as UNVERIFIED when
+// a name is not set.
 const (
 	upgradeCommandDeployment = "su9-upgrade"
 	upgradeCommandEvidence   = "gateway replicas scaled to zero; store credentials rotated"
@@ -47,6 +48,11 @@ const (
 	// upgradeCommandKillAfter is the least number of done steps before the
 	// kill: fence, sql-schema, closed-boundary, and capture-source.
 	upgradeCommandKillAfter = 4
+	// upgradeCommandValkeyDatabase is the Valkey database index of this test. The
+	// test empties it before and after each load, so it is not database 0, which
+	// a shared local Valkey uses, and no other test names it as a fixed index.
+	// A test that takes any empty database at run time can still select it.
+	upgradeCommandValkeyDatabase = 10
 )
 
 type upgradeCommandEnvironment struct {
@@ -87,7 +93,8 @@ func upgradeCommandEnv(t *testing.T) upgradeCommandEnvironment {
 }
 
 // TestUpgradeCommandOnReleasedFixture proves the command surface through the
-// built binary. The subtests share Valkey database 0, so they run in order.
+// built binary. The subtests share Valkey database
+// upgradeCommandValkeyDatabase, so they run in order.
 func TestUpgradeCommandOnReleasedFixture(t *testing.T) {
 	env := upgradeCommandEnv(t)
 	t.Run("inspect, interrupted run, resume, and refusals", func(t *testing.T) {
@@ -343,7 +350,7 @@ func upgradeCommandValkey(t *testing.T, address string) valkey.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options.SelectDB, options.ClientName = 0, "su9-check"
+	options.SelectDB, options.ClientName = upgradeCommandValkeyDatabase, "su9-check"
 	options.DisableCache, options.PipelineMultiplex = true, -1
 	client, err := valkey.NewClient(options)
 	if err != nil {
@@ -352,8 +359,9 @@ func upgradeCommandValkey(t *testing.T, address string) valkey.Client {
 	return client
 }
 
-// upgradeCommandLoadKV empties database 0 and writes each fixture record. A
-// record with a time to live expires at load time plus that time.
+// upgradeCommandLoadKV empties database upgradeCommandValkeyDatabase and
+// writes each fixture record. A record with a time to live expires at load
+// time plus that time.
 func upgradeCommandLoadKV(t *testing.T, address, path string) {
 	t.Helper()
 	client := upgradeCommandValkey(t, address)
@@ -541,7 +549,7 @@ func (s *upgradeCommandSource) environment() []string {
 		"STARPORT_STORAGE_SQL_MODE":                     "postgres",
 		"STARPORT_STORAGE_SQL_POSTGRES_URL":             s.postgresURL,
 		"STARPORT_STORAGE_MODE":                         "valkey",
-		"STARPORT_STORAGE_VALKEY_URL":                   s.env.valkeyURL + "/0",
+		"STARPORT_STORAGE_VALKEY_URL":                   fmt.Sprintf("%s/%d", s.env.valkeyURL, upgradeCommandValkeyDatabase),
 		"STARPORT_FILES_BACKEND":                        "objectstore",
 		"STARPORT_FILES_OBJECT_STORE_BUCKET":            s.bucket,
 		"STARPORT_FILES_OBJECT_STORE_ENDPOINT":          s.env.endpoint,

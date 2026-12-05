@@ -76,27 +76,38 @@ func TestRollbackV12CompletesPartialSchema(t *testing.T) {
 	}
 }
 
-// TestRollbackV12RefusesForeignWitness stops after the closed-boundary step and
+// TestRollbackV12RefusesForeignWitness stops at a point before approve and
 // closes epoch 1, as a recovery that another operator started would. The
-// rollback must refuse at the closed-boundary step, because the witness no
-// longer holds the epoch that the upgrade wrote. The refusal changes no store
-// and the operation is not rolled back.
+// rollback must refuse with the closed-boundary reason, because the witness no
+// longer holds the epoch that the upgrade wrote. The points after install-kv
+// and install-files prove that the refusal comes before the rollback deletes a
+// converted record or restores an object. The refusal changes no store and the
+// operation is not rolled back.
 func TestRollbackV12RefusesForeignWitness(t *testing.T) {
-	const operationID = "su5-foreign-witness"
-	h := newV12Harness(t)
-	runUntil(t, h.runner, func() (Result, error) { return h.run(t, operationID) }, "recorded:"+stepClosedBoundary)
-	foreign, err := h.stores.Witness.Close(t.Context(), recovery.Record{DeploymentID: v12DeploymentID, Epoch: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := h.state(t)
+	for _, point := range []string{
+		"recorded:" + stepClosedBoundary,
+		"recorded:" + stepInstallKV,
+		"recorded:" + stepInstallFiles,
+		"recorded:" + stepProof,
+	} {
+		t.Run(point, func(t *testing.T) {
+			const operationID = "su5-foreign-witness"
+			h := newV12Harness(t)
+			runUntil(t, h.runner, func() (Result, error) { return h.run(t, operationID) }, point)
+			foreign, err := h.stores.Witness.Close(t.Context(), recovery.Record{DeploymentID: v12DeploymentID, Epoch: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := h.state(t)
 
-	result, err := h.runner.Rollback(t.Context(), h.request(operationID))
-	if err == nil || !strings.Contains(err.Error(), "rollback: "+stepClosedBoundary) || result.Status == StatusRolledBack {
-		t.Fatalf("rollback over a foreign witness record = %s, %v; want the closed-boundary refusal", result.Status, err)
-	}
-	h.refusedUnchanged(t, "rollback over a foreign witness record", before, foreign)
-	if status := h.progress(t, operationID).Status; status == StatusRolledBack {
-		t.Errorf("the journal status after the refused rollback = %s", status)
+			result, err := h.runner.Rollback(t.Context(), h.request(operationID))
+			if err == nil || !strings.Contains(err.Error(), "rollback: "+stepClosedBoundary) || result.Status == StatusRolledBack {
+				t.Fatalf("rollback over a foreign witness record = %s, %v; want the closed-boundary refusal", result.Status, err)
+			}
+			h.refusedUnchanged(t, "rollback over a foreign witness record", before, foreign)
+			if status := h.progress(t, operationID).Status; status == StatusRolledBack {
+				t.Errorf("the journal status after the refused rollback = %s", status)
+			}
+		})
 	}
 }
