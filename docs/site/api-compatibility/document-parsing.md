@@ -75,16 +75,16 @@ The chat response does not show the parser result. The activity record of the re
   curl --fail-with-body -sS -o models.json \
     -H "Authorization: Bearer $STARPORT_API_KEY" \
     "$STARPORT_URL/api/v1/models" &&
-    jq -r '.data[] | select(any(.architecture.input_modalities[]?; . == "pdf")) | select(any(.offerings[]?.operations[]?; . == "chat-completions")) | .id' models.json
+    jq -er '.data[] | select(any(.architecture.input_modalities[]?; . == "pdf")) | select(any(.offerings[]?.operations[]?; . == "chat-completions")) | .id' models.json
   ```
 - For the `native` engine, have a PDF with a text layer, for example `report.pdf`.
 - For the `recognition` engine, have a scanned PDF with no text layer, for example `scan.pdf`. The catalog must have a model with the `documents-recognition` operation, and a provider credential of the account must pay for it. A PDF in which each page has a text layer gets no recognition, also with the `recognition` engine.
 - To check reuse, keep the extraction cache on and send each request to the same gateway process.
-- Use PDF bytes that the gateway process did not read before for this account in the current catalog generation. Otherwise the first request gets a cached reading. That reading shows no read pages and no recognition charge.
+- Use PDF bytes that the gateway process did not read before for this account in the current catalog generation. Otherwise the first request can get a cached reading. That reading shows no read pages and no recognition charge, and the check in step 2 or step 4 fails.
 
 **Steps:**
 
-1. Set the inputs. Define a function that sends one question with its own request ID, and then reads the activity record of that request ID. The question holds the request ID, so the response cache does not answer it. The extraction cache key does not include the question:
+1. Set the inputs. Define a function that sends one question with its own request ID, reads the activity record of that request ID, and checks it. The second argument is `read` when the gateway must read the PDF, or `cached` when the reading must come from the extraction cache. The question holds the request ID, so the response cache does not answer it. The extraction cache key does not include the question:
 
    ```bash
    MODEL="<provider>/<model>"
@@ -110,29 +110,33 @@ The chat response does not show the parser result. The activity record of the re
        "$STARPORT_URL/api/v1/chat/completions" || { cat reply.json; echo; return 1; }
      jq -er '.choices[0].message.content' reply.json || return 1
      for attempt in 1 2 3 4 5 6 7 8 9 10; do
-       curl --fail-with-body -sS \
+       curl --fail-with-body -sS -o activity.json \
          -H "Authorization: Bearer $STARPORT_API_KEY" \
-         "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" > activity.json
+         "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" || { cat activity.json; echo; return 1; }
        jq -e '.data | length > 0' activity.json > /dev/null && break
        sleep 1
      done
-     jq -e '.data | length > 0' activity.json > /dev/null || { echo "No activity record for $REQUEST_ID"; return 1; }
-     jq '.data[] | {request_id, cache_status, parser_engine, document_pages, native_pages, recognized_pages, extraction_cached, extraction_cost, cost_unavailable_reason}' activity.json
+     jq -e '.data | length > 0' activity.json > /dev/null || { echo "FAIL: no activity record for $REQUEST_ID"; return 1; }
+     jq '.data[0] | {request_id, parser_engine, document_pages, native_pages, recognized_pages, extraction_cached, extraction_cost, cost_unavailable_reason}' activity.json
+     jq -e --arg engine "$ENGINE" --arg expect "$2" '.data[0] | .parser_engine == $engine and .document_pages > 0 and
+       if $expect == "cached" then .extraction_cached == true and .native_pages == null and .recognized_pages == null and .extraction_cost == null
+       elif $engine == "native" then .extraction_cached != true and .native_pages == .document_pages and .recognized_pages == null
+       else .extraction_cached != true and .recognized_pages == .document_pages end' activity.json
    }
    ```
 
-   The function stops when the chat request does not return a chat completion. The usage record of a failed request can still have parser fields, so these fields prove nothing without a reply. Starport writes a usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
+   The function stops when the chat request does not return a chat completion. The usage record of a failed request can still have parser fields, so these fields prove nothing without a reply. Starport writes a usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there. The last line prints `true` when the record agrees with the second argument. It prints `false` and returns a nonzero status when it does not.
 
 2. Ask about the PDF with the `native` engine:
 
    ```bash
-   ask_pdf "Give the title of this document."
+   ask_pdf "Give the title of this document." read
    ```
 
 3. Ask a different question about the same PDF:
 
    ```bash
-   ask_pdf "How many pages does this document have?"
+   ask_pdf "How many pages does this document have?" cached
    ```
 
 4. Do steps 2 and 3 again with the scanned PDF and the `recognition` engine:
@@ -140,11 +144,11 @@ The chat response does not show the parser result. The activity record of the re
    ```bash
    PDF=scan.pdf
    ENGINE=recognition
-   ask_pdf "Give the title of this document."
-   ask_pdf "How many pages does this document have?"
+   ask_pdf "Give the title of this document." read &&
+     ask_pdf "How many pages does this document have?" cached
    ```
 
-**Expected result:** Each command prints the reply and one activity record with the request ID of that command.
+**Expected result:** Each command prints the reply, one activity record with the request ID of that command, and `true`.
 
 - Step 2: `"parser_engine": "native"`, `document_pages` equal to the page count of the PDF, `native_pages` equal to `document_pages`, and `null` for `recognized_pages` and `extraction_cost`.
 - Step 3: `"extraction_cached": true` and the same `document_pages`. `native_pages` and `recognized_pages` are `null`, because a cached reading adds no read pages.
@@ -160,7 +164,7 @@ The chat response does not show the parser result. The activity record of the re
 - `400` with `names a remote reference` means that the file part has a URL, not a `data:` URL or a `file_id`.
 - `402` with `would pass this account's spend budget` means that the spend budget cannot pay for recognition.
 - `503` with `The recognition engine did not read` means that no recognition model read the full document.
-- The function prints `No activity record`: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
+- The function prints `FAIL: no activity record`: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 - The repeat shows no `"extraction_cached": true`: the extraction cache is off, the request went to another gateway process, the gateway restarted, the catalog generation changed, or the cache did not keep the reading. An extraction cache hit skips recognition. A miss can incur another recognition charge. An operator can read `extraction_cache.dropped_fills` and `extraction_cache.failed_fills` in `GET /api/v1/admin/info`. A value that increases shows that the cache dropped or failed a write.
 - Step 4 shows `"parser_engine": "recognition"` but `native_pages` in place of `recognized_pages`: each page of the PDF has a text layer. Use a scanned PDF.
 

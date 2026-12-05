@@ -1,5 +1,7 @@
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 
+import { DrawerEscape } from '@/components/docs/drawer-escape';
+import { SiteFooter } from '@/components/docs/site-footer';
 import { SiteSearch } from '@/components/docs/site-search';
 import { baseOptions } from '@/lib/layout.shared';
 import { source } from '@/lib/source';
@@ -19,7 +21,15 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
           a page would otherwise fetch the route data of each sibling page it
           shows. A link still loads its page on click. */}
       <DocsLayout tree={source.getPageTree()} {...baseOptions()} sidebar={{ prefetch: false }}>
+        <DrawerEscape />
         {children}
+        {/* The footer takes the row below the main area of the layout grid,
+            in the main column alone. The sidebar and the table of contents
+            are sticky and as high as the viewport, so each one covers its
+            own column of that row. The row is explicit: on wide screens the
+            header cell above the main area is empty, and auto-placement
+            would put the footer there. */}
+        <SiteFooter className="[grid-row-start:main-end] [grid-column:main]" />
       </DocsLayout>
     </SiteSearch>
   );

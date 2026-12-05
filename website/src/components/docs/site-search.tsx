@@ -3,6 +3,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { buttonVariants } from 'fumadocs-ui/components/ui/button';
 import { type SharedProps, SearchProvider } from 'fumadocs-ui/contexts/search';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   type KeyboardEvent,
@@ -11,12 +12,23 @@ import {
   Fragment,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 
-import { DocsSearch, SEARCH_INDEX_URL, type SearchIndex, type SearchText, searchTextUrl } from '@/lib/docs-search';
-import { type SearchOutcome, searchKey, searchPick, searchView } from '@/lib/docs-search-view';
+import { AREAS, DOCS_BASE } from '@/lib/docs-routes';
+import { DocsSearch, SEARCH_INDEX_URL, type SearchIndex, type SearchText, searchTextUrl, tokenize } from '@/lib/docs-search';
+import {
+  type MoreRow,
+  ROWS_PER_PAGE,
+  type SearchOutcome,
+  markTerms,
+  searchKey,
+  searchPick,
+  searchRows,
+  searchView,
+} from '@/lib/docs-search-view';
 
 // The search dialog. It is part of the page script, so a click or the hot
 // key shows it and focuses its input at once. The reader can type while the
@@ -66,6 +78,10 @@ interface Item {
   table?: boolean;
 }
 
+// A row of the list: a result, or the row that shows the hidden results of
+// a page.
+type Row = Item | MoreRow;
+
 async function find(query: string): Promise<Item[]> {
   const engine = await loadEngine();
   const results = engine.search(query);
@@ -87,6 +103,8 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
   const [query, setQuery] = useState('');
   const [outcome, setOutcome] = useState<SearchOutcome<Item>>();
   const [activeId, setActiveId] = useState<string>();
+  // The pages whose hidden rows the reader opened, for the results on screen.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
   // A pointer or the focus on a search button starts the index load.
   useEffect(() => {
@@ -115,6 +133,7 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
           if (!live) return;
           setOutcome({ query, items });
           setActiveId(undefined);
+          setExpanded(new Set());
         },
         () => live && setOutcome({ query, failed: true }),
       );
@@ -131,11 +150,29 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
     if (listRef.current) listRef.current.scrollTop = 0;
   }, [outcome]);
 
-  const view = searchView(query, outcome, activeId);
-  const { loading, items, failed, active, status } = view;
-  const optionId = (item: Item) => `${listId}-${items!.indexOf(item)}`;
+  const shown = useMemo((): SearchOutcome<Row> | undefined => {
+    if (!outcome || !('items' in outcome)) return outcome;
+    return { query: outcome.query, items: searchRows(outcome.items, expanded) };
+  }, [outcome, expanded]);
+  // The marks follow the text of the results on screen, which is not the
+  // input text while a new search runs.
+  const tokens = useMemo(() => (outcome ? tokenize(outcome.query) : []), [outcome]);
+  const view = searchView(query, shown, activeId);
+  const { loading, items, failed, active } = view;
+  // The status counts the results, not the rows on screen.
+  const status = !loading && outcome && 'items' in outcome && items ? searchView(query, outcome, undefined).status : view.status;
+  const optionId = (item: Row) => `${listId}-${items!.indexOf(item)}`;
 
-  const select = (item: Item) => {
+  const select = (item: Row) => {
+    if (item.type === 'more') {
+      // The first hidden row of the page takes the place of the more row
+      // and becomes active.
+      const all = outcome && 'items' in outcome ? outcome.items : [];
+      const first = all[all.findIndex((row) => row.id === item.page) + 1 + ROWS_PER_PAGE];
+      setExpanded(new Set(expanded).add(item.page));
+      setActiveId(first?.id);
+      return;
+    }
     router.push(item.url);
     onOpenChange(false);
   };
@@ -186,7 +223,7 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
               role="combobox"
               aria-autocomplete="list"
               aria-expanded={items !== undefined && items.length > 0}
-              aria-controls={listId}
+              aria-controls={items && items.length > 0 ? listId : undefined}
               aria-activedescendant={active ? optionId(active) : undefined}
               autoComplete="off"
               spellCheck={false}
@@ -218,7 +255,8 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
           {failed ? (
             <p className="shrink-0 border-t py-12 text-center text-sm text-fd-muted-foreground">Search is not available. Try again.</p>
           ) : null}
-          {items ? (
+          {items && items.length === 0 ? <EmptyState query={outcome?.query ?? query} onPick={() => onOpenChange(false)} /> : null}
+          {items && items.length > 0 ? (
             <div
               ref={listRef}
               id={listId}
@@ -227,11 +265,6 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
               aria-busy={loading}
               className="flex max-h-[460px] min-h-0 w-full flex-col overflow-y-auto border-t p-1"
             >
-              {items.length === 0 ? (
-                <p role="presentation" className="py-12 text-center text-sm text-fd-muted-foreground">
-                  No results found
-                </p>
-              ) : null}
               {items.map((item, index) => (
                 <div
                   key={item.id}
@@ -239,6 +272,9 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
                   role="option"
                   aria-selected={item === active}
                   aria-disabled={loading || undefined}
+                  // A press on a row keeps the focus in the input, so the
+                  // reader can type again after a more row opens.
+                  onMouseDown={(event) => event.preventDefault()}
                   onPointerMove={() => {
                     if (searchPick(view, item)) setActiveId(item.id);
                   }}
@@ -248,7 +284,7 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
                   }}
                   className={`group relative shrink-0 overflow-hidden ${loading ? 'cursor-progress' : 'cursor-pointer'} rounded-lg px-2.5 py-2 text-start text-sm select-none ${item === active ? 'bg-fd-accent text-fd-accent-foreground' : ''}`}
                 >
-                  <ItemBody item={item} />
+                  <ItemBody item={item} tokens={tokens} />
                 </div>
               ))}
             </div>
@@ -259,7 +295,47 @@ function SiteSearchDialog({ open, onOpenChange, dialogHandle }: SharedProps) {
   );
 }
 
-function ItemBody({ item }: { item: Item }) {
+// The empty state names the text that found nothing and offers the
+// documentation sections instead. The links are outside the listbox, so Tab
+// reaches them from the input.
+function EmptyState({ query, onPick }: { query: string; onPick: () => void }) {
+  const labelId = useId();
+  return (
+    <div className="flex min-h-0 flex-col overflow-y-auto border-t px-4 pt-6 pb-4 text-sm">
+      <p className="text-center text-fd-muted-foreground">
+        No results for <span className="font-medium text-fd-popover-foreground">{query.trim()}</span>.
+      </p>
+      <p id={labelId} className="mt-6 px-2 text-xs font-medium text-fd-muted-foreground">
+        Browse a section
+      </p>
+      <ul aria-labelledby={labelId} className="mt-1 grid sm:grid-cols-2">
+        {AREAS.map((area) => (
+          <li key={area.slug}>
+            <Link
+              href={`${DOCS_BASE}/${area.slug}`}
+              onClick={onPick}
+              className="flex min-h-11 items-center rounded-lg px-2 text-fd-popover-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground focus-visible:outline-2 focus-visible:outline-fd-ring sm:min-h-9"
+            >
+              {area.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ItemBody({ item, tokens }: { item: Row; tokens: readonly string[] }) {
+  if (item.type === 'more') {
+    return (
+      <>
+        <div role="none" className="absolute inset-y-0 start-3 w-px bg-fd-border" />
+        <div className="ps-4 text-fd-muted-foreground group-aria-selected:text-fd-accent-foreground">
+          Show {item.hidden} more on this page
+        </div>
+      </>
+    );
+  }
   return (
     <>
       {item.breadcrumbs && item.breadcrumbs.length > 0 ? (
@@ -279,7 +355,7 @@ function ItemBody({ item }: { item: Item }) {
           item.type === 'text' ? 'min-w-0 ps-4 text-fd-popover-foreground/80 [overflow-wrap:anywhere]' : `min-w-0 font-medium ${item.type === 'heading' ? 'ps-8' : ''}`
         }
       >
-        {item.type === 'text' ? <Snippet text={item.content} table={item.table} /> : item.content}
+        {item.type === 'text' ? <Snippet text={item.content} table={item.table} tokens={tokens} /> : <Marked text={item.content} tokens={tokens} />}
       </div>
     </>
   );
@@ -287,8 +363,8 @@ function ItemBody({ item }: { item: Item }) {
 
 // The record text is Markdown. The dialog shows its code spans and strong
 // text, and a table as its body rows, one line each.
-function Snippet({ text, table }: { text: string; table?: boolean }) {
-  if (!table) return <Inline text={text} />;
+function Snippet({ text, table, tokens }: { text: string; table?: boolean; tokens: readonly string[] }) {
+  if (!table) return <Inline text={text} tokens={tokens} />;
   const rows = text
     .split('\n')
     .filter((line) => !/^\|?[\s:|-]+\|?$/.test(line))
@@ -304,32 +380,46 @@ function Snippet({ text, table }: { text: string; table?: boolean }) {
     <>
       {rows.map((row, i) => (
         <p key={i}>
-          <Inline text={row} />
+          <Inline text={row} tokens={tokens} />
         </p>
       ))}
     </>
   );
 }
 
-function Inline({ text }: { text: string }) {
+function Inline({ text, tokens }: { text: string; tokens: readonly string[] }) {
   return text.split(/(`[^`]+`)/).map((part, i) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
       return (
         <code key={i} className="rounded-md border bg-fd-secondary px-px text-fd-secondary-foreground">
-          {part.slice(1, -1)}
+          <Marked text={part.slice(1, -1)} tokens={tokens} />
         </code>
       );
     }
     return part.split(/\*\*(.+?)\*\*/).map((piece, j) =>
       j % 2 === 1 ? (
         <strong key={`${i}-${j}`} className="font-medium text-fd-accent-foreground">
-          {piece}
+          <Marked text={piece} tokens={tokens} />
         </strong>
       ) : (
-        <Fragment key={`${i}-${j}`}>{piece}</Fragment>
+        <Marked key={`${i}-${j}`} text={piece} tokens={tokens} />
       ),
     );
   });
+}
+
+// The text with each match of a search token in a mark. The mark is neutral:
+// the accent is for links, focus, and selection (DESIGN.md law 1).
+function Marked({ text, tokens }: { text: string; tokens: readonly string[] }) {
+  return markTerms(text, tokens).map((part, i) =>
+    part.mark ? (
+      <mark key={i} className="rounded-[2px] bg-fd-foreground/10 font-semibold text-fd-foreground group-aria-selected:text-fd-accent-foreground">
+        {part.text}
+      </mark>
+    ) : (
+      <Fragment key={i}>{part.text}</Fragment>
+    ),
+  );
 }
 
 function Icon({ children, ...props }: SVGProps<SVGSVGElement>) {

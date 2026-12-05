@@ -35,9 +35,11 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { formatCount } from "@/lib/format";
+import { PHONE_SCREEN, useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 
-// DataTable is the console's one dense table (DESIGN.md: 40px rows, 12px
+// DataTable is the console's one dense table (DESIGN.md: 40px rows, 44px
+// below 768px so a row and a sort header are touch targets, 12px
 // sentence-case headers, sortable columns that show their direction, drag
 // resizing on catalog tables, virtualization above a hundred rows). TanStack
 // Table owns column order, sorting, sizing, and selection; TanStack Virtual
@@ -72,6 +74,11 @@ declare module "@tanstack/react-table" {
     // many pixels, so a narrow content column drops its least important
     // columns instead of clipping them. Columns without it always show.
     minTableWidth?: number;
+    // priority ranks a column the table may drop when the measured width
+    // cannot hold every declared size. 1 is the last to go; the highest tier
+    // drops first, a whole tier at a time, until the rest fit. Columns
+    // without it always show.
+    priority?: number;
   }
 }
 
@@ -96,6 +103,10 @@ export function dataColumns<TData extends RowData>() {
 }
 
 const ROW_HEIGHT = 40;
+// Below 768px a row is a touch target (DESIGN.md: 44px minimum).
+const TOUCH_ROW_HEIGHT = 44;
+// TanStack Table sizes a column without a declared size at 150px.
+const DEFAULT_COLUMN_SIZE = 150;
 // Above this count the body renders only the rows near the viewport.
 export const VIRTUAL_THRESHOLD = 100;
 
@@ -161,6 +172,43 @@ export type DataTableProps<TData extends RowData> = {
   className?: string;
 };
 
+// hiddenColumns decides which columns the measured width cannot hold. A
+// column past its minTableWidth hides on its own; then whole priority tiers
+// drop, highest number first, until the declared sizes fit. Zero width means
+// "not measured" (first render, a test without layout), which shows all.
+function hiddenColumns<TData extends RowData>(
+  columns: DataColumn<TData>[],
+  width: number,
+): ColumnVisibilityState {
+  const hidden: ColumnVisibilityState = {};
+  if (width <= 0) return hidden;
+  let total = 0;
+  const tiers = new Map<number, string[]>();
+  for (const column of columns) {
+    const id = column.id;
+    const min = column.meta?.minTableWidth;
+    if (id !== undefined && min !== undefined && width < min) {
+      hidden[id] = false;
+      continue;
+    }
+    total += column.size ?? DEFAULT_COLUMN_SIZE;
+    const priority = column.meta?.priority;
+    if (id !== undefined && priority !== undefined) {
+      tiers.set(priority, [...(tiers.get(priority) ?? []), id]);
+    }
+  }
+  const order = [...tiers.keys()].sort((a, b) => b - a);
+  for (const tier of order) {
+    if (total <= width) break;
+    for (const id of tiers.get(tier) ?? []) {
+      hidden[id] = false;
+      const column = columns.find((candidate) => candidate.id === id);
+      total -= column?.size ?? DEFAULT_COLUMN_SIZE;
+    }
+  }
+  return hidden;
+}
+
 function isInnerControl(target: EventTarget | null): boolean {
   return Boolean(
     (target as HTMLElement | null)?.closest("a,button,input,label,select,textarea"),
@@ -183,8 +231,7 @@ export function DataTable<TData extends RowData>({
   className,
 }: DataTableProps<TData>) {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  // The table's own width decides which priority columns show. Zero means
-  // "not measured" (first render, a test without layout), which shows all.
+  // The table's own width decides which priority columns show.
   const rootRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -201,13 +248,8 @@ export function DataTable<TData extends RowData>({
     observer.observe(root);
     return () => observer.disconnect();
   }, []);
-  const columnVisibility: ColumnVisibilityState = {};
-  for (const column of columns) {
-    const min = column.meta?.minTableWidth;
-    if (column.id !== undefined && min !== undefined && width > 0 && width < min) {
-      columnVisibility[column.id] = false;
-    }
-  }
+  const columnVisibility = hiddenColumns(columns, width);
+  const touch = useMediaQuery(PHONE_SCREEN);
   const table = useTable({
     features: dataTableFeatures,
     columns,
@@ -269,7 +311,7 @@ export function DataTable<TData extends RowData>({
 
   const virtualizer = useWindowVirtualizer({
     count: rows.length,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => (touch ? TOUCH_ROW_HEIGHT : ROW_HEIGHT),
     overscan: 12,
     scrollMargin,
     enabled: virtual,
@@ -306,7 +348,7 @@ export function DataTable<TData extends RowData>({
       onClick={interactive ? onRowClick(row) : undefined}
       onKeyDown={interactive ? onRowKeyDown(row) : undefined}
       className={cn(
-        "group grid min-h-10 grid-cols-(--grid-template) items-center border-b border-border-1 transition-colors duration-150 ease-standard last:border-b-0 hover:bg-bg-hover",
+        "group grid min-h-10 grid-cols-(--grid-template) items-center max-md:min-h-11 border-b border-border-1 transition-colors duration-150 ease-standard last:border-b-0 hover:bg-bg-hover",
         placement && "absolute inset-x-0 top-0 h-(--row-height) translate-y-(--row-y)",
         interactive &&
           "cursor-pointer outline-none focus-visible:bg-bg-hover focus-visible:[box-shadow:inset_2px_0_0_var(--color-accent)]",
@@ -357,7 +399,7 @@ export function DataTable<TData extends RowData>({
             role="row"
             key={headerGroup.id}
             aria-rowindex={1}
-            className="grid h-10 min-w-(--min-width) grid-cols-(--grid-template) items-center border-b border-border-1"
+            className="grid h-10 min-w-(--min-width) max-md:h-11 grid-cols-(--grid-template) items-center border-b border-border-1"
             style={{ "--grid-template": template, "--min-width": `${minWidth}px` } as CSSProperties}
           >
             {headerGroup.headers.map((header) => {
@@ -382,7 +424,7 @@ export function DataTable<TData extends RowData>({
                           : "none"
                   }
                   className={cn(
-                    "relative flex h-10 min-w-0 items-center text-xs font-medium text-text-3",
+                    "relative flex h-10 min-w-0 items-center text-xs max-md:h-11 font-medium text-text-3",
                     end && "justify-end",
                   )}
                 >
@@ -391,7 +433,7 @@ export function DataTable<TData extends RowData>({
                       type="button"
                       onClick={column.getToggleSortingHandler()}
                       className={cn(
-                        "group/sort inline-flex h-10 min-w-0 items-center gap-1 px-4 text-left transition-colors duration-150 ease-standard hover:text-text-1",
+                        "group/sort inline-flex h-10 min-w-0 items-center max-md:h-11 gap-1 px-4 text-left transition-colors duration-150 ease-standard hover:text-text-1",
                         end && "flex-row-reverse text-right",
                       )}
                     >

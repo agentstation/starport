@@ -63,16 +63,19 @@ The process holds at most four current, retained, or prepared generations. An up
 1. Read the admin catalog status.
 
    ```bash
-   set -o pipefail
-   curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
-     | jq '.route_validation | {state, head: .accepted.generation_id, newest: .candidate.generation_id}'
+   rm -f status.json
+   curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+     "$STARPORT_URL/api/v1/admin/catalog/status" &&
+     jq '.route_validation | {state, head: .accepted.generation_id, newest: .candidate.generation_id, reason: .rejected.reason}' status.json &&
+     jq -e '.route_validation.state == "accepted" and (.route_validation.accepted.generation_id // "") != ""' status.json ||
+     echo "FAIL: the newest generation is not the accepted head"
    ```
 
 2. Read `head` for the accepted head.
 3. Read `newest` for the newest generation.
-4. If `state` is `"rejected"`, read `route_validation.rejected.reason`.
+4. If `state` is `"rejected"`, read `reason`.
 
-**Expected result:** `state` is `"accepted"`, and `head` and `newest` name the same generation.
+**Expected result:** `state` is `"accepted"`, `head` and `newest` name the same generation, and the last line is `true`. This check proves only that the newest generation routes. It does not prove what the generation contains. To prove that a source change reached the gateway, check a model or an offering that the change adds. Refer to the verification in [Set up an air-gapped mirror](../operate-starmap/imports-and-mirrors.md#set-up-an-air-gapped-mirror).
 
 **If it fails:** Read [Catalog failures](../troubleshoot/catalog-failures.md#rejected-generation). Starport keeps the last accepted head while you correct the cause.
 

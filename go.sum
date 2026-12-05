@@ -40,10 +40,8 @@ github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 h1:0O6j18nQDo
 github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1/go.mod h1:xdYAf5bjkOpsd3auA8riiJW4vneBubt9caavL7626jQ=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
-github.com/agentstation/starmap v0.17.4-0.20261127012934-6b676aa60984 h1:0j8NGII4xlKUJ2GjdMoKHgeGD12ZpFkMyFDG1An7w7o=
-github.com/agentstation/starmap v0.17.4-0.20261127012934-6b676aa60984/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
-github.com/agentstation/starmap v0.17.4-0.20261127152515-1f53d50f4680 h1:3bN6oPkteeJZljCnFpcqElMRCrkcWAkW2J2+7bPuTKs=
-github.com/agentstation/starmap v0.17.4-0.20261127152515-1f53d50f4680/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
+github.com/agentstation/starmap v0.17.4 h1:Vp/XlwPPZ4T0QgmMVrMlvdktPHehP3K/+O4/GtOtnHQ=
+github.com/agentstation/starmap v0.17.4/go.mod h1:9ZvchdqhgFbWUEmZPdgWIDiWdEGUVxT6ZtI3KK0o5lk=
 github.com/agentstation/utc v0.2.0 h1:zKeYoUA65am9lL9k70iKDci17hXlt9l+N9OCAJvD/Wk=
 github.com/agentstation/utc v0.2.0/go.mod h1:6/sYtnBRR4MhH8Oj9JTG9buSeBgWA9c1ppctsY1nFa8=
 github.com/agentstation/uuidkey v1.2.0 h1:kR6oaO5irgmo3Nbp0/y68SFFAGSzObLY6x44m5/ff24=

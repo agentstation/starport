@@ -14,6 +14,7 @@ Select the procedure for your task:
 | Capture the state of a deployment before a change, or on a schedule | [Back up a stopped deployment](#back-up-a-stopped-deployment) |
 | Put a backup set into new, empty stores | [Restore a backup set](#restore-a-backup-set) |
 | Move a local deployment to the shared recipe | [Local data to the shared recipe](migration.md#local-data-to-the-shared-recipe) |
+| Upgrade a shared deployment of v1.2.1 in its own stores | [Upgrade a shared deployment of v1.2.1](migration.md#upgrade-a-shared-deployment-of-v121) |
 | Continue after `backup activate` or `backup adopt activate` ended without a reply | [Recover a lost activation reply](#recover-a-lost-activation-reply) |
 | Open a closed shared deployment with its live stores, for example after a Valkey restart | [Adopt a populated deployment in place](#adopt-a-populated-deployment-in-place) |
 | Copy the data of a local gateway | [Copy a local data directory](#copy-a-local-data-directory) |
@@ -24,7 +25,7 @@ Select the procedure for your task:
 | --- | --- |
 | Writer fence | An external control that stops a process that writes to the stores and prevents its restart. Examples are a stopped service unit, a scaled-down deployment, or a blocked network path. Starport cannot make a fence. |
 | Fencing evidence | A text reference to the proof of the fence, such as a change ticket. It is not a secret. |
-| Recovery approval | A record in the stores that permits a shared gateway to start. `starport backup close` closes it. A recovery activation opens it again. |
+| Recovery approval | A record in the stores that permits a shared gateway to start. `starport backup close` closes it. A recovery activation opens it again. The `approve` step of `starport upgrade run` opens it after an upgrade. |
 | Recovery epoch | A number in the recovery approval record. A recovery selects a higher epoch, so an older approval cannot open the deployment again. |
 | Import barrier | A marker that a restore writes into each target store. A gateway refuses a store with a barrier. The activation removes the barriers. |
 
@@ -37,6 +38,7 @@ A local gateway does not read the recovery approval. A closed approval does not 
 **Before you start:**
 
 - Make sure that the deployment uses persistent storage. `starport dev --ephemeral` has no backup.
+- The backup commands of this release refuse the stores of a v1.2.0 or v1.2.1 deployment. Before its upgrade, dump each store with its own tools. Refer to [Shared deployments of earlier releases](migration.md#shared-deployments-of-earlier-releases).
 - Use the same configuration as the gateway. The command reads the stores from the configuration.
 - Keep the master key in a secret source. Write down its reference, such as `aws-secrets-manager:my-master-key`.
 - Create a private parent directory with mode `0700`. The destination must be a new absolute directory under it.
@@ -153,8 +155,9 @@ A restore is a coordinated recovery. It imports the backup set into empty target
      --files-directory /private/recovery/prepared-files \
      --operation "$OPERATION" \
      --fencing-evidence "$FENCE_REF" \
-     --json > /private/recovery/prepare.json
-   jq '.prepared.boundary' /private/recovery/prepare.json
+     --json > /private/recovery/prepare.json &&
+     jq -e '.prepared.boundary' /private/recovery/prepare.json ||
+     echo "FAIL: the import did not complete"
    ```
 
    The boundary has `DeploymentID`, `Epoch`, `Evidence`, and `BackendID`. Keep these values. The import barriers stay, so a gateway refuses to start.
@@ -170,7 +173,12 @@ A restore is a coordinated recovery. It imports the backup set into empty target
    ```bash
    RUN_ID=$(valkey-cli -u "$STARPORT_STORAGE_VALKEY_URL" INFO server | tr -d '\r' | sed -n 's/^run_id://p')
    REPLID=$(valkey-cli -u "$STARPORT_STORAGE_VALKEY_URL" INFO replication | tr -d '\r' | sed -n 's/^master_replid://p')
-   export VALKEY_INCARNATION="$RUN_ID:$REPLID"
+   if [ -n "$RUN_ID" ] && [ -n "$REPLID" ]; then
+     export VALKEY_INCARNATION="$RUN_ID:$REPLID"
+     echo "incarnation: $VALKEY_INCARNATION"
+   else
+     echo "FAIL: valkey-cli returned no run_id or master_replid"
+   fi
    ```
 
 6. Inspect the closed import. Supply the boundary values from step 3. A restore that has not replayed history uses sequence `0` for each store. The destination must be a new directory:
@@ -189,8 +197,10 @@ A restore is a coordinated recovery. It imports the backup set into empty target
      --expected-recovery-backend "$(jq -r '.prepared.boundary.BackendID' /private/recovery/prepare.json)" \
      --kv-replay-sequence 0 --sql-replay-sequence 0 --blob-replay-sequence 0 \
      --valkey-incarnation "$VALKEY_INCARNATION" \
-     --json > /private/recovery/inspection.json
-   export TARGET_SHA256="$(jq -r '.target_sha256' /private/recovery/inspection.json)"
+     --json > /private/recovery/inspection.json &&
+     TARGET_SHA256="$(jq -er '.target_sha256 | select(length > 0)' /private/recovery/inspection.json)" &&
+     export TARGET_SHA256 ||
+     echo "FAIL: the inspection did not complete"
    ```
 
 7. Write the history package. The values of `--through`, `--highest-epoch`, and the references come from your records of the source stop. Refer to [History package](#history-package):
@@ -215,8 +225,10 @@ A restore is a coordinated recovery. It imports the backup set into empty target
      --operator "ops-oncall" \
      --attestation-reference "change-1235/interval-review" \
      --writers-fenced --admitted-work-accounted --complete-interval \
-     --json > /private/recovery/history.json
-   export HISTORY_SHA256="$(jq -r '.history_sha256' /private/recovery/history.json)"
+     --json > /private/recovery/history.json &&
+     HISTORY_SHA256="$(jq -er '.history_sha256 | select(length > 0)' /private/recovery/history.json)" &&
+     export HISTORY_SHA256 ||
+     echo "FAIL: the history package was not written"
    ```
 
    Keep `history_sha256` outside the package.
@@ -263,9 +275,10 @@ A restore is a coordinated recovery. It imports the backup set into empty target
 11. Send one request with a gateway API key of the source deployment. Set `STARPORT_API_KEY` to a key with the `models:read` scope:
 
     ```bash
-    curl -sS -o /dev/null -w '%{http_code}\n' \
+    curl --fail-with-body -sS -o /dev/null -w '%{http_code}\n' \
       -H "Authorization: Bearer $STARPORT_API_KEY" \
-      "$STARPORT_URL/v1/models"
+      "$STARPORT_URL/v1/models" ||
+      echo "FAIL: the target did not admit the restored key"
     ```
 
 **Expected result:** `backup activate` reports `completed_phases` 3, `historically_complete` true, `current_admission_valid` true, and `restricted` false. `/health/ready` returns `200`. The request with the restored gateway API key returns `200`, which proves that the target admits the restored key.
@@ -421,15 +434,17 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
 3. Close approval, capture the live deployment, and verify the capture. This capture is the backup of the adoption:
 
    ```bash
-   starport backup close --json > /private/adoption/close.json
-   starport backup create \
-     --destination "$BACKUP_DIR" \
-     --operation "$CAPTURE_OPERATION" \
-     --fencing-evidence "$FENCE_REF" \
-     --key-reference "$KEY_REF" \
-     --json > /private/adoption/capture.json
-   export BACKUP_SHA256="$(jq -r '.manifest_sha256' /private/adoption/capture.json)"
-   starport backup verify --directory "$BACKUP_DIR" --manifest-sha256 "$BACKUP_SHA256"
+   starport backup close --json > /private/adoption/close.json &&
+     starport backup create \
+       --destination "$BACKUP_DIR" \
+       --operation "$CAPTURE_OPERATION" \
+       --fencing-evidence "$FENCE_REF" \
+       --key-reference "$KEY_REF" \
+       --json > /private/adoption/capture.json &&
+     BACKUP_SHA256="$(jq -er '.manifest_sha256 | select(length > 0)' /private/adoption/capture.json)" &&
+     export BACKUP_SHA256 &&
+     starport backup verify --directory "$BACKUP_DIR" --manifest-sha256 "$BACKUP_SHA256" ||
+     echo "FAIL: the close, the capture, or the verification failed"
    ```
 
    Copy `BACKUP_SHA256` and `close.json` to a location outside the deployment.
@@ -439,7 +454,12 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
    ```bash
    RUN_ID=$(valkey-cli -u "$STARPORT_STORAGE_VALKEY_URL" INFO server | tr -d '\r' | sed -n 's/^run_id://p')
    REPLID=$(valkey-cli -u "$STARPORT_STORAGE_VALKEY_URL" INFO replication | tr -d '\r' | sed -n 's/^master_replid://p')
-   export VALKEY_INCARNATION="$RUN_ID:$REPLID"
+   if [ -n "$RUN_ID" ] && [ -n "$REPLID" ]; then
+     export VALKEY_INCARNATION="$RUN_ID:$REPLID"
+     echo "incarnation: $VALKEY_INCARNATION"
+   else
+     echo "FAIL: valkey-cli returned no run_id or master_replid"
+   fi
    ```
 
 5. Write the history package for the capture. Adoption has no import inspection, so do not supply `--expected-target-sha256`. The command reads the live stores and returns their digest in `target_sha256`. Use `disaster_recovery` after a Valkey restart or a promotion, and `planned_migration` after a planned close. The other values come from your records of the interval. Refer to [History package](#history-package):
@@ -463,9 +483,11 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
      --operator "ops-oncall" \
      --attestation-reference "change-1236/interval-review" \
      --writers-fenced --admitted-work-accounted --complete-interval \
-     --json > /private/adoption/history.json
-   export HISTORY_SHA256="$(jq -r '.history_sha256' /private/adoption/history.json)"
-   export TARGET_SHA256="$(jq -r '.target_sha256' /private/adoption/history.json)"
+     --json > /private/adoption/history.json &&
+     HISTORY_SHA256="$(jq -er '.history_sha256 | select(length > 0)' /private/adoption/history.json)" &&
+     TARGET_SHA256="$(jq -er '.target_sha256 | select(length > 0)' /private/adoption/history.json)" &&
+     export HISTORY_SHA256 TARGET_SHA256 ||
+     echo "FAIL: the history package was not written"
    ```
 
    Keep `history_sha256` and `target_sha256` outside the package.
@@ -503,8 +525,10 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
    ```bash
    starport backup adopt prepare \
      --request-file /private/adoption/adoption-request.json \
-     --timeout 15m --json > /private/adoption/prepare.json
-   export RETAINED_PREPARED_SHA256="$(jq -r '.prepared_sha256' /private/adoption/prepare.json)"
+     --timeout 15m --json > /private/adoption/prepare.json &&
+     RETAINED_PREPARED_SHA256="$(jq -er '.prepared_sha256 | select(length > 0)' /private/adoption/prepare.json)" &&
+     export RETAINED_PREPARED_SHA256 ||
+     echo "FAIL: the adoption preparation did not complete"
    ```
 
 8. Activate the adoption:
@@ -513,8 +537,10 @@ Adoption opens a closed shared deployment with its live stores in place. It copi
    starport backup adopt activate \
      --request-file /private/adoption/adoption-request.json \
      --prepared-sha256 "$RETAINED_PREPARED_SHA256" \
-     --timeout 15m --json > /private/adoption/activate.json
-   export RETAINED_DECISION_SHA256="$(jq -r '.decision_sha256' /private/adoption/activate.json)"
+     --timeout 15m --json > /private/adoption/activate.json &&
+     RETAINED_DECISION_SHA256="$(jq -er '.decision_sha256 | select(length > 0)' /private/adoption/activate.json)" &&
+     export RETAINED_DECISION_SHA256 ||
+     echo "FAIL: the adoption activation did not complete"
    ```
 
    Keep `RETAINED_PREPARED_SHA256` and `RETAINED_DECISION_SHA256` outside the deployment.

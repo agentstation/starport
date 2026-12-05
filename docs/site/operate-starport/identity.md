@@ -84,11 +84,14 @@ Starport sends the value of `STARPORT_IDENTITY_OAUTH_GITHUB_CLIENT_SECRET` to th
 1. Do a check of the provider registration. This command does not prove that a sign-in works:
 
    ```bash
-   set -o pipefail
-   curl --fail-with-body -sS "$STARPORT_URL/console/identity/providers" | jq '.providers'
+   rm -f identity-providers.json
+   curl --fail-with-body -sS -o identity-providers.json "$STARPORT_URL/console/identity/providers" &&
+     jq -c '.providers' identity-providers.json &&
+     jq -e '.providers | length > 0' identity-providers.json > /dev/null ||
+     echo "FAIL: the gateway lists no identity provider"
    ```
 
-   The output lists each configured provider name, for example `["github"]`. With no provider, the list is empty.
+   The output lists each configured provider name, for example `["github"]`, and no `FAIL` line. With no provider, the list is empty, and the command prints `FAIL`.
 
 2. Open the console in a browser, select the provider, and complete the sign-in. The console opens with a session.
 
