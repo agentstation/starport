@@ -140,3 +140,21 @@ func TestDecodeVideoJobRefusesAnUnknownField(t *testing.T) {
 		`{"model":"openai/sora-2","prompt":"a kite","resolution":"4k"}`))
 	require.Error(t, err)
 }
+
+// TestEncodeVideoJobCarriesTheOwnerDeadline pins the two owner deadline fields
+// of an unconfirmed submission. A job without a deadline carries neither.
+func TestEncodeVideoJobCarriesTheOwnerDeadline(t *testing.T) {
+	encoded, err := json.Marshal(EncodeVideoJob(inference.VideoJob{
+		ID: "job-9f2c", Model: "google/veo-3", Provider: "google", State: "queued", CreatedUnix: 1767225600,
+		SubmissionStatus: "unconfirmed", OwnerDeadlineUnix: 1767226290, OwnerDeadlineStatus: "passed",
+	}))
+	require.NoError(t, err)
+	var wire map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &wire))
+	require.Equal(t, float64(1767226290), wire["owner_deadline_at"])
+	require.Equal(t, "passed", wire["owner_deadline_status"])
+
+	encoded, err = json.Marshal(EncodeVideoJob(inference.VideoJob{ID: "job-9f2c", Model: "google/veo-3", Provider: "google", State: "running", CreatedUnix: 1767225600}))
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "owner_deadline")
+}

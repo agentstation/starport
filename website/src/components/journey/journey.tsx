@@ -84,7 +84,8 @@ function easeInOutCubic(t: number) {
 // continuous across notches, so the beats flow under the scroll instead of
 // pulsing with each notch, and a small input makes a small, smooth move.
 const WHEEL_GAIN = 0.65;
-const GLIDE_OMEGA = 11;
+// A glide across a rest settles within about 0.4 s.
+const GLIDE_OMEGA = 20;
 // A chapter holds at the edge of its rest. The gesture that brought the reader
 // to the edge does not push through it. A later gesture that pushes this far
 // (in native wheel pixels, within this window) carries the reader on to the
@@ -98,14 +99,15 @@ const EDGE_HOLD = 80;
 // momentum tail only decays, so a rise is a new swipe, even inside the tail.
 const GESTURE_GAP = 160;
 const GESTURE_RISE = 1.5;
-// The carry between two chapters: an eased travel that takes about a second,
-// and up to half a second more when the camera has far to go. The camera
-// moves only in the gap between the chapters, while the copy is off stage,
-// so the carry spends most of its time there: the gap weighs this much more
-// than the copy's fade at either end. The wheel stays quiet until the gesture
-// that started the carry has ended.
-const CARRY_DURATION = 1000;
-const CARRY_EXTRA = 500;
+// The carry between two chapters: an eased travel of 0.55 s, and up to 0.12 s
+// more when the camera has far to go, so a carry and the gesture that starts
+// it end within a second. The camera moves only in the gap between the
+// chapters, while the copy is off stage, so the carry spends most of its
+// time there: the gap weighs this much more than the copy's fade at either
+// end. The wheel stays quiet until the gesture that started the carry has
+// ended.
+const CARRY_DURATION = 550;
+const CARRY_EXTRA = 120;
 const GAP_WEIGHT = 8;
 // A scroll the driver did not make (scrollbar, keyboard, touch) has ended
 // when this long passes with no further movement.
@@ -121,6 +123,10 @@ const FULL_GUST = 0.0927 / 550;
 const HOLD_ATTRIBUTE = 'data-journey-hold';
 // A beat never shrinks below this share of its size to fit the stage.
 const MIN_FIT = 0.62;
+// The inputs that mount the journey before the idle time comes, and the
+// longest the idle mount waits after the page loads.
+const MOUNT_INPUTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'scroll'] as const;
+const MOUNT_IDLE_TIMEOUT = 1500;
 
 function scrollsWithin(target: EventTarget | null, deltaY: number, stopAt: HTMLElement) {
   let node = target instanceof Element ? target : null;
@@ -340,17 +346,30 @@ function mountJourney(handles: JourneyHandles) {
 
   // Each beat is placed in its band and, when its copy and code are taller
   // than the band, scaled down to fit. The layout height ignores the scale
-  // and the driver's shift, so the measure is stable.
+  // and the driver's shift, so the measure is stable. Each pass reads every
+  // height before it writes a style, so a pass costs one layout. A scaled
+  // beat grows its controls by the inverse of its scale, so they keep their
+  // touch size on screen (journey.css); the next pass fits the beat at its
+  // new height, until the scale holds.
   const fitBeats = () => {
     const afterword = colophon?.offsetHeight ?? 0;
-    beats.forEach((node, index) => {
-      const band = beatBand(viewport, height, index === finalIndex, afterword);
-      const room = Math.max(1, height - band.top - band.bottom);
-      const fit = clamp(room / Math.max(1, node.offsetHeight), MIN_FIT, 1);
-      node.style.setProperty('--fit', fit.toFixed(3));
-      node.style.top = `${Math.round(band.centred ? band.top + room / 2 : band.top)}px`;
-      node.style.translate = band.centred ? '0 -50%' : '0 0';
-    });
+    const fits = beats.map(() => -1);
+    for (let pass = 0; pass < 4; pass += 1) {
+      const heights = beats.map((node) => node.offsetHeight);
+      let moved = false;
+      beats.forEach((node, index) => {
+        const band = beatBand(viewport, height, index === finalIndex, afterword);
+        const room = Math.max(1, height - band.top - band.bottom);
+        const fit = clamp(room / Math.max(1, heights[index]), MIN_FIT, 1);
+        if (Math.abs(fit - fits[index]) < 0.002) return;
+        moved = true;
+        fits[index] = fit;
+        node.style.setProperty('--fit', fit.toFixed(3));
+        node.style.top = `${Math.round(band.centred ? band.top + room / 2 : band.top)}px`;
+        node.style.translate = band.centred ? '0 -50%' : '0 0';
+      });
+      if (!moved) break;
+    }
   };
 
   const draw = (now: number) => {
@@ -373,7 +392,7 @@ function mountJourney(handles: JourneyHandles) {
       const gap = glideTo - glideAt;
       glideVelocity += (GLIDE_OMEGA * GLIDE_OMEGA * gap - 2 * GLIDE_OMEGA * glideVelocity) * seconds;
       glideAt += glideVelocity * seconds;
-      if (Math.abs(glideTo - glideAt) < 0.5 && Math.abs(glideVelocity) < 20) {
+      if (Math.abs(glideTo - glideAt) < 1 && Math.abs(glideVelocity) < 30) {
         glideAt = glideTo;
         glideVelocity = 0;
         gliding = false;
@@ -903,8 +922,31 @@ function mountJourney(handles: JourneyHandles) {
 // takes the ground of its still, as the Nimbus storyboard does.
 const BEAT_VARS = ['--beat-background', '--beat-ink', '--beat-muted', '--beat-accent', '--beat-accent-carrier'];
 
-function mountStoryboard(section: HTMLElement) {
+// The line, as a share of the viewport height, that names the storyboard
+// chapter on screen: the last card whose top has passed it.
+const READING_LINE = 0.4;
+
+function mountStoryboard(section: HTMLElement, onChapter: (index: number) => void) {
   const stills = Array.from(section.querySelectorAll<HTMLCanvasElement>('canvas.still'));
+  const beats = Array.from(section.querySelectorAll<HTMLElement>('[data-beat]'));
+  // The chapter nav marks the card the reader is on, as the driver marks
+  // the chapter on stage.
+  let chapter = -1;
+  let readId = 0;
+  const readChapter = () => {
+    readId = 0;
+    const line = window.innerHeight * READING_LINE;
+    let next = 0;
+    beats.forEach((node, index) => {
+      if (node.getBoundingClientRect().top <= line) next = index;
+    });
+    if (next === chapter) return;
+    chapter = next;
+    onChapter(chapter);
+  };
+  const onScroll = () => {
+    if (!readId) readId = requestAnimationFrame(readChapter);
+  };
   const beatOf = (canvas: HTMLCanvasElement) => canvas.closest<HTMLElement>('[data-beat]');
   const draw = () => {
     stills.forEach((canvas, index) => {
@@ -941,11 +983,18 @@ function mountStoryboard(section: HTMLElement) {
   void document.fonts?.ready.then(() => {
     if (mounted) draw();
   });
-  const resizeObserver = new ResizeObserver(draw);
+  const resizeObserver = new ResizeObserver(() => {
+    draw();
+    onScroll();
+  });
   resizeObserver.observe(section);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  readChapter();
   travelRegistry.current = travelStatic;
   return () => {
     mounted = false;
+    cancelAnimationFrame(readId);
+    window.removeEventListener('scroll', onScroll);
     resizeObserver.disconnect();
     stills.forEach((canvas) => {
       const beat = beatOf(canvas);
@@ -1138,7 +1187,7 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
       cleanup?.();
       resolveFonts(section.closest('.splash') ?? document.body);
       cleanup = media.matches
-        ? mountStoryboard(section)
+        ? mountStoryboard(section, setActiveChapter)
         : mountJourney({
             section,
             stage,
@@ -1151,9 +1200,39 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
             onNudge: setNudge,
           });
     };
-    boot();
-    media.addEventListener('change', boot);
+    // The journey is below the fold. It mounts when the page is idle after
+    // its first paint, so its scene and its layout pass stay out of the
+    // hero's paint. Any input from the reader mounts it at once, before the
+    // input acts, and so does a page that opens scrolled.
+    let started = false;
+    let idle = 0;
+    const begin = () => {
+      if (started) return;
+      started = true;
+      window.clearTimeout(idle);
+      window.removeEventListener('load', afterLoad);
+      MOUNT_INPUTS.forEach((type) => window.removeEventListener(type, begin, true));
+      boot();
+      media.addEventListener('change', boot);
+    };
+    const afterLoad = () => {
+      idle = window.setTimeout(() => {
+        if ('requestIdleCallback' in window) window.requestIdleCallback(begin, { timeout: MOUNT_IDLE_TIMEOUT });
+        else begin();
+      });
+    };
+    if (window.scrollY > 0) {
+      begin();
+    } else {
+      MOUNT_INPUTS.forEach((type) => window.addEventListener(type, begin, { capture: true, passive: true }));
+      if (document.readyState === 'complete') afterLoad();
+      else window.addEventListener('load', afterLoad, { once: true });
+    }
     return () => {
+      started = true;
+      window.clearTimeout(idle);
+      window.removeEventListener('load', afterLoad);
+      MOUNT_INPUTS.forEach((type) => window.removeEventListener(type, begin, true));
       media.removeEventListener('change', boot);
       cleanup?.();
     };
@@ -1199,9 +1278,14 @@ export function Journey({ poster, build }: { poster: Poster; build: { release: s
               );
             })}
           </nav>
-          <Link className="run-link" href="/docs/start">
-            Run locally
-          </Link>
+          <div className="nav-links">
+            <Link className="docs-link" href="/docs">
+              Docs
+            </Link>
+            <Link className="run-link" href="/docs/start">
+              Run locally
+            </Link>
+          </div>
         </header>
 
         <div className="beats">

@@ -37,6 +37,157 @@
 }
 
 /*
+ * The brand faces (fonts.css) on every route. Tailwind's base sets the page
+ * and each code element from these two tokens. The splash scopes its own
+ * copies of the tokens under `.splash`.
+ */
+@theme {
+  --font-sans: 'Geist', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/*
+ * The light canvas is white (Fumadocs: #f5f5f5), so the page reads as paper
+ * and the code blocks and the sidebar rail stand on it as grey surfaces.
+ */
+:root:not(.dark) {
+  --color-fd-background: #ffffff;
+}
+
+/*
+ * The reading laws of DESIGN.md for static documentation: body 1rem with a
+ * 1.625 line height, section headings 1.375rem, code 0.875rem, and no weight
+ * above 600. The title size is on DocsTitle in the docs page. Fumadocs puts
+ * its prose rules in a cascade layer, so these unlayered rules win.
+ */
+#nd-page .prose {
+  line-height: 1.625;
+}
+
+#nd-page .prose h2 {
+  font-size: 1.375rem;
+  line-height: 1.875rem;
+}
+
+#nd-page .prose h3 {
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+}
+
+#nd-page :is(b, strong) {
+  font-weight: 600;
+}
+
+/*
+ * The text measure: the description and each block of the article body stop
+ * at 68ch or 720 px. The registered property resolves `ch` once, in the
+ * article's body face, so a code block and a paragraph end on the same line.
+ * A table (`data-wide`) keeps the full article width, so a reference table
+ * shows all of its columns beside the table of contents.
+ */
+@property --docs-measure {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 720px;
+}
+
+#nd-page {
+  --docs-measure: min(68ch, 720px);
+}
+
+#nd-page > p,
+#nd-page .prose > :not([data-wide]) {
+  max-width: var(--docs-measure);
+}
+
+/*
+ * Tables: the console density (0.5rem by 0.75rem cells). An inline code chip
+ * in a cell can wrap at an underscore or a slash (the docs page adds the
+ * break points); `clone` gives each line its own padding and border, so the
+ * chip never shows an open edge.
+ */
+#nd-page .prose :is(th, td) {
+  padding: 0.5rem 0.75rem;
+}
+
+#nd-page .prose td code {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/*
+ * Code blocks: code at 0.875rem with a 1.5 line height, and a header bar
+ * with the file name or the language. The copy button is a 2.75rem target,
+ * so the bar grows to hold it.
+ */
+[data-code-block] [role='region'] {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+[data-code-block] > div:has(> figcaption) {
+  height: auto;
+  min-height: 2.75rem;
+}
+
+[data-code-block] button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+/*
+ * Touch targets on a phone: the header buttons, the "On this page" bar, and
+ * each link and button in the menu drawer are at least 44 px high. The bar's
+ * height token moves with it, so the sticky offsets stay exact.
+ */
+@media (max-width: 47.999rem) {
+  #nd-subnav button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  #nd-sidebar-mobile :is(a, button) {
+    min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 79.999rem) {
+  #nd-docs-layout:has([data-toc-popover]) {
+    --fd-toc-popover-height: 2.75rem;
+  }
+
+  [data-toc-popover-trigger] {
+    height: 2.75rem;
+  }
+}
+
+/*
+ * The "On this page" bar is opaque, so the page text does not show through
+ * the open list.
+ */
+[data-toc-popover] header {
+  background-color: var(--color-fd-background);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/*
+ * Focus: every link and button in the docs chrome and the article shows the
+ * same 2 px ring as the skip link. Fumadocs leaves the sidebar, the table of
+ * contents, and the content links with the 1 px browser outline.
+ */
+:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc, [data-toc-popover]) :is(a, button):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+
+#nd-page .prose a:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+/*
  * Fumadocs removes the outline from the mobile "On this page" trigger and
  * puts no ring in its place. The inset ring stays inside the full-width bar.
  */

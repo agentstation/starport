@@ -2194,6 +2194,11 @@ export const RERANK_OPERATION = "rerank";
 export type VideoJob = {
   polling_status?: "paused";
   submission_status?: "unconfirmed";
+  // owner_deadline_at and owner_deadline_status travel only with an
+  // unconfirmed submission. After the deadline, no gateway worker can record
+  // the provider answer. Neither field says if the provider charged.
+  owner_deadline_at?: number;
+  owner_deadline_status?: "not_reached" | "passed";
   id: string;
   object?: string;
   model: string;

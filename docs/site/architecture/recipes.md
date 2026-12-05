@@ -107,13 +107,14 @@ In T2, Badger holds the reservation ledger.
 **Checks:** Run these commands while the gateway runs:
 
 ```bash
-starport config paths --files
-starport doctor --json | jq '.ok'
-curl --fail "$STARPORT_URL/health/live"
-curl --fail "$STARPORT_URL/health/ready"
+starport config paths --files &&
+  starport doctor --json | jq -e '.ok' &&
+  curl -fsS -o /dev/null "$STARPORT_URL/health/live" &&
+  curl -fsS -o /dev/null "$STARPORT_URL/health/ready" &&
+  echo "PASS: the gateway is live and ready"
 ```
 
-The `doctor` command prints `true`. Without `--probe`, it skips the storage check. The running gateway holds an exclusive lock on Badger, so `starport doctor --probe` cannot open the store at that time. To check the stores, stop the gateway, and then run `starport doctor --probe --json`.
+The `doctor` command prints `true`, and the last line starts with `PASS`. A failed check stops the chain and prints no `PASS` line. Without `--probe`, it skips the storage check. The running gateway holds an exclusive lock on Badger, so `starport doctor --probe` cannot open the store at that time. To check the stores, stop the gateway, and then run `starport doctor --probe --json`.
 
 **Recovery:** Stop the gateway, close the recovery approval, and capture the stores with `starport backup create`. Verify the set with `starport backup verify`. Keep the master key apart from the backup set. Refer to [Back up a stopped deployment](../storage/backup-and-restore.md#back-up-a-stopped-deployment) and [Recovery terms](../storage/backup-and-restore.md#recovery-terms). A file copy of the stopped data directory is also permitted.
 
@@ -142,11 +143,14 @@ The container has a read-only root file system. `/tmp` and the rebuildable cache
 **Checks:** The image has the Starport binary and no shell tools, such as `curl`. Run the Starport commands in the container, and run the health probes from the host on the published port:
 
 ```bash
-docker compose exec starport starport config paths --files
-docker compose exec starport starport doctor --json
-curl --fail http://127.0.0.1:7827/health/live
-curl --fail http://127.0.0.1:7827/health/ready
+docker compose exec starport starport config paths --files &&
+  docker compose exec starport starport doctor --json &&
+  curl -fsS -o /dev/null http://127.0.0.1:7827/health/live &&
+  curl -fsS -o /dev/null http://127.0.0.1:7827/health/ready &&
+  echo "PASS: the gateway is live and ready"
 ```
+
+The last line starts with `PASS`. The `doctor` command exits with a nonzero status when a check fails, so the chain stops before the `PASS` line.
 
 If you set `STARPORT_PORT`, use that port on the host. Container tests of this recipe replace the container and read the records again, restore a cold backup into fresh volumes, and prove the read-only root and the declared writable mounts.
 
@@ -184,14 +188,15 @@ Valkey Cluster, MySQL, and Redis are not qualified. The fleet refuses MySQL and 
 **Checks:** Run these commands on one replica:
 
 ```bash
-set -o pipefail
-starport doctor --probe --json | jq '.ok'
-curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/status" \
-  | jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}'
+rm -f status.json
+starport doctor --probe --json | jq -e '.ok' &&
+  curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+    "$STARPORT_URL/api/v1/admin/catalog/status" &&
+  jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}' status.json &&
+  jq -e '.runtime.usable == true and (.route_validation.accepted.generation_id // "") != ""' status.json
 ```
 
-The first command prints `true`. The second command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. With a source other than `embedded`, it stays `true` until the replica keeps a generation from its upstream source.
+The first command prints `true`. The status shows `"usable": true` and the generation ID of the accepted head, and the last line is `true`. Do not use `runtime.fallback` for this check. With a source other than `embedded`, it stays `true` until the replica keeps a generation from its upstream source.
 
 A container test of this recipe runs two replicas against fresh stores. It replaces both gateway containers and reads the keys, the credentials, and the files again. It starts each replica on the `embedded` and `file` sources without a GitHub route. It also restores a backup into fresh targets, writes the history package, and activates the restored target.
 
@@ -219,15 +224,19 @@ One internal Starmap server defines catalog membership for one or more Starport 
 **Checks:**
 
 ```bash
-set -o pipefail
-curl -fsS "$STARMAP_URL/api/v1/ready"
-curl -fsS -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" \
-  "$STARMAP_URL/api/v1/catalog/manifest" | jq -er '.generation_id'
-curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.runtime.source_kind, .route_validation.accepted.generation_id'
+rm -f manifest.json status.json
+curl -fsS -o /dev/null "$STARMAP_URL/api/v1/ready" &&
+  ANONYMOUS=$(curl -sS -o /dev/null -w '%{http_code}' "$STARMAP_URL/api/v1/catalog/manifest") &&
+  { [ "$ANONYMOUS" = 401 ] || { echo "FAIL: the manifest route answered $ANONYMOUS without a credential"; false; }; } &&
+  curl -fsS -o manifest.json -H "Authorization: Bearer $STARPORT_CATALOG_SOURCE_API_KEY" \
+    "$STARMAP_URL/api/v1/catalog/manifest" &&
+  jq -er '.generation_id | select(length > 0)' manifest.json &&
+  curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+    "$STARPORT_URL/api/v1/admin/catalog/status" &&
+  jq -e '.runtime.source_kind == "starmap" and .route_validation.state == "accepted" and (.route_validation.accepted.generation_id // "") != ""' status.json
 ```
 
-The readiness route is public. The manifest request uses the source API key, so its generation ID proves the credential. The last command prints `"starmap"` and the accepted generation ID of the gateway. To prove that the gateway accepts new publications, refer to [Connect replicas to a central server](../operate-starmap/central-server.md#connect-replicas-to-a-central-server).
+The block prints the server generation ID and `true`. The readiness route is public. The manifest route must refuse a request without a credential with `401`, so a manifest read with the source API key proves the credential. If the server runs without authentication, the block prints a `FAIL` line. The last line proves that the gateway reads the `starmap` source and routes on an accepted head. A changed accepted generation ID does not prove that the gateway accepted a new publication. To prove it, refer to step 8 of [Connect replicas to a central server](../operate-starmap/central-server.md#connect-replicas-to-a-central-server).
 
 **Recovery:** A gateway keeps its accepted catalog and continues to route when the server stops. With the `require_authority` startup policy, the gateway keeps the catalog but refuses new requests after the authority permission expires. Refer to [Authority](../catalog-lifecycle/observations-and-authority.md#authority). Recover each gateway with the procedure of its recipe. Recover the server with [Starmap state recovery and unrecognized journals](../operate-starmap/journals-and-recovery.md).
 
@@ -246,12 +255,14 @@ No host inside the boundary reaches GitHub. An operator moves a verified catalog
 **Checks:**
 
 ```bash
-set -o pipefail
-curl -fsS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.runtime.source_kind, .freshness.catalog'
+rm -f status.json
+curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/catalog/status" &&
+  jq '{source: .runtime.source_kind, freshness: .freshness.catalog}' status.json &&
+  jq -e '.runtime.source_kind == "file" and .route_validation.state == "accepted"' status.json
 ```
 
-The command prints `"file"` and a freshness grade. The container test of the T4 recipe also starts replicas on the `file` source without a GitHub route.
+The command prints `"file"`, a freshness grade, and `true`. To prove that the gateway accepted a transferred file, refer to [Imports and the air-gapped mirror](../operate-starmap/imports-and-mirrors.md). The container test of the T4 recipe also starts replicas on the `file` source without a GitHub route.
 
 **Recovery:** A file that fails verification leaves the accepted head in place. Move a verified file again, and then recover each gateway with the procedure of its recipe.
 

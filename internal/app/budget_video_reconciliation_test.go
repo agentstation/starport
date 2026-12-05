@@ -78,6 +78,8 @@ func TestProductionAdministratorVideoReconciliation(t *testing.T) {
 			var view jobs.ReconciliationView
 			require.NoError(t, json.Unmarshal(body, &view))
 			require.Equal(t, "evidence_required", view.Status)
+			require.Equal(t, jobs.OwnerDeadlineNotReached, view.OwnerDeadlineStatus, "a restart alone does not pass the stored deadline")
+			require.False(t, view.OwnerDeadline.IsZero())
 			require.Equal(t, attempt.Attempt.ID, view.ReservationID)
 			request := jobs.ReconciliationRequest{DecisionID: "case-42", Binding: view.Binding, Disposition: disposition, EvidenceReference: "private-provider-invoice:case-42", Reason: "Provider usage reviewed"}
 			// The inspected valuation defines the exact unit vocabulary.

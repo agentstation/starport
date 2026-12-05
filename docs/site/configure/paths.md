@@ -85,7 +85,7 @@ Configuration file: /Users/<user>/Library/Application Support/starport/config/co
 Data directory: /Users/<user>/Library/Application Support/starport/data
 ```
 
-**Verification:** The output ends with `Deployment: local` and `Instance: default` for a default installation.
+**Verification:** The output shows `Deployment: local` and `Instance: default` for a default installation. The last lines report the scheduler identity that the catalog runtime directory retains. Before the first `starport serve`, the status is `absent`.
 
 **If it fails:** A relative path stops the command. Set an absolute path or `STARPORT_RELATIVE_PATH_BASE=config`.
 
@@ -93,7 +93,9 @@ Data directory: /Users/<user>/Library/Application Support/starport/data
 
 ## What the inspection does
 
-`starport config paths` reads the configuration. It creates no directory and opens no database. The `--inspect` flag reads file metadata only. It reads no file contents, takes no lock, and changes no file. The default scan limit is 10,000 entries. Set `--max-entries` to change it.
+`starport config paths` reads the configuration. It creates no directory and opens no database. To report the scheduler identity, it reads the ownership record and the instance seed in the catalog runtime directory. It takes no lock, so you can run it while the gateway runs. The `--json` report puts the identity in `scheduler_identity`, with `status`, `identity`, `origin`, and `error`. A failed identity read sets the status to `unavailable` and does not stop the command. [Move the catalog runtime directory](../storage/migration.md#move-the-catalog-runtime-directory) tells you what each status means for a move.
+
+The `--inspect` flag reads file metadata only. It reads no file contents, takes no lock, and changes no file. The default scan limit is 10,000 entries. Set `--max-entries` to change it.
 
 The `--files` report marks a shared store as `kv`, `sql`, or `blobs` and shows no connection credentials. Accepted catalog generations use the selected KV backend.
 
