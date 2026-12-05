@@ -13,7 +13,9 @@
 #   sql/dump.sql        pg_dump of the source database
 #   sql/tables/*.json   each table as one JSON array, for review
 #   objects/            every object under the file prefix, and objects.jsonl
-#   manifest.json       source tag and commit, test secrets, store settings
+#   manifest.json       source tag and commit, test secrets (the master key, the
+#                       admin key, and the acct-alpha gateway API key), store
+#                       settings, and the record count of kv.jsonl
 #   seed.json           the IDs the seed created
 #   stub-counts.json    the requests the provider stub served
 #   projection.txt      the canonical projection, without generated IDs and times
@@ -1172,14 +1174,23 @@ jq -e '(keys | map(select(startswith("unmatched"))) | length) == 0
 }
 
 cp "$work/seed/seed.json" "$out/seed.json"
+account_key=$(<"$work/seed/account-key")
+[[ -n $account_key ]] || {
+	echo 'build-upgrade-source-fixture: the seed recorded no account key' >&2
+	exit 1
+}
+# dump-kv writes one line for each record.
+kv_records=$(wc -l <"$out/kv.jsonl" | tr -d ' ')
 jq -n --arg tag "$source_tag" --arg commit "$source_commit" --arg toolchain "$toolchain" \
-	--arg master "$master_key" --arg admin "$admin_key" --arg database "$database" \
+	--arg master "$master_key" --arg admin "$admin_key" --arg account "$account_key" --arg database "$database" \
 	--arg bucket "$bucket" --arg prefix "$object_prefix" --arg access "$object_access_key" \
 	--arg secret "$object_secret_key" --arg stub "$stub_base" --arg catalog "$catalog_generation" \
+	--argjson kv_records "$kv_records" \
 	--arg catalog_source "$([[ $source_tag == v1.2.0 ]] && echo store || echo file)" '{
 	source: {tag: $tag, commit: $commit, go_toolchain: $toolchain},
-	test_secrets: {master_key: $master, admin_key: $admin, object_access_key_id: $access, object_secret_access_key: $secret},
-	stores: {sql: {mode: "postgres", database: $database}, kv: {mode: "valkey", database: 0},
+	test_secrets: {master_key: $master, admin_key: $admin, account_key: $account,
+		object_access_key_id: $access, object_secret_access_key: $secret},
+	stores: {sql: {mode: "postgres", database: $database}, kv: {mode: "valkey", database: 0, records: $kv_records},
 		files: {backend: "objectstore", bucket: $bucket, prefix: $prefix, region: "us-east-1"}},
 	catalog: {source: $catalog_source, generation_id: $catalog, deepinfra_base_url: $stub}
 }' >"$out/manifest.json"

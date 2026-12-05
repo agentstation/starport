@@ -25,6 +25,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The `auth` commands read the data root from `config.env`, so they use the same local admin token file as `serve` (#557).
 - `starport diagnosis` names the `config.env` that `serve` reads. After a local upgrade on macOS, that is the file at the previous default location (#562).
 - `starport config paths` reports the scheduler identity that the catalog runtime directory retains, and its origin: `configured` or `instance_seed`. The `--json` report puts it in `scheduler_identity`. Use the value as the `--identity` of `starport migrate runtime`. The command reads the ownership record and the instance seed and takes no lock (#584).
+- When the first run of `serve` or `dev`, or `auth bootstrap --recover`, cannot print the new gateway key, the rollback of the local setup runs to its end. Before, it stopped after 5 seconds, so a slow machine kept a ready or partial setup with a key that nobody saw. When `auth bootstrap` cannot print the key, the release of the key in configured storage still stops after 5 seconds.
 
 ### Audit
 
@@ -74,6 +75,9 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - `GET /api/v1/authors` adds `has_logo` to each author. The authors page requests a logo only when one exists.
 - The documentation pages use the console's icon, so the first visit no longer logs a 404 for `/favicon.ico`.
 - The console's plain tables (files, jobs, batches, documents, members, teams, preset revisions, provider spend, and catalog price changes) share one `Table` component with the same panel, header, padding, and cell type. The members table headers now name their column scope. A lint rule keeps new tables on the component.
+- On a phone, a plain table cell uses 4 px less side padding, so the provider spend and teams tables fit a 390 px screen. Before, they scrolled sideways.
+- The provider credential card follows the console's one credential rule. When the gateway could not read the shared credentials, the card shows "Unknown". Before, it said that nothing paid the provider. When the status counts a shared credential, a failed credential list read no longer makes the card say that nothing pays.
+- The model detail header and the chat turn take the author's `has_logo` from the authors list. An author with no logo shows its initials and the console requests no logo. Before, each of these surfaces requested the logo and received a 404.
 
 ### Catalog
 
@@ -84,6 +88,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
 - A baseline promotion evaluates the request again when the fleet head changes between its read and the promotion. Before, a republication of the same generation by a scheduled run of the leader, for example after the leader took the lease again, refused the request with "the fleet head changed before promotion".
 - A fleet catalog acceptance (`AcceptPublication`) and a fleet catalog commit (`CommitPublication`) read the retained publication before they take the 30-second maintenance lock, and then confirm the same publication under the lock. Before, under load, an acceptance failed with "changed during route validation", and a commit of a generation that the fleet already retained failed with "write conflict", when the read took more than 30 seconds.
+- A fleet generation acquire (`AcquireGeneration`) saves its reader claim under the 30-second maintenance lock, releases the lock, and then reads the generation. The claim keeps the generation through a collection during the read. Before, the acquire held the lock for the full read, so a collection or another fleet write in that time failed with "catalog maintenance is busy". An acquire whose caller cancels it during the read now removes its claim.
 
 ### Site
 
@@ -92,6 +97,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The docs use the brand type, a 720 px reading column, labelled code blocks, and tables that fit at desktop width. Build facts and an "Edit this page" link close each page (#579).
 - The splash journey loads after the first paint or on the first input, and a carry between chapters takes less than a second. With reduced motion, the nav marks the chapter on screen. On a phone, diagrams name the neighbours they cut, and the splash controls are at least 44 px (#582).
 - The splash page loads each brand font face one time. Before, it declared the six faces again in its own stylesheet.
+- Each header cell of a docs table has `scope="col"`, so a screen reader ties each body cell to its column. Before, the header cells had no scope.
 
 ### Security
 

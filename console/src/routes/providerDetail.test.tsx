@@ -108,7 +108,8 @@ test("none: no credential reads Not checked, even when the credential list fails
 
 // The runtime status could not read the shared plane, so the console cannot
 // tell whether a credential pays; it claims nothing and shows the circuits.
-// An empty credential list does not turn that into "no credential".
+// An empty credential list does not turn that into "no credential", and the
+// credential card says Unknown, not "Nothing pays".
 test("unknown: an unread shared plane claims nothing and shows the circuits", async () => {
   stubGateway({
     ...INCIDENTS,
@@ -119,6 +120,9 @@ test("unknown: an unread shared plane claims nothing and shows the circuits", as
   openConsole("/providers/acme");
 
   await expectCircuits(true);
+  const card = screen.getByTestId("provider-credential-card");
+  await waitFor(() => expect(within(card).getByText("Unknown")).toBeTruthy());
+  expect(card.textContent).not.toContain("Nothing pays");
 });
 
 // A failed catalog read is a failure with a retry, never "not in the catalog".

@@ -47,6 +47,7 @@ export function EntityLogo({
   size = 24,
   className = "",
   hasMark,
+  deferred = false,
 }: {
   kind: EntityKind;
   id: string;
@@ -57,6 +58,10 @@ export function EntityLogo({
   // mark. false draws initials with no request, because the route would
   // answer 404. Absent means unknown, and the route is asked.
   hasMark?: boolean;
+  // deferred means the caller is still reading hasMark. The frame stays
+  // empty at its full size and no request goes out, so the route is asked
+  // at most once, after the answer.
+  deferred?: boolean;
 }) {
   // undefined = loading, null = no bundled mark → initials.
   const [svg, setSvg] = useState<string | null | undefined>(
@@ -69,6 +74,10 @@ export function EntityLogo({
       setSvg(null);
       return;
     }
+    if (deferred) {
+      setSvg(undefined);
+      return;
+    }
     let alive = true;
     setSvg(undefined);
     void fetchMark(kind, id).then((text) => {
@@ -77,7 +86,7 @@ export function EntityLogo({
     return () => {
       alive = false;
     };
-  }, [kind, id, hasMark]);
+  }, [kind, id, hasMark, deferred]);
 
   // The frame is a square of `size` pixels whose font size equals its
   // width, so an inline SVG sized in em fills it. Both reach the element

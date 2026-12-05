@@ -97,6 +97,64 @@ func TestFleetRetentionProtectsPinnedGeneration(t *testing.T) {
 	require.Equal(t, first.GenerationID, generation.Manifest.GenerationID, "the independent in-memory snapshot remains usable")
 }
 
+func TestFleetRetentionAcquireReadsTheGenerationOutsideTheMaintenanceLock(t *testing.T) {
+	memory := newMemoryFleet()
+	fleet := memory.session()
+	ctx := t.Context()
+	grant, err := fleet.AcquireLease(ctx, "publisher", 3*time.Minute)
+	require.NoError(t, err)
+	first, err := fleet.CommitPublication(ctx, fleetTestPublication(t, grant, runtime.FleetHead{}, "acquired"))
+	require.NoError(t, err)
+	require.NoError(t, fleet.AcceptPublication(ctx, first, runtime.FleetHead{}))
+	head := first
+	for i := range catalogGenerationIndexCap + 3 {
+		previous := head
+		head, err = fleet.CommitPublication(ctx, fleetTestPublication(t, grant, previous, fmt.Sprintf("after-acquire-%d", i)))
+		require.NoError(t, err)
+		require.NoError(t, fleet.AcceptPublication(ctx, head, previous))
+	}
+	other := memory.session()
+	var during catalogstorage.RetentionReport
+	slow := &slowPublicationRead{memoryIncarnationStore: memory.store, chunks: fleet.prefix + "blob:", during: func(context.Context) {
+		// A collection runs while the acquire reads the generation. It needs the maintenance lock.
+		during = collectFleetTest(t, other, head)
+	}}
+	fleet.store = slow
+	generation, release, err := fleet.AcquireGeneration(ctx, first.GenerationID)
+	require.NoError(t, err)
+	require.True(t, slow.read, "the acquire must read the generation")
+	require.Equal(t, first.GenerationID, generation.Manifest.GenerationID)
+	require.Equal(t, 1, during.Publications.Before.ReaderClaims, "the acquire saves its reader claim before the read")
+	fleet.store = memory.store
+	_, err = fleet.Get(ctx, first.GenerationID)
+	require.NoError(t, err, "the reader claim keeps the generation through a collection during the read")
+	require.NoError(t, release())
+	collectFleetTest(t, fleet, head)
+	_, err = fleet.Get(ctx, first.GenerationID)
+	require.ErrorIs(t, err, starmaperrors.ErrNotFound)
+}
+
+func TestFleetRetentionAcquireRemovesItsClaimWhenTheCallerCancelsTheRead(t *testing.T) {
+	memory := newMemoryFleet()
+	fleet := memory.session()
+	grant, err := fleet.AcquireLease(t.Context(), "publisher", time.Minute)
+	require.NoError(t, err)
+	head, err := fleet.CommitPublication(t.Context(), fleetTestPublication(t, grant, runtime.FleetHead{}, "cancelled"))
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	slow := &slowPublicationRead{memoryIncarnationStore: memory.store, chunks: fleet.prefix + "blob:", during: func(context.Context) {
+		cancel()
+	}}
+	fleet.store = slow
+	_, _, err = fleet.AcquireGeneration(ctx, head.GenerationID)
+	require.ErrorIs(t, err, context.Canceled)
+	require.True(t, slow.read, "the acquire must read the generation")
+	fleet.store = memory.store
+	report := collectFleetTest(t, fleet, head)
+	require.Equal(t, 0, report.Publications.Before.ReaderClaims, "a failed acquire leaves no reader claim")
+}
+
 // lostChunkReply executes a real native mutation before losing its response.
 type lostChunkReply struct {
 	storage.IncarnationStore

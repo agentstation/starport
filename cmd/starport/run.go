@@ -251,6 +251,10 @@ func configuredInitResult(
 	}
 }
 
+// configuredRollbackTimeout bounds the release of an unseen key in configured
+// storage, which can be a remote database.
+const configuredRollbackTimeout = 5 * time.Second
+
 func rollbackConfiguredAPIKey(
 	ctx context.Context,
 	storageConfig storage.Config,
@@ -260,7 +264,10 @@ func rollbackConfiguredAPIKey(
 	if err != nil {
 		return fmt.Errorf("open configured storage for rollback: %w", err)
 	}
-	releaseErr := setup.ReleaseAPIKey(ctx, store, apiKeyID)
+	// A remote store can stop answering, so the release has a bound.
+	releaseCtx, cancel := context.WithTimeout(ctx, configuredRollbackTimeout)
+	releaseErr := setup.ReleaseAPIKey(releaseCtx, store, apiKeyID)
+	cancel()
 	closeErr := store.Close()
 	if releaseErr != nil {
 		return errors.Join(releaseErr, closeErr)

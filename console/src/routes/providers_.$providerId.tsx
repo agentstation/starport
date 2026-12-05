@@ -188,7 +188,7 @@ function ProviderDetailPage() {
               <ProviderCredentialCard
                 providerId={providerId}
                 name={name}
-                credential={runtime.operator_credential}
+                status={runtime}
                 fields={entry?.credential_fields ?? []}
               />
             </div>
