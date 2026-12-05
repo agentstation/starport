@@ -399,12 +399,12 @@ Pull a versioned image and verify its GitHub attestation:
 STARPORT_VERSION="$(gh release view \
   --repo agentstation/starport \
   --json tagName \
-  --jq '.tagName | ltrimstr("v")')"
-docker pull "ghcr.io/agentstation/starport:$STARPORT_VERSION"
-gh attestation verify "oci://ghcr.io/agentstation/starport:$STARPORT_VERSION" \
-  --repo agentstation/starport \
-  --signer-workflow agentstation/starport/.github/workflows/release.yaml
-docker run --rm "ghcr.io/agentstation/starport:$STARPORT_VERSION" --version
+  --jq '.tagName | ltrimstr("v")')" &&
+  docker pull "ghcr.io/agentstation/starport:$STARPORT_VERSION" &&
+  gh attestation verify "oci://ghcr.io/agentstation/starport:$STARPORT_VERSION" \
+    --repo agentstation/starport \
+    --signer-workflow agentstation/starport/.github/workflows/release.yaml &&
+  docker run --rm "ghcr.io/agentstation/starport:$STARPORT_VERSION" --version
 ```
 
 Configured storage does not initialize itself. Set the storage, master-key,
@@ -482,6 +482,10 @@ curl --fail-with-body \
   -H "Authorization: Bearer $STARPORT_API_KEY" \
   http://127.0.0.1:7827/api/v1/admin/providers/refresh
 ```
+
+The route answers `200` also when a credential source fails. Read
+`failure_count` and `failures` in the response. A count of `0` means that no
+source failed.
 
 Another process cannot change Starport's process environment. Restart Starport
 after you change an environment value. File and remote secret sources can

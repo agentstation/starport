@@ -121,6 +121,9 @@ type Dependencies struct {
 	Diagnose         Diagnoser
 	MigrateRuntime   RuntimeMigrator
 	InitializeFleet  FleetInitializer
+	// InspectSchedulerIdentity is optional. Without it, config paths reports
+	// the scheduler identity as unavailable.
+	InspectSchedulerIdentity SchedulerIdentityInspector
 	// The catalog baseline commands. Each is optional: a command whose
 	// dependency is absent reports a runtime failure.
 	PromoteCatalogBaseline BaselinePromoter
@@ -147,6 +150,12 @@ type Dependencies struct {
 	// VerifyAudit backs audit verify. An absent verifier reports a runtime
 	// failure.
 	VerifyAudit AuditVerifier
+	// The upgrade commands. Each is optional: a command whose dependency is
+	// absent reports a runtime failure.
+	InspectUpgrade  UpgradeInspector
+	RunUpgrade      UpgradeRunner
+	RollbackUpgrade UpgradeRunner
+	FinishUpgrade   UpgradeFinisher
 	// Docs supplies the embedded documentation site for docs export. An
 	// absent source reports that the build has no documentation site.
 	Docs DocsSource
@@ -343,7 +352,7 @@ func New(deps Dependencies) (*urfavecli.Command, error) {
 	auth := newAuthCommand(deps, usageError)
 	ui := newUICommand(deps, usageError)
 
-	commands := []*urfavecli.Command{development, serve, ui, auth, doctor, configCommand, newMigrationCommand(deps, usageError), newFleetCommand(deps, usageError), newCatalogCommand(deps, usageError), newBackupCommand(deps, usageError), newAuditCommand(deps, usageError), newDocsCommand(deps, usageError)}
+	commands := []*urfavecli.Command{development, serve, ui, auth, doctor, configCommand, newMigrationCommand(deps, usageError), newFleetCommand(deps, usageError), newCatalogCommand(deps, usageError), newBackupCommand(deps, usageError), newAuditCommand(deps, usageError), newUpgradeCommand(deps, usageError), newDocsCommand(deps, usageError)}
 	commands = append(commands, deps.ExtraCommands...)
 	commands = append(commands, version, man, help)
 	root := &urfavecli.Command{
