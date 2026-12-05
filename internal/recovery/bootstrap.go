@@ -10,7 +10,8 @@ import (
 // ErrBootstrapConsumed requires controlled recovery when an initial publication is uncertain or missing.
 var ErrBootstrapConsumed = errors.New("catalog bootstrap permission is consumed; recovery is required")
 
-// CheckBootstrap requires unused first-publication permission from fresh initialization.
+// CheckBootstrap requires unused first-publication permission from fresh
+// initialization or from an approved in-place upgrade (ApproveUpgrade).
 // The independent SQL record survives loss of all catalog keys in the KV backend.
 func (w *Witness) CheckBootstrap(ctx context.Context, expected Record) error {
 	if err := validDeployment(expected.DeploymentID); err != nil {

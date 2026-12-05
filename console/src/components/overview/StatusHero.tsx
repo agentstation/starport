@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { buildLabel } from "@/lib/api";
 import { queries } from "@/lib/queries";
 import { useGatewayAccess } from "@/lib/useGatewayAccess";
 import { cn } from "@/lib/utils";
@@ -54,7 +55,8 @@ export function StatusHero() {
       : "not_ready";
   const badge = BADGES[readiness];
   const facts: string[] = [location.origin.replace(/^https?:\/\//, "")];
-  if (info.data?.version) facts.push(`v${info.data.version}`);
+  const build = buildLabel(info.data?.version);
+  if (build) facts.push(build);
   if (info.data?.storage) facts.push(`${info.data.storage} storage`);
   if (info.data?.uptime && info.data.uptime !== "unavailable") {
     facts.push(`up ${info.data.uptime}`);

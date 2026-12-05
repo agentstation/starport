@@ -49,6 +49,9 @@ export default defineConfig({
     // the comment grey at 4.46:1. The dark default passes.
     rehypeCodeOptions: {
       themes: { light: 'github-light-high-contrast', dark: 'github-dark' },
+      // The `language-*` class on each code element lets the docs page
+      // label a fenced block with its language.
+      addLanguageClass: true,
     },
     remarkPlugins: (plugins) => [
       [remarkPageFrontMatter, { repoRoot }],

@@ -23,7 +23,7 @@ export function Sparkline({ points, max }: { points: number[]; max?: number }) {
       width={width}
       height={height}
       aria-hidden="true"
-      className="text-text-4"
+      className="text-text-3"
     >
       <line
         data-testid="sparkline-baseline"

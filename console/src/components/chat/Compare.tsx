@@ -429,9 +429,9 @@ export function CompareView({
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-4">
         <div className="max-w-md text-center">
-          <h1 className="mb-3 text-2xl font-semibold">
+          <h2 className="mb-3 text-lg font-semibold text-text-1">
             Compare models
-          </h1>
+          </h2>
           <p className="text-sm leading-relaxed text-text-3">
             Pick two to four models, then send one prompt to race them side
             by side. Comparisons stay on this page and are not saved.

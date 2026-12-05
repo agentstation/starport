@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { LoadFailed } from "@/components/ui/LoadFailed";
+import { QueryError } from "@/components/ui/QueryError";
 import { type IdentityProvider, identityBeginPath, identityProviders } from "@/lib/api";
 
 // labels maps the provider names the gateway serves to how people write them.
@@ -55,7 +55,8 @@ export function IdentitySignIn() {
 
   if (failure) {
     return (
-      <LoadFailed
+      <QueryError
+        variant="inline"
         what="sign-in options"
         error={failure}
         onRetry={() => setAttempt((current) => current + 1)}
