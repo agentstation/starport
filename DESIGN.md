@@ -343,7 +343,9 @@ No inline style sets a CSS property directly.
   A short list that needs no sort, filter, or virtual scroll uses the plain
   `Table` parts in `components/ui/table.tsx`: a bordered panel that
   scrolls sideways, `default` (10px 16px cells) or `compact` (8px 12px)
-  density, and header cells that carry `scope="col"`. A cell picks a kind
+  density, and header cells that carry `scope="col"`. Below 768 px each
+  cell gives up 4 px of side padding (12px default, 8px compact), so a
+  table of four or five columns fits a 390 px screen. A cell picks a kind
   (`text`, `meta`, `code`, or `control`), an optional tone, and `numeric`
   for right-aligned tabular figures; a call site adds layout only. The
   `starport/table-primitive` lint rule keeps raw table elements inside

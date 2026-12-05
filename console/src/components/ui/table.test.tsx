@@ -68,6 +68,22 @@ test("a cell kind sets the type, a tone overrides the kind's color, and a numeri
   expect(code).not.toContain("text-text-2");
 });
 
+// Below 768 px the content gutters drop to 16 px, and a table of four or
+// five columns ran 4 to 8 px past a 390 px screen. Each cell gives up 4 px
+// of side padding there, in both densities, so the table fits.
+test("on a phone each cell narrows its side padding in both densities", () => {
+  renderTable();
+
+  for (const cell of [
+    screen.getByRole("cell", { name: "a.txt" }),
+    screen.getAllByRole("columnheader")[0],
+  ]) {
+    const classes = cell?.getAttribute("class")?.split(/\s+/) ?? [];
+    expect(classes).toContain("max-md:px-3");
+    expect(classes).toContain("max-md:group-data-[density=compact]/table:px-2");
+  }
+});
+
 test("a compact table tells its cells to use the compact padding", () => {
   renderTable("compact");
 

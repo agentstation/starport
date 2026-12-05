@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
 
@@ -82,4 +82,42 @@ test("Open in chat is the primary action when a usable credential serves the mod
 
   expect((await screen.findByTestId("offering-circuit", {}, { timeout: 5000 })).textContent).toBe("Healthy");
   expect(screen.getByTestId("open-in-chat").className).toContain("bg-primary");
+});
+
+// logoReads lists the logo route reads the page made.
+function logoReads(): string[] {
+  return vi
+    .mocked(fetch)
+    .mock.calls.map(([input]) => new URL(String(input), "http://localhost").pathname)
+    .filter((path) => path.startsWith("/api/v1/logos/"));
+}
+
+// The model record names its author without a logo answer, so the page
+// takes has_logo from the authors list. An author with no mark draws its
+// initials with no request that the logo route would answer with 404.
+test("the model header draws an author with no mark as initials, with no logo request", async () => {
+  stubGateway({
+    "/api/v1/models": { data: [{ ...MODEL, authors: [{ id: "quiet-labs-detail", name: "Quiet Labs" }] }] },
+    "/api/v1/authors": { authors: [{ id: "quiet-labs-detail", name: "Quiet Labs", has_logo: false }] },
+  });
+  openConsole(`/models/${encodeURIComponent(MODEL.id)}`);
+
+  const initials = await screen.findByTestId("entity-initials", {}, { timeout: 5000 });
+  expect(initials.textContent).toBe("QL");
+  expect(logoReads()).toEqual([]);
+});
+
+// The logo route serves a bundled mark by id before it reads the catalog, so
+// an author that the list does not name can still have a mark.
+test("the model header asks the logo route for an author the list does not name", async () => {
+  stubGateway({
+    "/api/v1/models": { data: [{ ...MODEL, authors: [{ id: "unlisted-labs-detail", name: "Unlisted Labs" }] }] },
+    "/api/v1/authors": { authors: [] },
+  });
+  openConsole(`/models/${encodeURIComponent(MODEL.id)}`);
+
+  await screen.findByText("Test Model One", {}, { timeout: 5000 });
+  await vi.waitFor(() =>
+    expect(logoReads()).toEqual(["/api/v1/logos/authors/unlisted-labs-detail.svg"]),
+  );
 });

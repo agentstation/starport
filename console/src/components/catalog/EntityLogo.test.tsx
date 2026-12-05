@@ -117,6 +117,25 @@ test("asks the logo route when the catalog says a mark exists", async () => {
   expect(mock).toHaveBeenCalledWith("/api/v1/logos/authors/marked-author.svg");
 });
 
+// A caller that is still reading whether a mark exists holds the frame
+// empty: no request yet, and no initials that a mark would then replace.
+test("holds an empty frame with no request while the caller's mark answer is pending", async () => {
+  const mock = stubFetch({ ok: true, body: "<svg viewBox='0 0 24 24' fill='red'/>" });
+  const { rerender } = render(
+    <EntityLogo kind="authors" id="deferred-author" name="Deferred Labs" deferred />,
+  );
+
+  expect(screen.getByTestId("entity-mark").innerHTML).toBe("");
+  expect(screen.queryByTestId("entity-initials")).toBeNull();
+  expect(mock).not.toHaveBeenCalled();
+
+  rerender(<EntityLogo kind="authors" id="deferred-author" name="Deferred Labs" hasMark />);
+  await waitFor(() =>
+    expect(screen.getByTestId("entity-mark").querySelector("svg")).not.toBeNull(),
+  );
+  expect(mock).toHaveBeenCalledWith("/api/v1/logos/authors/deferred-author.svg");
+});
+
 test("fetches each mark once across many cards", async () => {
   const mock = stubFetch({ ok: true, body: "<svg viewBox='0 0 24 24'/>" });
   render(

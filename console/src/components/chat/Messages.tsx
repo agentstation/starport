@@ -38,6 +38,7 @@ import { turnAttachments } from "@/lib/chatStore";
 import type { ChatMessage } from "@/lib/chatStore";
 import { formatCount, formatMs, formatNanoUSD } from "@/lib/format";
 import { BROWSER_ROUND_TRIP, timingLabel } from "@/lib/timing";
+import type { AuthorMark } from "@/lib/useAuthorMarks";
 import { cn } from "@/lib/utils";
 
 const PLUGINS = { code, math, mermaid };
@@ -340,6 +341,7 @@ export function AssistantMessage({
   streaming,
   liveStartedAt,
   modelRecord,
+  authorMark,
   retryModels,
   onRetry,
 }: {
@@ -350,6 +352,9 @@ export function AssistantMessage({
   // live ~tok/s estimate (chars/4, legacy heuristic).
   liveStartedAt?: number;
   modelRecord?: Model;
+  // authorMark answers whether the maker's logo exists (lib/useAuthorMarks).
+  // Without it, the logo route is asked.
+  authorMark?: (authorId: string) => AuthorMark;
   retryModels: string[];
   onRetry?: (model?: string) => void;
 }) {
@@ -382,6 +387,7 @@ export function AssistantMessage({
                 id={maker.id}
                 name={maker.name}
                 size={14}
+                {...authorMark?.(maker.id)}
               />
               <span>{message.model}</span>
             </span>
