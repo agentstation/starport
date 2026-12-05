@@ -91,7 +91,7 @@ function CommandInput({
       data-slot="command-input-wrapper"
       className="flex items-center gap-3 border-b border-border-1 px-4"
     >
-      <SearchIcon className="size-5 shrink-0 text-text-4" />
+      <SearchIcon className="size-5 shrink-0 text-text-3" />
       <CommandPrimitive.Input
         ref={(node) => {
           inputRef.current = node;
@@ -146,7 +146,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[10px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:uppercase **:[[cmdk-group-heading]]:tracking-[0.08em] **:[[cmdk-group-heading]]:text-text-4",
+        "overflow-hidden **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[10px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:uppercase **:[[cmdk-group-heading]]:tracking-[0.08em] **:[[cmdk-group-heading]]:text-text-3",
         className,
       )}
       {...props}
@@ -187,7 +187,7 @@ function CommandShortcut({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       data-slot="command-shortcut"
-      className={cn("ml-auto text-xs tracking-widest text-text-4", className)}
+      className={cn("ml-auto text-xs tracking-widest text-text-3", className)}
       {...props}
     />
   );

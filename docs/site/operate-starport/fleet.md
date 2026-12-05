@@ -91,14 +91,17 @@ Run `starport config init --shared` without `--yes` to preview the namespace and
 **Verification:**
 
 ```bash
-set -o pipefail
-starport doctor --probe --json | jq '.ok'
-curl -fsS "$STARPORT_URL/health/ready"
-curl -fsS "$STARPORT_URL/api/v1/admin/catalog/status" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  | jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}'
+rm -f status.json
+starport doctor --probe --json | jq -e '.ok' &&
+  curl -fsS "$STARPORT_URL/health/ready" &&
+  curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+    "$STARPORT_URL/api/v1/admin/catalog/status" &&
+  jq '{usable: .runtime.usable, accepted: .route_validation.accepted.generation_id}' status.json &&
+  jq -e '.runtime.usable == true and (.route_validation.accepted.generation_id // "") != ""' status.json ||
+  echo "FAIL: a fleet check failed"
 ```
 
-The first command prints `true`. The readiness check prints `"status":"ok"`. The last command prints `"usable": true` and the generation ID of the accepted head. Do not use `runtime.fallback` for this check. With a source other than `embedded`, it stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
+The first command prints `true`. The readiness check prints `"status":"ok"`. The status shows `"usable": true` and the generation ID of the accepted head, the last line is `true`, and no line starts with `FAIL`. Do not use `runtime.fallback` for this check. With a source other than `embedded`, it stays `true` until the replica keeps a generation from its upstream source, also when the replica serves the fleet catalog.
 
 **If it fails:** Correct the reported failure, and then run the same command with the same operation ID. A retry works only while SQL is empty and Valkey holds only the claim of that operation. A completed initialization refuses a second fresh initialization. An uncertain SQL response does not prove a failure, because the approval can exist.
 
@@ -108,9 +111,9 @@ The first command prints `true`. The readiness check prints `"status":"ok"`. The
 
 ## Add a replica
 
-Use the same configuration on the new host, with a new private local state directory and its own `STARPORT_INSTANCE_ID`. Do not run `fleet init` or `auth bootstrap` again, because the fleet already has its approval and its first gateway API key. Run `starport auth rotate --no-secret` on the new host to make its local admin token, and then run `starport serve`.
+Use the same configuration on the new host, with a new private local state directory, its own `STARPORT_INSTANCE_ID`, and its own `STARPORT_SCHEDULER_IDENTITY` when you set one. Do not run `fleet init` or `auth bootstrap` again, because the fleet already has its approval and its first gateway API key. Run `starport auth rotate --no-secret` on the new host to make its local admin token, and then run `starport serve`.
 
-To check the replica, run `starport doctor --probe --json | jq '.ok'` on its host, and send `GET /health/ready` to its address. Each replica uses the fleet catalog and the shared gateway API keys.
+To check the replica, run `starport doctor --probe --json | jq -e '.ok'` on its host. It prints `true` and returns a zero status. Then send `GET /health/ready` to its address with `curl -fsS`. Each replica uses the fleet catalog and the shared gateway API keys.
 
 ## Recover after a Valkey restart or promotion
 
@@ -140,12 +143,16 @@ Starport writes rate-limit counters to Valkey. After a Valkey restart or a promo
 **Verification:**
 
 ```bash
-curl -sS -o /dev/null -w '%{http_code}\n' "$STARPORT_URL/health/ready"
-curl -sS -D - -o /dev/null "$STARPORT_URL/v1/models" -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  | grep -iE '^HTTP|^x-ratelimit'
+rm -f models-headers.txt
+curl -fsS -o /dev/null "$STARPORT_URL/health/ready" &&
+  curl --fail-with-body -sS -D models-headers.txt -o /dev/null \
+    -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/v1/models" &&
+  grep -iE '^HTTP|^x-ratelimit' models-headers.txt &&
+  echo "PASS: the gateway is ready and admits the key" ||
+  echo "FAIL: the gateway is not ready or refused the key"
 ```
 
-The readiness check prints `200`. The request with a gateway API key gets `200`. When a rate rule applies to the key, the response has `X-RateLimit-*` headers, which prove that the counter writes work again.
+The last line starts with `PASS`. The readiness route and the request with a gateway API key both return `200`. When a rate rule applies to the key, the response has `X-RateLimit-*` headers, which prove that the counter writes work again. Without a rate rule, no `X-RateLimit-*` line shows, and an admitted request is the proof.
 
 **If it fails:** Keep every external fence. A failed step does not prove that approval is closed, because activation can open approval before it reports an error. A failure before the first claim changes no record, object, or file. Keep the evidence of a failure after the claim, and run the step again with the unchanged request and the retained digests. Refer to [Back up and restore](../storage/backup-and-restore.md).
 
