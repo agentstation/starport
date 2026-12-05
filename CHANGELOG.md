@@ -8,6 +8,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - `encoding_format: "base64"` embeddings return a base64 string from each provider. Starport asks the provider for floats and encodes the vector at the response boundary, for fresh, cached, and batch results (#556).
 - A `/v1/responses` stream that fails after it starts ends with a `response.failed` event. A failure before the stream starts sends an `error` event (#556).
+- A `:free` model variant with no zero-price offering gets 400 `invalid_request_error` with `param=model`. Before, it got 503 "no models available". A model with no available route still gets 503 (#562).
 
 ### Identity and access
 
@@ -22,6 +23,8 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - `serve` and `dev` apply `STARPORT_LOGGING_LEVEL`, `FORMAT`, `OUTPUT`, and `FILE_PATH`. Before, each line went to stderr at the info level. The default output is stderr. If the log file does not open, Starport logs a warning and uses stderr (#557).
 - Tracing exports to the OTLP endpoint in `config.env`. A general endpoint gets the `/v1/traces` path (#557).
 - The `auth` commands read the data root from `config.env`, so they use the same local admin token file as `serve` (#557).
+- `starport diagnosis` names the `config.env` that `serve` reads. After a local upgrade on macOS, that is the file at the previous default location (#562).
+- `starport config paths` reports the scheduler identity that the catalog runtime directory retains, and its origin: `configured` or `instance_seed`. The `--json` report puts it in `scheduler_identity`. Use the value as the `--identity` of `starport migrate runtime`. The command reads the ownership record and the instance seed and takes no lock (#584).
 
 ### Audit
 
@@ -41,6 +44,10 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - A Valkey failover test measures budgets and rate limits across a primary promotion. Budgets had no overspend. A rate limit of 20 admitted 28 (#540).
 - Rate-limit counter writes are fenced across a Valkey promotion. After a promotion, a request that a rate limit meters gets 503 with `Retry-After: 1` until an operator approves the promoted node (#550).
+- The upgrade runner registers the v1.2 path from a v1.2.1 shared deployment. It has nine steps, from the writer fence to the recovery approval, and a dry run that writes no store. Each v1.2.1 file and job asset moves to the address where the current runtime reads it. A run resumes after a process exit at each step. A rollback before approval restores the v1.2.1 keys, objects, and team rows, and a rollback after approval refuses. A rollback refuses before it changes a store when the recovery witness holds a record that is not this upgrade's. Upgrade finish deletes the unchanged source keys only after the first gateway start on the upgraded stores (#588).
+- `starport upgrade inspect|run|rollback|finish` runs the v1.2 upgrade on the configured PostgreSQL, Valkey, and object stores. Each subcommand takes `--operation`, an absolute `--journal` directory with owner-only permissions, and `--key-reference`. `run` also takes `--fence-evidence`, and a resume with different flags refuses. `--json` prints one envelope with a `command` field (#589).
+- A shared gateway does not start on relational storage that v1.2 wrote or that an upgrade did not complete. Before, startup applied the new migrations and chained the audit records before it refused. Now startup reads the schema history and the recovery record first and refuses without a change. The error names `starport upgrade`. The refused states are the v1.2 schema with no recovery record, a later schema with no recovery record, and a closed epoch-1 recovery record. A local gateway migrates its own database as before (#581).
+- `starport upgrade` also converts a shared deployment of v1.2.0. The upgrade drops the v1.2.0 Valkey key `catalog_remote_generation:v1:current`. The key holds only the ID of a catalog generation that the upgrade copies. A v1.2.1 deployment that ran v1.2.0 before can also hold the key. On a v1.2.0 fixture with PostgreSQL, Valkey, and MinIO, `inspect`, `run`, the first gateway start, `finish`, and the rollback tests pass.
 
 ### Jobs
 
@@ -48,12 +55,17 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The batch list returns the newest batches. Before, it could omit the newest batch of an account with more than 100 batches (#558).
 - The docs do not claim a backoff between provider polls. The caller sets the poll cadence, and the job lifetime limits automatic polls (#558).
 - The video job list returns the newest jobs. Before, it could omit the newest job of an account with more than 100 video jobs (#561).
+- An unconfirmed native video submission reports `owner_deadline_at` and `owner_deadline_status` (`not_reached` or `passed`) in the job API and the admin reconciliation view. A dispatch that is still active and one whose worker ended with no answer no longer look the same. Evidence is still necessary to close the job (#569).
 
 ### Console
 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
 - The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
+- The console loads in the stored theme on the first frame and logs no CSP errors. The theme bootstrap is the file `theme-boot.js`, and fonts are not inlined (#576).
+- A console session has its own request meter: 10 times the deployment default, at least 600 a minute. A limit stored on the key or the account still applies. A 429 names the meter that refused (#576).
+- An unknown console address opens the console with a "not found" page. API and machine paths keep their own 404 (#576).
+- The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
 
 ### Catalog
 
@@ -62,6 +74,8 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A catalog sync that pins a Starmap commit with code changes gets the `starmap-code-change` label and does not auto-merge (#541).
 - A catalog sync updates the bundled Starmap catalog (#533).
 - A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
+- A baseline promotion evaluates the request again when the fleet head changes between its read and the promotion. Before, a republication of the same generation by a scheduled run of the leader, for example after the leader took the lease again, refused the request with "the fleet head changed before promotion".
+- A fleet catalog acceptance (`AcceptPublication`) and a fleet catalog commit (`CommitPublication`) read the retained publication before they take the 30-second maintenance lock, and then confirm the same publication under the lock. Before, under load, an acceptance failed with "changed during route validation", and a commit of a generation that the fleet already retained failed with "write conflict", when the read took more than 30 seconds.
 
 ### Site
 
@@ -85,6 +99,11 @@ This file carries the summary for each tagged version. The GitHub release for a 
 
 - The Compose probe deadline is 90 seconds, and the macOS artifact upload retries one time (#537).
 - Each native test group gets a timeout inside the step deadline, so a hung test fails with output before the job limit. On windows-2025, CI logs runner resources each minute (#545).
+- CI uses fewer runners. A pull request that changes only documentation runs no Go test job, and one that also changes the console runs only the ubuntu-24.04 native job, without the catalog and application packages. A push to `main` runs no race detector in the native suite and its shards. The nightly run keeps race on every platform and runs the macOS catalog package in four shards. Each release tag runs the complete CI with race before publication. A new workflow reruns a failed CI run whose job got no hosted runner (#583).
+
+### Docs
+
+- The storage migration topic tells how to upgrade a shared v1.2.1 deployment in its own stores. The procedure uses `starport upgrade inspect`, `run`, `rollback`, and `finish`. It names the supported sources, and the dumps and credential rotation before `run`. It names the refusals of each command, of `finish` before the first gateway start, and of a gateway on stores that `run` did not complete. It also names the rollback window and the job and catalog results after the upgrade.
 
 ## v1.4.2
 

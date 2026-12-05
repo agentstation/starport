@@ -51,6 +51,7 @@ type jobRecord struct {
 	SlotID                 string                  `json:"slot_id,omitempty"`
 	SlotReleased           bool                    `json:"slot_released,omitzero"`
 	SubmissionPending      bool                    `json:"submission_pending,omitzero"`
+	OwnerDeadline          time.Time               `json:"owner_deadline,omitzero"`
 	CatalogGeneration      string                  `json:"catalog_generation,omitempty"`
 	ReservationID          string                  `json:"reservation_id,omitempty"`
 	SchemaVersion          int                     `json:"schema_version"`
@@ -284,6 +285,7 @@ func encodeJob(job Job) ([]byte, error) {
 		SlotReleased:      job.SlotReleased,
 		SchemaVersion:     StorageSchemaVersion,
 		SubmissionPending: job.SubmissionPending,
+		OwnerDeadline:     job.OwnerDeadline,
 		CatalogGeneration: job.CatalogGeneration,
 		ReservationID:     job.ReservationID,
 		ID:                job.ID,
@@ -332,6 +334,7 @@ func decodeJob(data []byte) (Job, error) {
 		SlotID:            stored.SlotID,
 		SlotReleased:      stored.SlotReleased,
 		SubmissionPending: stored.SubmissionPending,
+		OwnerDeadline:     stored.OwnerDeadline,
 		CatalogGeneration: stored.CatalogGeneration,
 		ReservationID:     stored.ReservationID,
 		ID:                stored.ID,

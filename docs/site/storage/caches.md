@@ -84,33 +84,34 @@ ask() {
     grep -iE '^HTTP|^x-cache' headers.txt
 }
 SCOPE="check-$(date +%s)-$RANDOM"
-ask "What is the capital city of France?" true
-CACHED=no
-for attempt in 1 2 3 4 5; do
-  sleep 1
-  if ask "What is the capital city of France?" false > /dev/null && grep -qi '^x-cache: hit' headers.txt; then
-    CACHED=yes; echo "Cached after $attempt tries"; break
-  fi
-done
-if [ "$CACHED" != yes ]; then
-  echo "The exact cache did not keep the response. Stop."
-  false
-elif ask "What is the capital of France?" true &&
-  grep -qi '^x-cache: hit' headers.txt && grep -qi '^x-cache-similarity:' headers.txt; then
-  echo "Semantic match"
-else
-  echo "No semantic match"
-  false
+RESULT="FAIL: the first request failed or did not go to the provider"
+if ask "What is the capital city of France?" true && grep -qi '^x-cache: miss' headers.txt; then
+  RESULT="FAIL: the exact cache did not keep the response"
+  for attempt in 1 2 3 4 5; do
+    sleep 1
+    if ask "What is the capital city of France?" false > /dev/null && grep -qi '^x-cache: hit' headers.txt; then
+      echo "Cached after $attempt tries"
+      RESULT="FAIL: no semantic match"
+      break
+    fi
+  done
 fi
+if [ "$RESULT" = "FAIL: no semantic match" ] && ask "What is the capital of France?" true &&
+  grep -qi '^x-cache: hit' headers.txt && grep -qi '^x-cache-similarity:' headers.txt; then
+  RESULT="PASS: semantic match"
+fi
+echo "$RESULT"
+[ "$RESULT" = "PASS: semantic match" ]
 ```
 
-**Expected result:** The first request prints a `200` status line and `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more. An exact hit has no `X-Cache-Similarity`, so this header proves the semantic match. Only then does the script print `Semantic match`.
+**Expected result:** The first request prints a `200` status line and `X-Cache: MISS`. The loop prints `Cached after 1 tries` or a higher count. The paraphrase prints `X-Cache: HIT` and `X-Cache-Similarity` with a score at or above the threshold. It also prints `X-Cache-Age` when the entry is one second old or more. An exact hit has no `X-Cache-Similarity`, so this header proves the semantic match. Only then does the script print `PASS: semantic match` and return status 0. Each other result prints a `FAIL` line and returns a nonzero status.
 
 **If it fails:**
 
-- The script prints `The exact cache did not keep the response. Stop.`: the cache can delay or drop a write. Look in the gateway log for `failed to cache response`, and check the cache service. Run the check again with a new scope.
+- `FAIL: the first request failed or did not go to the provider`: the first request returned an error, or it shows `X-Cache: HIT` because the scope is not new. Run the check again. It makes a new scope.
+- `FAIL: the exact cache did not keep the response`: the cache can delay or drop a write. Look in the gateway log for `failed to cache response`, and check the cache service. Run the check again with a new scope.
 - `curl` prints `The requested URL returned error`: the request failed. Correct the request first.
-- The script prints `No semantic match` after `X-Cache: MISS`: Starport found no match. The score of the pair is below the threshold, or Starport stored no vector for the first request. Starport stores no vector when the embedding request fails or when the cache refuses the first write. Read the usage records of the embedding requests. Their request IDs end in `-semantic-cache`.
+- `FAIL: no semantic match` after `X-Cache: MISS`: Starport found no match. The score of the pair is below the threshold, or Starport stored no vector for the first request. Starport stores no vector when the embedding request fails or when the cache refuses the first write. Read the usage records of the embedding requests. Their request IDs end in `-semantic-cache`.
 
 ## Response headers
 
@@ -166,31 +167,36 @@ ask_cached() {
     --data @prompt-cache.json \
     "$STARPORT_URL/v1/chat/completions" || return 1
   grep -iE '^HTTP|^x-cache' headers.txt
+  if grep -qi '^x-cache: hit' headers.txt; then
+    echo "FAIL: the Starport response cache answered $REQUEST_ID"
+    return 1
+  fi
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    curl --fail-with-body -sS \
+    curl --fail-with-body -sS -o activity.json \
       -H "Authorization: Bearer $STARPORT_API_KEY" \
-      "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" > activity.json
+      "$STARPORT_URL/api/v1/activity?request_id=$REQUEST_ID" || { cat activity.json; echo; return 1; }
     jq -e '.data | length > 0' activity.json > /dev/null && break
     sleep 1
   done
-  jq -e '.data | length > 0' activity.json > /dev/null || { echo "No usage record for $REQUEST_ID"; return 1; }
-  jq -c '.data[] | {request_id, cache_status, input: .tokens.input, cache_read: .tokens.cache_read, cache_write: .tokens.cache_write}' activity.json
+  jq -e --arg id "$REQUEST_ID" '.data[0].request_id == $id' activity.json > /dev/null || { echo "FAIL: no usage record for $REQUEST_ID"; return 1; }
+  jq -c '.data[0] | {request_id, cache_status, input: .tokens.input, cache_read: .tokens.cache_read, cache_write: .tokens.cache_write}' activity.json
 }
-ask_cached "Summarize the reference text."
-ask_cached "Give the number of the last reference line."
+ask_cached "Summarize the reference text." &&
+  ask_cached "Give the number of the last reference line." &&
+  jq -e '.data[0].tokens.cache_read > 0' activity.json
 ```
 
-Starport writes each usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there.
+Starport writes each usage record in the background after the response. The function reads the activity up to 10 times, with 1 second between reads, until the record is there. The function returns a nonzero status when the request fails, when the Starport response cache answers, or when the record does not come. The last line prints `true` when the second record shows `cache_read` more than zero. It prints `false` and returns a nonzero status when the provider did not reuse the prefix.
 
-**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. The second usage record shows `cache_read` more than zero when the provider reused the prefix. When the catalog has a cache read price, the second response then has `X-Cache-Read-Cost` with a value more than zero. Some providers also show `cache_write` on the first record. When the catalog has a cache write price, that response then has `X-Cache-Write-Cost`. A response has `X-Cache-Total-Cost` only when it has both of the other headers.
+**Expected result:** Each request returns `HTTP 200`, and no request shows `X-Cache: HIT`. The second usage record shows `cache_read` more than zero, and the block prints `true`. When the catalog has a cache read price, the second response then has `X-Cache-Read-Cost` with a value more than zero. Some providers also show `cache_write` on the first record. When the catalog has a cache write price, that response then has `X-Cache-Write-Cost`. A response has `X-Cache-Total-Cost` only when it has both of the other headers.
 
 **If it fails:**
 
 - No cost headers: the catalog does not mark the offering as prompt-cache capable, it has no cache token price, or the provider reported no cache token counts.
-- `X-Cache: HIT`: the Starport response cache answered. Make sure that the question contains the request ID.
-- `cache_read` is `null` or `0` on the second record: the provider did not reuse the prefix. A provider can require a minimum prompt length, and a provider cache entry expires after some minutes. Send the second request again at once.
+- `FAIL: the Starport response cache answered`: Make sure that the question contains the request ID.
+- The block prints `false`, and `cache_read` is `null` or `0` on the second record: the provider did not reuse the prefix. A provider can require a minimum prompt length, and a provider cache entry expires after some minutes. Send the second request again at once.
 - `curl` prints `The requested URL returned error`: the request failed. Correct the request first.
-- The function prints `No usage record`: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
+- `FAIL: no usage record`: the gateway did not write the record. Look in the gateway log for a usage record message with your request ID.
 
 ## Cache-only cleanup
 

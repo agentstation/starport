@@ -15,7 +15,7 @@ This topic covers graceful shutdown and an upgrade procedure that you can verify
 
 ## Upgrade limits
 
-The upgrade procedure below is for a single gateway with local storage. To upgrade a shared deployment, follow [Shared deployments of earlier releases](../storage/migration.md#shared-deployments-of-earlier-releases). That procedure is different for a deployment of v1.3.0 or later and for a deployment of v1.2.1 or earlier.
+The upgrade procedure below is for a single gateway with local storage. To upgrade a shared deployment, follow [Shared deployments of earlier releases](../storage/migration.md#shared-deployments-of-earlier-releases). That procedure is for a deployment of v1.3.0 or later. A shared deployment of v1.2.0 or v1.2.1 uses `starport upgrade`. Refer to [Upgrade a shared deployment of v1.2.1](../storage/migration.md#upgrade-a-shared-deployment-of-v121). A deployment of v1.1.0 or earlier has no upgrade path.
 
 A new version can change a default path. Starport can move verified local paths on macOS. If the paths conflict, startup stops and preserves the old files. Refer to [Locations of earlier releases](../configure/paths.md#locations-of-earlier-releases).
 
@@ -26,8 +26,9 @@ The audit log is a hash chain. At the first start of a release that adds the cha
 Thus stop each replica of the earlier release before the first replica of the new release starts. Do not run the two releases on one database at the same time. After the upgrade, verify the chain:
 
 ```bash
-starport audit verify
-curl --fail-with-body -sS -o audit-verify.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+rm -f audit-verify.json
+starport audit verify &&
+  curl --fail-with-body -sS -o audit-verify.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
   "$STARPORT_URL/api/v1/admin/audit/verify" \
   && jq '{ok, checked, broken_seq, reason}' audit-verify.json \
   && jq -e '.ok == true' audit-verify.json
@@ -47,7 +48,7 @@ The command prints `Audit chain verified: <n> records, seq <first> to <last>, af
 
 **Steps:**
 
-1. Record the current version with `starport version --json`.
+1. Record the current version: `OLD_VERSION=$(starport version --json | jq -er '.version')`.
 2. Stop the gateway.
 3. Take an offline backup of the configuration, data, and state directories.
 4. Install the new binary.
@@ -55,9 +56,11 @@ The command prints `Audit chain verified: <n> records, seq <first> to <last>, af
 6. Start the gateway.
 
 ```bash
-starport config paths --legacy --json
-starport config validate
-starport doctor --probe --json
+rm -f legacy.json
+starport config paths --legacy --json > legacy.json &&
+  jq -e '(. // []) | length == 0' legacy.json &&
+  starport config validate &&
+  starport doctor --probe --json | jq -e '.ok'
 ```
 
 For a Homebrew installation, install the new binary with these commands.
@@ -67,20 +70,22 @@ brew update
 brew upgrade --cask agentstation/tap/starport
 ```
 
-**Expected result:** `config paths --legacy` lists no abandoned path. The doctor output shows `"ok": true`. The gateway starts and serves requests.
+**Expected result:** The step 5 block prints `true` two times: `config paths --legacy` lists no abandoned path, and the doctor output shows `"ok": true`. If `--legacy` lists a path, the block prints `false` and stops. The gateway starts and serves requests.
 
 **Verification:**
 
 ```bash
-set -o pipefail
-starport version --json
-curl -fsS "$STARPORT_URL/health/ready" | jq '{status, version}'
-curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/catalog/status" | jq -e '.route_validation.accepted.generation_id'
-starport audit verify
+rm -f ready.json status.json
+NEW_VERSION=$(starport version --json | jq -er '.version') &&
+  curl -fsS -o ready.json "$STARPORT_URL/health/ready" &&
+  jq -e --arg new "$NEW_VERSION" --arg old "$OLD_VERSION" '.status == "ok" and .version == $new and $new != $old' ready.json &&
+  curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+    "$STARPORT_URL/api/v1/admin/catalog/status" &&
+  jq -er '.route_validation.accepted.generation_id | select(length > 0)' status.json &&
+  starport audit verify
 ```
 
-The version is the new version. The catalog status prints the ID of the accepted generation. The audit chain is verified.
+The first `true` shows that the gateway is ready and runs the new version, which is not the version of step 1. The block then prints the ID of the accepted generation and `Audit chain verified`. A failed check stops the block before the audit line.
 
 **If it fails:** If `--legacy` lists a path, set explicit paths to keep the earlier locations. A change of selector does not copy files. Stop the gateway and install the earlier binary. Restore the offline backup if the new binary changed state. Read [Recover without a console session](../troubleshoot/recovery.md).
 

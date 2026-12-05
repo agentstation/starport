@@ -73,7 +73,7 @@ function SheetContent({
           <SheetPrimitive.Close
             data-slot="sheet-close"
             aria-label="Close"
-            className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1"
+            className="absolute top-3 right-3 flex size-7 max-md:top-1 max-md:right-1 max-md:size-11 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-bg-hover hover:text-text-1"
           >
             <XIcon className="size-4" />
           </SheetPrimitive.Close>

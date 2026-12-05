@@ -48,7 +48,7 @@ A deployment that shares catalog storage uses a runtime lease. Starmap holds the
 
 A refresh that ran under an old lease epoch ends with the reason `stale_lease_epoch`. The accepted head does not change.
 
-**Check.** Give each process its own `STARPORT_CATALOG_STATE_DIR` on local disk. Two processes that share a state directory get the same instance identity, and the lease then fences nothing. Read `runtime.policy`. The value `policy_mismatch` blocks lease ownership while the runtime continues to serve.
+**Check.** Give each process its own `STARPORT_CATALOG_STATE_DIR` on local disk. Two processes that share a state directory get the same instance identity. The fleet lease refuses the second one only while the first holds the lease, with `another process uses this instance ID`. Read `runtime.policy`. The value `policy_mismatch` blocks lease ownership while the runtime continues to serve.
 
 **Correction.** Give each process a separate local state directory and restart it. For a policy mismatch, apply the same fleet policy to each instance. Do not clear shared storage to bypass a policy mismatch.
 
@@ -87,12 +87,10 @@ The gateway applies pending SQL schema migrations when it opens the SQL store.
 **Verification:**
 
 ```bash
-starport doctor --json | jq '.ok'
+starport doctor --json | jq -e '.ok' || echo "FAIL: a doctor check failed"
 ```
 
-```text
-true
-```
+The command prints `true` and no `FAIL` line.
 
 **If it fails:** Keep every file and record. Collect the doctor output, the file inventory, and the log lines with the request ID. Then follow [Recover without a console session](recovery.md).
 

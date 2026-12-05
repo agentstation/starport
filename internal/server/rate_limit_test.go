@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentstation/starport/internal/apikey"
 	"github.com/agentstation/starport/internal/limits"
+	"github.com/agentstation/starport/internal/localauth"
 	"github.com/agentstation/starport/internal/ratelimit"
 	"github.com/agentstation/starport/internal/server/requestctx"
 	"github.com/agentstation/starport/internal/storage"
@@ -261,6 +262,138 @@ func TestSCIMRequestLimitStoreErrorAnswersWithdrawnAdmission(t *testing.T) {
 			if tc.withdrawn != nil {
 				require.Equal(t, "1", recorder.Header().Get("Retry-After"))
 			}
+		})
+	}
+}
+
+// consoleRateLimitHarness is the authentication middleware in front of the
+// rate limiter, with the deployment default at the shipped 60 requests a
+// minute. A request through it authenticates the way the console does: with a
+// session cookie and no gateway key.
+func consoleRateLimitHarness(t *testing.T) (http.Handler, localauth.Token) {
+	t.Helper()
+	token := sessionToken(t, 1)
+	middleware := sessionHarness(t, localauth.NewGate(token, "127.0.0.1"))
+	server := &Server{
+		cfg: &Config{
+			EnableRateLimiting:         true,
+			RateLimitRequestsPerWindow: 60,
+			RateLimitWindow:            time.Minute,
+		},
+		rateLimits: mustOpenRateLimitRepository(t),
+	}
+	handler := middleware.RequireAPIKey(server.rateLimit(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+	return handler, token
+}
+
+func consoleSessionRequest(cookie string) *http.Request {
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/keys", nil)
+	request.AddCookie(&http.Cookie{Name: localauth.SessionCookie, Value: cookie})
+	return request
+}
+
+// TestAConsoleSessionIsNotRefusedAtTheKeyDefault covers the console reading
+// the gateway at the pace a person clicks through it. One page load reads
+// several admin resources, so 200 reads in a minute is ordinary use. The
+// deployment default for a key (60 a minute) refused that session from its
+// sixty-first read on.
+func TestAConsoleSessionIsNotRefusedAtTheKeyDefault(t *testing.T) {
+	handler, token := consoleRateLimitHarness(t)
+	cookie := openSession(t, token)
+	for i := range 200 {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, consoleSessionRequest(cookie))
+		require.Equal(t, http.StatusOK, recorder.Code, "console read %d was refused: %s", i+1, recorder.Body.String())
+	}
+}
+
+// TestAConsoleSessionHasItsOwnMeter proves the console meter is a bound, not
+// an exemption, and that its refusal names it. The session meter allows 600 a
+// minute at the default, and the 601st read is refused as a console session
+// refusal, not as a key refusal.
+func TestAConsoleSessionHasItsOwnMeter(t *testing.T) {
+	handler, token := consoleRateLimitHarness(t)
+	cookie := openSession(t, token)
+	for i := range consoleSessionRequestsPerMinute {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, consoleSessionRequest(cookie))
+		require.Equal(t, http.StatusOK, recorder.Code, "console read %d", i+1)
+		if i == 0 {
+			assert.Equal(t, "600", recorder.Header().Get("X-RateLimit-Limit"))
+		}
+	}
+	refused := httptest.NewRecorder()
+	handler.ServeHTTP(refused, consoleSessionRequest(cookie))
+	require.Equal(t, http.StatusTooManyRequests, refused.Code)
+	assert.Contains(t, refused.Body.String(), "Rate limit exceeded: console session request limit")
+	assert.NotEmpty(t, refused.Header().Get("Retry-After"))
+}
+
+// TestARateLimitRefusalNamesTheMeterThatRefused covers the message for each
+// meter. A key on the deployment default was told "key request limit", which
+// reads as a limit set on the key, and a console session got the same words
+// though it holds no key.
+func TestARateLimitRefusalNamesTheMeterThatRefused(t *testing.T) {
+	server := &Server{
+		cfg: &Config{
+			EnableRateLimiting:         true,
+			RateLimitRequestsPerWindow: 1,
+			RateLimitWindow:            time.Minute,
+		},
+		rateLimits: mustOpenRateLimitRepository(t),
+	}
+	handler := server.rateLimit(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	refusal := func(request func() *http.Request) string {
+		t.Helper()
+		first := httptest.NewRecorder()
+		handler.ServeHTTP(first, request())
+		require.Equal(t, http.StatusOK, first.Code)
+		second := httptest.NewRecorder()
+		handler.ServeHTTP(second, request())
+		require.Equal(t, http.StatusTooManyRequests, second.Code)
+		return second.Body.String()
+	}
+
+	defaulted := &apikey.APIKey{ID: "key-defaulted", Name: "defaulted", Scopes: []string{"*"}, Active: true}
+	assert.Contains(t, refusal(func() *http.Request { return rateLimitRequestWithModel(defaulted) }),
+		"Rate limit exceeded: deployment default key request limit")
+
+	own := &apikey.APIKey{
+		ID: "key-own", Name: "own", Scopes: []string{"*"}, Active: true,
+		Limits: &limits.Limits{Requests: &limits.RequestLimit{Limit: 1, WindowSeconds: 60}},
+	}
+	assert.Contains(t, refusal(func() *http.Request { return rateLimitRequestWithModel(own) }),
+		"Rate limit exceeded: key request limit")
+
+	// A session on a key with its own limit is held to that limit: the
+	// console meter replaces only the deployment default.
+	session := &apikey.APIKey{
+		ID: "key-session-own", Name: "session-own", Scopes: []string{"*"}, Active: true,
+		Limits: &limits.Limits{Requests: &limits.RequestLimit{Limit: 1, WindowSeconds: 60}},
+	}
+	assert.Contains(t, refusal(func() *http.Request {
+		request := rateLimitRequestWithModel(session)
+		return request.WithContext(requestctx.WithConsoleSession(request.Context(), "ticket", ""))
+	}), "Rate limit exceeded: key request limit")
+}
+
+func TestConsoleSessionRequestLimitScalesWithTheDefault(t *testing.T) {
+	for name, tc := range map[string]struct {
+		deployment limits.RequestLimit
+		want       limits.RequestLimit
+	}{
+		"shipped default":   {limits.RequestLimit{Limit: 60, WindowSeconds: 60}, limits.RequestLimit{Limit: 600, WindowSeconds: 60}},
+		"generous default":  {limits.RequestLimit{Limit: 1000, WindowSeconds: 60}, limits.RequestLimit{Limit: 10000, WindowSeconds: 60}},
+		"tight default":     {limits.RequestLimit{Limit: 5, WindowSeconds: 60}, limits.RequestLimit{Limit: 600, WindowSeconds: 60}},
+		"hour window floor": {limits.RequestLimit{Limit: 100, WindowSeconds: 3600}, limits.RequestLimit{Limit: 36000, WindowSeconds: 3600}},
+		"short window":      {limits.RequestLimit{Limit: 1, WindowSeconds: 1}, limits.RequestLimit{Limit: 10, WindowSeconds: 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, *consoleSessionRequestLimit(tc.deployment))
 		})
 	}
 }
