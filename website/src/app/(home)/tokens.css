@@ -7,60 +7,12 @@
    a beat of the storyboard, and the token set for that ground applies under
    it. The night and paper values are the Nimbus dark and light values
    exactly, so a change to one sheet belongs in the other. A code surface is
-   a terminal, so it keeps the night set on every ground. The fonts are the
-   console fonts; scripts/copy-assets.mjs copies them into public/fonts/.
+   a terminal, so it keeps the night set on every ground. The brand faces
+   come from app/fonts.css, which the root layout loads on every route.
 
    hero.css styles the hero above the journey, and journey.css styles the
    sticky stage and its storyboard fallback. The mascot's colour and motion
    are page-wide, in app/global.css, so the mark is one sticker everywhere. */
-
-@font-face {
-  font-family: 'Geist';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/Geist-Regular.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Geist';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('/fonts/Geist-Medium.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Geist';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('/fonts/Geist-SemiBold.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Geist Mono';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/GeistMono-Regular.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Geist Mono';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('/fonts/GeistMono-Medium.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Geist Mono';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('/fonts/GeistMono-SemiBold.woff2') format('woff2');
-}
 
 /* The overscroll area and the browser chrome take the night ground too. The
    journey owns its scroll smoothing, so browser smooth scrolling is off. */

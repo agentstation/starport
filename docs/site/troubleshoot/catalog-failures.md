@@ -49,12 +49,24 @@ curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
 **Correction.** Give the account a credential in a source that its strategy allows: an environment credential, a shared credential with access for the account, or a BYOK credential. Refer to [Provider credentials](../configure/provider-credentials.md). For an environment credential, set a credential that the Starmap profile of the provider declares, or use a secret reference. Then refresh the provider credentials, or restart the gateway:
 
 ```bash
-set -o pipefail
-curl --fail-with-body -sS -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
-  "$STARPORT_URL/api/v1/admin/providers/refresh" | jq '{failure_count, failures, configured_providers}'
+rm -f refresh.json
+curl --fail-with-body -sS -o refresh.json -X POST -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+  "$STARPORT_URL/api/v1/admin/providers/refresh" \
+  && jq '{failure_count, failures, configured_providers}' refresh.json
 ```
 
-**Verification.** For an environment credential, `failure_count` is `0`, and `configured_providers` names the provider. Each item in `failures` names a `provider_id` and a `reason` without the secret. Read the provider status again. The state of the provider is `ready`. For a shared or BYOK credential, send a request as the account. Refer to [Check a credential from an allowed account](../configure/provider-credentials.md#check-a-credential-from-an-allowed-account).
+**Verification.** The refresh route answers `200` also when a credential source fails, so read the result and the provider status. For an environment credential, run this check. Each item in `failures` names a `provider_id` and a `reason` without the secret:
+
+```bash
+rm -f providers.json
+jq -e --arg p "$PROVIDER_ID" '.failure_count == 0 and any(.configured_providers[]; . == $p)' refresh.json \
+  && curl --fail-with-body -sS -o providers.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" \
+    "$STARPORT_URL/api/v1/admin/providers" \
+  && jq -e --arg p "$PROVIDER_ID" 'any(.providers[]; .provider_id == $p and .operator_credential.state == "ready")' providers.json \
+  || { echo "FAIL: the environment credential of $PROVIDER_ID is not ready"; false; }
+```
+
+The command prints `true`. For a shared or BYOK credential, send a request as the account. Refer to [Check a credential from an allowed account](../configure/provider-credentials.md#check-a-credential-from-an-allowed-account).
 
 ## Provider incident
 
@@ -148,13 +160,14 @@ If the runtime reports an unrecognized journal, refer to [Starmap state recovery
 **Verification:**
 
 ```bash
-set -o pipefail
-curl --fail-with-body -sS -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" | jq '.route_validation.state'
+rm -f status.json
+curl --fail-with-body -sS -o status.json -H "Authorization: Bearer $STARPORT_ADMIN_KEY" "$STARPORT_URL/api/v1/admin/catalog/status" \
+  && jq '{usable: .runtime.usable, state: .route_validation.state, reason: .route_validation.rejected.reason}' status.json \
+  && jq -e '.runtime.usable == true and .route_validation.state == "accepted"' status.json \
+  || { echo "FAIL: the catalog is not usable, or the newest generation is not accepted"; false; }
 ```
 
-```text
-"accepted"
-```
+The last line is `true`. Then repeat the request that failed. It must succeed.
 
 **If it fails:** Collect the catalog status, the provider status, and the log lines with the `request_id` of a failed request. Then read [Recover without a console session](recovery.md).
 
