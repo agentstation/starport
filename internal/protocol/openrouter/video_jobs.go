@@ -40,6 +40,8 @@ type VideoJob struct {
 	AssetStatus          string         `json:"asset_status,omitempty"`
 	PollingStatus        string         `json:"polling_status,omitempty"`
 	SubmissionStatus     string         `json:"submission_status,omitempty"`
+	OwnerDeadlineStatus  string         `json:"owner_deadline_status,omitempty"`
+	OwnerDeadlineAt      int64          `json:"owner_deadline_at,omitzero"`
 	ID                   string         `json:"id"`
 	Model                string         `json:"model"`
 	Provider             string         `json:"provider,omitempty"`
@@ -67,6 +69,8 @@ func EncodeVideoJob(job inference.VideoJob) VideoJob {
 		AssetStatus:          job.AssetStatus,
 		ReconciliationStatus: job.ReconciliationStatus,
 		SubmissionStatus:     job.SubmissionStatus,
+		OwnerDeadlineStatus:  job.OwnerDeadlineStatus,
+		OwnerDeadlineAt:      job.OwnerDeadlineUnix,
 		ID:                   job.ID,
 		Model:                job.Model,
 		Provider:             job.Provider,

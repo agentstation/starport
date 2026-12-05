@@ -54,12 +54,16 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The batch list returns the newest batches. Before, it could omit the newest batch of an account with more than 100 batches (#558).
 - The docs do not claim a backoff between provider polls. The caller sets the poll cadence, and the job lifetime limits automatic polls (#558).
 - The video job list returns the newest jobs. Before, it could omit the newest job of an account with more than 100 video jobs (#561).
+- An unconfirmed native video submission reports `owner_deadline_at` and `owner_deadline_status` (`not_reached` or `passed`) in the job API and the admin reconciliation view. A dispatch that is still active and one whose worker ended with no answer no longer look the same. Evidence is still necessary to close the job (#569).
 
 ### Console
 
 - A first run with no servable chat model shows a path to Providers. Overview counts routable models (#538).
 - Fixes for keyboard focus, placeholder contrast, and phone-width layout. All routes use one page header (#538).
 - The credential check in the apply dialog says that Starport holds the stored credential. It does not claim that the provider accepted the credential (#559).
+- The console loads in the stored theme on the first frame and logs no CSP errors. The theme bootstrap is the file `theme-boot.js`, and fonts are not inlined (#576).
+- A console session has its own request meter: 10 times the deployment default, at least 600 a minute. A limit stored on the key or the account still applies. A 429 names the meter that refused (#576).
+- An unknown console address opens the console with a "not found" page. API and machine paths keep their own 404 (#576).
 - The light text colors meet AA contrast. On a phone, every shared control is at least 44 px. Tables drop low-priority columns on a phone, and failed requests show one error view with a retry (#580).
 
 ### Catalog
@@ -69,6 +73,8 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - A catalog sync that pins a Starmap commit with code changes gets the `starmap-code-change` label and does not auto-merge (#541).
 - A catalog sync updates the bundled Starmap catalog (#533).
 - A gateway that selects the embedded catalog source reports `fallback: false` and a healthy source in its status (#559).
+- A baseline promotion evaluates the request again when the fleet head changes between its read and the promotion. Before, a republication of the same generation by a scheduled run of the leader, for example after the leader took the lease again, refused the request with "the fleet head changed before promotion".
+- A fleet catalog acceptance (`AcceptPublication`) and a fleet catalog commit (`CommitPublication`) read the retained publication before they take the 30-second maintenance lock, and then confirm the same publication under the lock. Before, under load, an acceptance failed with "changed during route validation", and a commit of a generation that the fleet already retained failed with "write conflict", when the read took more than 30 seconds.
 
 ### Site
 
@@ -92,6 +98,10 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The Compose probe deadline is 90 seconds, and the macOS artifact upload retries one time (#537).
 - Each native test group gets a timeout inside the step deadline, so a hung test fails with output before the job limit. On windows-2025, CI logs runner resources each minute (#545).
 - CI uses fewer runners. A pull request that changes only documentation runs no Go test job, and one that also changes the console runs only the ubuntu-24.04 native job, without the catalog and application packages. A push to `main` runs no race detector in the native suite and its shards. The nightly run keeps race on every platform and runs the macOS catalog package in four shards. Each release tag runs the complete CI with race before publication. A new workflow reruns a failed CI run whose job got no hosted runner (#583).
+
+### Docs
+
+- The storage migration topic tells how to upgrade a shared v1.2.1 deployment in its own stores. The procedure uses `starport upgrade inspect`, `run`, `rollback`, and `finish`. It names the supported sources, and the dumps and credential rotation before `run`. It names the refusals of each command, of `finish` before the first gateway start, and of a gateway on stores that `run` did not complete. It also names the rollback window and the job and catalog results after the upgrade.
 
 ## v1.4.2
 

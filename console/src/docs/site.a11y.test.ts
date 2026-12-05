@@ -444,6 +444,33 @@ test("the header search form and its input can shrink below their content width,
   }
 });
 
+test("the header search button keeps its label on one line at 320 and 390 px, because the input shrinks and the button does not", () => {
+  // jsdom does not lay out text, so the rules are the evidence. The global
+  // button rule sets a 44 px min-width, which replaces the min-content floor
+  // of a flex item, and body sets overflow-wrap: break-word. A button that
+  // could shrink was squeezed to 44 px and "Search" broke in two. A button
+  // that does not shrink keeps its content width and has no line to break.
+  expect(declared("button", "min-width")).toBe("var(--docs-target)");
+  expect(declared("body", "overflow-wrap")).toBe("break-word");
+  expect(declared(".site-search button", "flex")).toBe("none");
+  // No media rule that applies at 320 or 390 px gives the shrink back. The
+  // docs media rules are min-width rules or not width rules.
+  for (const width of [320, 390]) {
+    for (const rule of RULES) {
+      if (rule.media === null || !rule.selectors.includes(".site-search button")) continue;
+      const minWidth = /min-width:\s*([\d.]+)rem/.exec(rule.media);
+      if (minWidth !== null && Number(minWidth[1]) * 16 > width) continue;
+      expect(rule.declarations.get("flex") ?? "none", `${rule.media} at ${width}`).toBe("none");
+      expect(rule.declarations.has("flex-shrink"), `${rule.media} at ${width}`).toBe(false);
+    }
+  }
+  for (const page of pages.values()) {
+    const button = page.querySelector("header form.site-search button");
+    expect(button?.textContent).toBe("Search");
+    expect(button?.getAttribute("style")).toBeNull();
+  }
+});
+
 test("the scroll padding and the sticky columns follow the measured height of the sticky header", () => {
   // The stylesheet reads one offset. Its fallback is one header row.
   const below = "calc(var(--docs-header-offset) + 1rem)";
