@@ -274,6 +274,19 @@ describe('site build', () => {
     }
   });
 
+  // A Markdown table renders its header row as th cells with no scope, so
+  // a screen reader cannot tie a body cell to its column (axe
+  // scope-attr-valid, WCAG 1.3.1). The docs home has a table, so the case
+  // cannot pass on a site without header cells.
+  it('gives every header cell of every docs table a column scope', () => {
+    const headers = (html: string) => html.match(/<th(?=[\s>])[^>]*>/g) ?? [];
+    expect(headers(readFileSync(outputFile('/docs'), 'utf8')).length).toBeGreaterThan(0);
+    for (const file of pageUrls().map(outputFile)) {
+      const unscoped = headers(readFileSync(file, 'utf8')).filter((th) => !/\sscope="col"/.test(th));
+      expect(unscoped, file).toEqual([]);
+    }
+  });
+
   it('gives the 404 page a search control and a link to each documentation section', () => {
     const html = readFileSync(path.join(outDir, '404.html'), 'utf8');
     expect(html).toContain('data-search-full');

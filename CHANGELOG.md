@@ -92,6 +92,7 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - The docs use the brand type, a 720 px reading column, labelled code blocks, and tables that fit at desktop width. Build facts and an "Edit this page" link close each page (#579).
 - The splash journey loads after the first paint or on the first input, and a carry between chapters takes less than a second. With reduced motion, the nav marks the chapter on screen. On a phone, diagrams name the neighbours they cut, and the splash controls are at least 44 px (#582).
 - The splash page loads each brand font face one time. Before, it declared the six faces again in its own stylesheet.
+- Each header cell of a docs table has `scope="col"`, so a screen reader ties each body cell to its column. Before, the header cells had no scope.
 
 ### Security
 

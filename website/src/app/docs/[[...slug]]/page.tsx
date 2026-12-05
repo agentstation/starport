@@ -137,6 +137,11 @@ function pageComponents(title: string) {
         </div>
       );
     },
+    // A Markdown table has one header row, so each header cell names its
+    // column. The scope lets a screen reader tie a body cell to it.
+    th(props: ComponentProps<'th'>) {
+      return <th scope="col" {...props} />;
+    },
     td: TableCell,
   };
 }
