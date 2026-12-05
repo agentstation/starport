@@ -7,7 +7,7 @@ import { Calendar } from "./calendar";
 import { CopyButton } from "./CopyButton";
 import { Dialog, DialogContent, DialogTitle } from "./dialog";
 import { FacetFilter } from "./FacetFilter";
-import { DestructiveButton, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "./Form";
+import { CheckboxField, DestructiveButton, GhostButton, INPUT_CLASS, PrimaryButton, RowAction } from "./Form";
 import { IconButton } from "./IconButton";
 import { Input } from "./input";
 import { Select } from "./Select";
@@ -118,6 +118,17 @@ describe("touch targets below md", () => {
       const button = screen.getByRole("button", { name });
       expect(button.className, String(name)).toMatch(/(^| )max-md:size-11( |$)/);
     }
+  });
+
+  it("a checkbox field's label is the target: 24px tall, 44px below md", () => {
+    render(
+      <CheckboxField checked={false} onChange={() => {}}>
+        Admin scope
+      </CheckboxField>,
+    );
+    const label = screen.getByRole("checkbox", { name: "Admin scope" }).closest("label");
+    expect(label?.className).toMatch(/(^| )min-h-6( |$)/);
+    expect(label?.className).toMatch(/(^| )max-md:min-h-11( |$)/);
   });
 
   it("a row action is 44px tall up to md and compact above it", () => {

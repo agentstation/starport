@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentstation/starport/internal/protocol/openrouter"
 	"github.com/agentstation/starport/internal/providers"
+	"github.com/agentstation/starport/internal/providers/keyring"
 	providerstate "github.com/agentstation/starport/internal/providers/state"
 	"github.com/agentstation/starport/internal/providers/statuspage"
 	"github.com/agentstation/starport/internal/server/dto"
@@ -31,17 +32,55 @@ type ProviderOperations interface {
 // ProviderOperationsController handles authenticated provider operations.
 type ProviderOperationsController struct {
 	operations ProviderOperations
+	keys       keyring.ProviderKeys
 }
 
 // NewProviderOperationsController creates the provider operations adapter.
-func NewProviderOperationsController(operations ProviderOperations) *ProviderOperationsController {
-	return &ProviderOperationsController{operations: operations}
+// The keyring answers how many shared credentials each provider holds, which
+// the runtime projection does not report.
+func NewProviderOperationsController(operations ProviderOperations, keys keyring.ProviderKeys) *ProviderOperationsController {
+	return &ProviderOperationsController{operations: operations, keys: keys}
+}
+
+// providerStatusResponse is the runtime projection with each provider's
+// shared-credential count beside it. The runtime projection reports the
+// environment credential alone, so without the count a reader cannot tell a
+// provider that no credential serves from one that a shared credential does.
+type providerStatusResponse struct {
+	Revision            uint64                `json:"revision"`
+	CatalogGenerationID string                `json:"catalog_generation_id"`
+	Providers           []providerStatusEntry `json:"providers"`
+}
+
+type providerStatusEntry struct {
+	providerstate.ProviderStatus
+	// SharedCredentials is absent when the shared plane could not be read:
+	// an unread plane claims nothing either way.
+	SharedCredentials *int `json:"shared_credentials,omitempty"`
 }
 
 // Status handles GET /api/v1/admin/providers.
-func (h *ProviderOperationsController) Status(w http.ResponseWriter, _ *http.Request) {
+func (h *ProviderOperationsController) Status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if err := dto.WriteJSON(w, http.StatusOK, h.operations.ProviderStates()); err != nil {
+	snapshot := h.operations.ProviderStates()
+	counts, err := keyring.SharedCredentialCounts(r.Context(), h.keys)
+	if err != nil {
+		log.Warn().Err(err).Msg("count shared provider credentials")
+	}
+	response := providerStatusResponse{
+		Revision:            snapshot.Revision,
+		CatalogGenerationID: snapshot.CatalogGenerationID,
+	}
+	if snapshot.Providers != nil {
+		response.Providers = make([]providerStatusEntry, len(snapshot.Providers))
+	}
+	for index, status := range snapshot.Providers {
+		response.Providers[index].ProviderStatus = status
+		if err == nil {
+			response.Providers[index].SharedCredentials = new(counts[string(status.ProviderID)])
+		}
+	}
+	if err := dto.WriteJSON(w, http.StatusOK, response); err != nil {
 		log.Error().Err(err).Msg("failed to write provider status")
 	}
 }

@@ -191,8 +191,8 @@
   position: relative;
   padding: 10px 10px 12px;
   color: var(--stage-muted);
-  font: 500 10px/1 var(--font-mono);
-  letter-spacing: 0.16em;
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   transition: color 160ms linear;
 }
@@ -263,24 +263,48 @@
 
 .splash .act-chapters button {
   padding: 6px 5px 8px;
-  font-size: 9px;
-  letter-spacing: 0.12em;
+  font-size: 12px;
+  letter-spacing: 0.06em;
 }
 
 .splash .act-chapters button::after {
   bottom: 3px;
 }
 
-.splash .run-link {
+/* The way out of the journey at every width: the docs, then the run link. */
+.splash .nav-links {
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.splash .docs-link {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--stage-muted);
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: color 160ms linear;
+}
+
+.splash .docs-link:hover {
+  color: var(--stage-ink);
+}
+
+.splash .run-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
   background: var(--stage-ink);
   color: var(--stage-chrome);
-  font: 600 10.5px/1 var(--font-mono);
+  font: 600 12px/1 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   text-decoration: none;
@@ -299,14 +323,14 @@
 .splash .journey-status {
   position: absolute;
   left: 50%;
-  bottom: 22px;
+  bottom: 24px;
   translate: -50% 0;
   z-index: 6;
   width: var(--width);
   display: flex;
   align-items: center;
   gap: 24px;
-  font: 500 10.5px/1 var(--font-mono);
+  font: 500 12px/1 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -345,27 +369,32 @@
   padding-left: 14px;
   overflow: hidden;
   color: var(--stage-muted);
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.12em;
   white-space: nowrap;
   text-overflow: clip;
   pointer-events: none;
 }
 
+/* A chapter dot is a 44 px target. The dot sits near its top edge on the rail
+   line, and the target hangs below it, clear of the playhead's box above the
+   line. Its width stops short of the next dot, so no two targets overlap. */
 .splash .progress-track button {
   position: absolute;
-  top: 0;
-  width: 28px;
-  height: 28px;
+  top: 8px;
+  width: min(44px, 9%);
+  height: 44px;
   translate: -50% 0;
-  display: grid;
-  place-items: center;
 }
 
 .splash .progress-track button::before {
   content: '';
+  position: absolute;
+  left: 50%;
+  top: 6px;
   width: 5px;
   height: 5px;
+  translate: -50% -50%;
   border-radius: 50%;
   background: var(--stage-muted);
   transition:
@@ -382,24 +411,32 @@
   transform: scale(1.4);
 }
 
-/* The playhead is the request, riding the rail; the pointer can take it. */
-.splash .progress-track .playhead {
-  position: absolute;
-  top: 50%;
-  left: calc(var(--journey-progress) * 100%);
-  z-index: 1;
-  width: 26px;
-  height: 24px;
-  translate: -50% -50%;
-  cursor: grab;
-  touch-action: none;
+/* The focus ring marks the dot, not the target under it. */
+.splash .progress-track button:focus-visible {
+  outline: none;
 }
 
-/* The hit area reaches past the mark. */
-.splash .progress-track .playhead::before {
-  content: '';
+.splash .progress-track button:focus-visible::before {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 4px;
+}
+
+/* The playhead is the request, riding the rail; the pointer can take it.
+   Its 44 px target rises above the line: the mark sits at the foot of the
+   box, centred on the line, and the chapter targets hang below it. */
+.splash .progress-track .playhead {
   position: absolute;
-  inset: -8px;
+  top: -18px;
+  left: calc(var(--journey-progress) * 100%);
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  translate: -50% 0;
+  cursor: grab;
+  touch-action: none;
 }
 
 /* The wind. The journey writes the mark's speed along the rail, signed
@@ -408,8 +445,9 @@
 .splash .progress-track .rail-gust {
   display: grid;
   place-items: center;
-  width: 100%;
-  height: 100%;
+  width: 26px;
+  height: 24px;
+  border-radius: 50%;
   transform: translateX(calc(var(--rail-gust, 0) * -6px)) rotate(calc(var(--rail-gust, 0) * 16deg));
 }
 
@@ -438,8 +476,12 @@
 }
 
 .splash .progress-track .playhead:focus-visible {
+  outline: none;
+}
+
+.splash .progress-track .playhead:focus-visible .rail-gust {
+  outline: 2px solid var(--accent-text);
   outline-offset: 3px;
-  border-radius: 50%;
 }
 
 /* A drag in progress: the pointer holds the handle, and the page has no text
@@ -507,8 +549,8 @@
   align-items: center;
   gap: 12px;
   color: var(--stage-muted);
-  font: 500 10px/1 var(--font-mono);
-  letter-spacing: 0.16em;
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   opacity: var(--scroll-hint-opacity);
   pointer-events: none;
@@ -529,7 +571,7 @@
   border-radius: 999px;
   background: var(--stage-chrome);
   color: var(--stage-ink);
-  font-size: 11px;
+  font-size: 12px;
   opacity: 1;
   pointer-events: auto;
   animation: prompt-in 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
@@ -684,7 +726,7 @@
   border: 1px solid var(--border-control);
   border-radius: 999px;
   color: var(--stage-body);
-  font-size: 9.5px;
+  font-size: 12px;
   font-style: normal;
   letter-spacing: 0.14em;
 }
@@ -727,7 +769,7 @@
 .splash .beat-status span {
   margin-right: 6px;
   color: var(--stage-ink);
-  font: 500 10.5px/1.5 var(--font-mono);
+  font: 500 12px/1.5 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -737,7 +779,7 @@
   padding: 12px 0 0;
   border-top: 1px solid color-mix(in srgb, var(--stage-ink) 16%, transparent);
   color: var(--stage-muted);
-  font: 500 10.5px/1.6 var(--font-mono);
+  font: 500 12px/1.6 var(--font-mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -758,34 +800,85 @@
 
 /* Six tabs do not share one row with the copy control in the column, and a
    scrolled row hides the last tabs. Three columns of two rows read as a
-   chooser, as the phone's two columns do. */
-@media (min-width: 480px) {
-  .splash .beat-final .install-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, max-content);
-    justify-items: start;
-  }
+   chooser at every width. */
+.splash .beat-final .install-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  justify-items: start;
 }
 
-/* On a phone the two columns of the six tabs need the full row: beside the
-   copy control, the longest labels clip. The copy control takes the row
-   below, at its end. */
+/* On a phone the three columns need the full row: beside the copy control,
+   the longest labels clip. The copy control moves to the end of the note
+   row, which has room for it, so the chapter keeps its height for its copy. */
 @media (max-width: 479px) {
+  .splash .beat-final .install {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .splash .beat-final .install-head {
-    flex-wrap: wrap;
+    display: contents;
   }
 
   .splash .beat-final .install-tabs {
-    flex: 1 0 100%;
+    grid-column: 1 / -1;
+    padding: 0 4px 0 6px;
+    border-bottom: 1px solid var(--border-2);
+  }
+
+  .splash .beat-final .install-note {
+    grid-area: 2 / 1;
+    align-self: center;
+    padding-top: 0;
   }
 
   .splash .beat-final .install-copy {
-    margin-left: auto;
+    grid-area: 2 / 2;
+    margin-right: 4px;
+  }
+
+  .splash .beat-final .install pre {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Below 480 px the tabs sit closer, so three columns fit a 360 px phone and
+   the chapter keeps a third row of height for its copy. Below 360 px the
+   three columns do not fit the row, so the tabs take two. */
+@media (max-width: 479px) {
+  .splash .beat-final .install-tabs button {
+    padding: 0 5px;
+  }
+
+  .splash .beat-final .install-tabs button::after {
+    left: 5px;
+    right: 5px;
+  }
+}
+
+@media (max-width: 359px) {
+  .splash .beat-final .install-tabs {
+    grid-template-columns: repeat(2, max-content);
   }
 }
 
 .splash .final-actions {
   margin-top: 20px;
+}
+
+/* A beat shrinks to fit a short stage (--fit, set by the journey). Under a
+   finger its controls grow by the inverse, so each one keeps a 44 px target
+   on screen. Layout keeps sizes on a 1/64 px grid, which can take the scaled
+   size just under the target, so the inverse rounds up to a whole pixel. A
+   mouse needs no more than the scaled control, and the copy keeps the height. */
+@media (pointer: coarse) {
+  .splash .beat :is(.install-tabs button, .install-copy) {
+    min-height: round(up, 44px / var(--fit, 1), 1px);
+  }
+
+  .splash .beat .pill {
+    min-height: round(up, 46px / var(--fit, 1), 1px);
+  }
 }
 
 /* The primary action is the ink on the ground, as in the Nimbus finale: the
@@ -823,7 +916,7 @@
   padding: 10px 16px;
   border-bottom: 1px solid var(--border-1);
   color: var(--text-3);
-  font: 500 10px/1.2 var(--font-mono);
+  font: 500 12px/1.2 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -871,7 +964,7 @@
 
 .splash .block thead th {
   color: var(--text-3);
-  font: 500 10px/1.2 var(--font-mono);
+  font: 500 12px/1.2 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -1031,7 +1124,7 @@
   gap: 10px 32px;
   padding: 0 0 14px;
   color: var(--stage-muted);
-  font: 500 10.5px/1.6 var(--font-mono);
+  font: 500 12px/1.6 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   opacity: 0;
@@ -1054,19 +1147,27 @@
   pointer-events: none;
 }
 
+/* The links keep 44 px targets, and the row keeps the colophon's rhythm:
+   the targets reach into the space above and below the words. */
 .splash .afterword nav {
   display: flex;
-  gap: 24px;
+  gap: 20px;
+  margin-block: -10px;
 }
 
+/* Each link is a 44 px target; the underline stays on the word. */
 .splash .afterword a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
   color: var(--stage-ink);
-  text-decoration: none;
-  border-bottom: 1px solid var(--border-control);
+  text-decoration: underline 1px var(--border-control);
+  text-underline-offset: 5px;
 }
 
 .splash .afterword a:hover {
-  border-bottom-color: var(--accent-text);
+  text-decoration-color: var(--accent-text);
 }
 
 .splash .afterword p {
@@ -1099,10 +1200,6 @@
 
   .splash .progress-track {
     margin-top: 0;
-  }
-
-  .splash .journey-status {
-    bottom: 20px;
   }
 
   .splash .beat {
@@ -1138,9 +1235,11 @@
   }
 
   .splash .run-link {
-    min-height: 36px;
-    padding: 0 12px;
-    font-size: 9.5px;
+    padding: 0 14px;
+  }
+
+  .splash .docs-link {
+    padding: 0 10px;
   }
 
   /* Portrait composition: copy owns the upper band, the world the lower.
@@ -1182,7 +1281,6 @@
   .splash .proof {
     margin-top: 12px;
     padding-top: 10px;
-    font-size: 9px;
     line-height: 1.5;
   }
 
@@ -1191,19 +1289,12 @@
   }
 
   .splash .final-actions {
-    margin-top: 14px;
+    margin-top: 10px;
     gap: 8px;
   }
 
   .splash .final-actions .pill {
-    min-height: 40px;
     padding: 0 14px;
-    font-size: 10px;
-  }
-
-  .splash .journey-status {
-    bottom: 16px;
-    font-size: 9.5px;
   }
 
   .splash .scroll-prompt {
@@ -1213,8 +1304,7 @@
   .splash .afterword {
     bottom: 74px;
     gap: 6px 20px;
-    padding-bottom: 10px;
-    font-size: 9.5px;
+    padding-bottom: 0;
   }
 }
 
@@ -1398,11 +1488,11 @@
   .splash .afterword a,
   .splash .afterword .build code {
     color: var(--accent-ink);
-    border-bottom-color: color-mix(in srgb, var(--accent-ink) 40%, transparent);
+    text-decoration-color: color-mix(in srgb, var(--accent-ink) 40%, transparent);
   }
 
   .splash .afterword a:hover {
-    border-bottom-color: var(--accent-ink);
+    text-decoration-color: var(--accent-ink);
   }
 
   /* The page ring is the gold on night, and the band is gold, so a ring

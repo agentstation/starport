@@ -9,6 +9,12 @@
 // The rule reads every string literal and template chunk, because class
 // lists also live in constants and cva tables, not only in className. Test
 // files name the token on purpose, so the rule skips them.
+//
+// table-primitive: a table outside src/components/ui composes the Table
+// parts in components/ui/table.tsx, which own the table's styling and give
+// each column header scope="col". The rule reports a raw table, thead,
+// tbody, tfoot, tr, th, td, or caption element. The console config turns it
+// off inside src/components/ui, where the parts render those elements.
 
 const UTILITY = /^text-text-4(?:\/\d+)?$/;
 const HINT = /text-text-4/;
@@ -81,9 +87,35 @@ const text4DisabledOnly = {
   },
 };
 
+const TABLE_ELEMENTS = new Set(["table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption"]);
+
+const tablePrimitive = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Build a plain table from the Table parts in components/ui/table.tsx (DESIGN.md Tables).",
+    },
+    schema: [],
+    messages: {
+      rawTable:
+        "Raw <{{element}}> outside src/components/ui. Use the Table parts from @/components/ui/table, which own the table's styling and column scopes.",
+    },
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        const name = node.name;
+        if (name?.type !== "JSXIdentifier" || !TABLE_ELEMENTS.has(name.name)) return;
+        context.report({ node, messageId: "rawTable", data: { element: name.name } });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "starport" },
   rules: {
+    "table-primitive": tablePrimitive,
     "text-4-disabled-only": text4DisabledOnly,
   },
 };

@@ -27,6 +27,10 @@ const RUNTIME_STALE = MINUTE;
 // shows soon and long enough that an idle console stays quiet.
 export const SUMMARY_INTERVAL = MINUTE;
 
+// FRESH_MS is the client default fresh window: a read stays current for half a
+// minute unless its factory sets its own stale time.
+export const FRESH_MS = 30_000;
+
 // STATUS_INTERVAL is the cadence the operator status reads at while the panel
 // is open. A closed panel reads nothing.
 export const STATUS_INTERVAL = 30_000;
@@ -347,7 +351,20 @@ export const queries = {
 // never reached the gateway earns one more try.
 export function retryPolicy(failureCount: number, error: unknown): boolean {
   if (error instanceof api.ApiError) return false;
+  if (error instanceof api.RequestTimeout) return false;
   return failureCount < 1;
+}
+
+// retryOnMountPolicy is the client default for a page that mounts over a
+// failed read. A route loader has just made that read, so when it timed out
+// within the fresh window, a second read on mount would hold the page in its
+// skeleton for one more full bound. The page shows the failure and its retry
+// at once instead. Every other failure reads again on mount.
+export function retryOnMountPolicy(query: {
+  state: { error: unknown; errorUpdatedAt: number };
+}): boolean {
+  if (!(query.state.error instanceof api.RequestTimeout)) return true;
+  return Date.now() - query.state.errorUpdatedAt > FRESH_MS;
 }
 
 // settle awaits the reads a route loader starts and keeps every outcome with

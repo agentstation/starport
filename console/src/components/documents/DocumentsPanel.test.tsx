@@ -15,6 +15,7 @@ import { DocumentsPanel } from "./DocumentsPanel";
 const gateway = vi.hoisted(() => ({
   records: [] as unknown[],
   models: [] as unknown[],
+  modelsFail: false,
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -26,7 +27,10 @@ vi.mock("@/lib/api", async (importOriginal) => {
     onCredentialChange: () => () => {},
     listAdminActivity: async () => ({ data: gateway.records }),
     listActivity: async () => ({ data: gateway.records }),
-    listModels: async () => gateway.models,
+    listModels: async () => {
+      if (gateway.modelsFail) throw new actual.ApiError(500, "synthetic failure", {});
+      return gateway.models;
+    },
   };
 });
 
@@ -70,6 +74,7 @@ const OCR_MODEL = {
 beforeEach(() => {
   gateway.records = [];
   gateway.models = [];
+  gateway.modelsFail = false;
 });
 
 afterEach(cleanup);
@@ -236,4 +241,16 @@ test("failed recognition with missing usage is unknown, not free", async () => {
   await waitFor(() => screen.getByTestId("document-row"));
   expect(screen.getByTestId("document-cost").textContent).toContain("invalid_usage");
   expect(screen.getByTestId("document-cost").textContent).not.toContain("free");
+});
+
+// A failed catalog read is not a catalog without recognition. The section
+// names the failed read with its retry and claims nothing about providers.
+test("a failed catalog read names the failure, not a catalog with no recognition", async () => {
+  gateway.modelsFail = true;
+  mount();
+
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").some((alert) => /Could not load the model catalog/.test(alert.textContent ?? ""))).toBe(true),
+  );
+  expect(screen.queryByTestId("recognition-models")).toBeNull();
 });

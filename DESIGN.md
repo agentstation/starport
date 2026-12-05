@@ -247,8 +247,9 @@ key). Sequential content uses flat sections with hairline dividers.
 - **Prices:** OpenRouter grammar — `$0.22 / M in · $0.88 / M out`, mono,
   tabular, right-aligned in tables. Keep significant digits for sub-cent
   values; never scientific notation. Unknown price renders `—`, not `$0`.
-  A price line shows `Free` only when the catalog marks the offering free;
-  a zero price without that mark is unknown. `formatPriceLine` owns the line.
+  When either side of a price line is unknown, the whole line is `—`. A line
+  shows `Free` only when both sides are known and 0. `formatPriceLine` owns
+  the line.
   Per-unit prices scale to a readable denomination: tokens per 1M, document
   pages per 1K (`$1 / 1K pages`, never `0.001`).
 - **Costs:** one precision rule, `formatNanoUSD`. From $1 up, cents
@@ -339,6 +340,14 @@ No inline style sets a CSS property directly.
   and when active; virtualized above ~100 rows. Dense catalog tables offer
   drag-resizable columns (thin handle on the header edge, double-click
   resets); the first column flexes to fill, the rest hold their size.
+  A short list that needs no sort, filter, or virtual scroll uses the plain
+  `Table` parts in `components/ui/table.tsx`: a bordered panel that
+  scrolls sideways, `default` (10px 16px cells) or `compact` (8px 12px)
+  density, and header cells that carry `scope="col"`. A cell picks a kind
+  (`text`, `meta`, `code`, or `control`), an optional tone, and `numeric`
+  for right-aligned tabular figures; a call site adds layout only. The
+  `starport/table-primitive` lint rule keeps raw table elements inside
+  `components/ui`.
 - **Selects:** the styled `Select` component only — `appearance-none` over
   `--bg-raised` with a Lucide chevron. The browser-default `<select>`
   chrome never ships. Multi-value filtering uses `FacetFilter`: a popover
@@ -502,8 +511,8 @@ columns, each with its own header (icon + name), stop/retry, and stats line.
   restyle, arbitrary-value, and static-class rules, because that is where
   the styling lives. Configuration is `console/.oxlintrc.json`. A local
   plugin, `console/src/styles/lint-plugin.mjs`, adds
-  `starport/text-4-disabled-only` at warning level: it reports a Text 4 class
-  outside a disabled variant. It becomes an error when no call site trips it.
+  `starport/text-4-disabled-only` at error level: it reports a Text 4 class
+  outside a disabled variant.
 - Classes compose through `cn` from the `cn` package, never through a
   template literal, so conditional classes stay static strings the lint and
   Tailwind can read. Siblings space through `flex gap-*` or `grid gap-*`,
@@ -518,8 +527,7 @@ columns, each with its own header (icon + name), stop/retry, and stats line.
   `Select`, `Pill`, `Card`) migrate to their shadcn counterparts (`Button`
   with DESIGN radii, `Field`, `NativeSelect`, `Badge`, `Card`) once each has
   a variant set tuned to this document. The failed-read state has moved:
-  `QueryError` draws it on `Empty`, and `LoadFailed` is its inline alias
-  until the pages that import it move to `QueryError`. That work is a proposed campaign in `docs/TASKS.md`,
+  `QueryError` draws it on `Empty` or inline, and every page uses it. That work is a proposed campaign in `docs/TASKS.md`,
   not a call-site rewrite.
 - Fonts self-hosted as woff2 (latin, 400/500/600) via `@font-face`; no
   runtime font CDN.

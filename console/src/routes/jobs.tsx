@@ -29,10 +29,15 @@ export const Route = createFileRoute("/jobs")({
     tab: search.tab === "batches" ? "batches" : undefined,
   }),
   loaderDeps: ({ search }) => ({ tab: search.tab }),
-  loader: ({ context, deps }) =>
-    deps.tab === "batches"
-      ? settle(context.queryClient.ensureQueryData(queries.batches()))
-      : settle(context.queryClient.ensureQueryData(queries.videoJobs())),
+  // The page waits for the open panel's list. The video panel also reads
+  // the catalog to name each job's model. That read starts here and is not
+  // awaited, so a gateway that does not answer costs one read bound for each
+  // and not two.
+  loader: ({ context, deps }) => {
+    if (deps.tab === "batches") return settle(context.queryClient.ensureQueryData(queries.batches()));
+    void context.queryClient.prefetchQuery(queries.models());
+    return settle(context.queryClient.ensureQueryData(queries.videoJobs()));
+  },
 });
 
 function JobsPage() {

@@ -63,6 +63,10 @@ func (s *Service) SubmitBackground(ctx context.Context, open OpenRunner, submiss
 		s.finishWorker(worker)
 		return Job{}, err
 	}
+	// The worker context ends at its time limit, and an answer that arrives
+	// before then has ownerWriteBound to reach storage. A clock read after the
+	// worker context started keeps the stored deadline at or after both ends.
+	recorder.ownerDeadline = s.now().UTC().Add(s.executionTimeout + ownerWriteBound)
 	ready := make(chan Job, 1)
 	done := make(chan submissionOutcome, 1)
 	recorder.onNativeDispatch = func(job Job) {
@@ -85,6 +89,32 @@ func (s *Service) SubmitBackground(ctx context.Context, open OpenRunner, submiss
 	case <-ctx.Done():
 		return Job{}, ctx.Err()
 	}
+}
+
+// Owner deadline states that a job API reports for an unconfirmed submission.
+// Neither state says whether the provider accepted, finished, or charged for
+// the work.
+const (
+	// OwnerDeadlineNotReached means the dispatching worker may still record
+	// the provider answer. It does not prove that the worker still runs.
+	OwnerDeadlineNotReached = "not_reached"
+	// OwnerDeadlinePassed means no worker from the dispatch can record an
+	// answer. A read can still close the job from an answer that the worker
+	// stored before the deadline.
+	OwnerDeadlinePassed = "passed"
+)
+
+// OwnerDeadlineStatus compares the stored owner deadline with this service's
+// clock. It is empty when the submission is confirmed or the record holds no
+// deadline. It reads no worker memory, so every replica gives the same answer.
+func (s *Service) OwnerDeadlineStatus(job Job) string {
+	if !job.SubmissionPending || job.OwnerDeadline.IsZero() {
+		return ""
+	}
+	if s.now().Before(job.OwnerDeadline) {
+		return OwnerDeadlineNotReached
+	}
+	return OwnerDeadlinePassed
 }
 
 func (s *Service) startWorker(worker *submissionWorker) error {

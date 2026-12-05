@@ -168,3 +168,17 @@ test("the manage drawer separates shared sources from the account's own", async 
   // the accounts screen.
   expect(container.textContent?.toLowerCase()).not.toContain("byok");
 });
+
+// D6. Account grants decide which accounts a shared credential serves, so the
+// drawer does not say that every account can use it.
+test("the drawer says a grant decides which accounts use the shared credentials", async () => {
+  mount({ state: "ready", usable: true });
+
+  await waitFor(() => expect(screen.getByText("manage…")).toBeTruthy());
+  fireEvent.click(screen.getByText("manage…"));
+
+  expect(
+    await screen.findByText("The operator’s credentials. Accounts that a grant allows can use them."),
+  ).toBeTruthy();
+  expect(screen.queryByText(/Every account.s requests can use them/)).toBeNull();
+});

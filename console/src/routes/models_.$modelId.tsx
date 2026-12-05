@@ -1,10 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { ArrowLeft, Check, Copy } from "lucide-react";
-import { useState } from "react";
 
+import { ReadinessNote } from "@/components/chat/Readiness";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { EntityLogo } from "@/components/catalog/EntityLogo";
+import { BackLink } from "@/components/ui/BackLink";
+import { CopyButton } from "@/components/ui/CopyButton";
+import { MiddleTruncate } from "@/components/ui/MiddleTruncate";
+import { Pill } from "@/components/ui/Pill";
+import { QueryError } from "@/components/ui/QueryError";
 import { DetailSkeleton } from "@/components/ui/skeleton";
 import {
   CapabilityChips,
@@ -32,27 +36,16 @@ export const Route = createFileRoute("/models_/$modelId")({
   component: ModelDetailPage,
 });
 
-function CopyableId({ id }: { id: string }) {
-  const [copied, setCopied] = useState(false);
+// ModelId shows the exact catalog ID a request names. A long ID keeps both
+// ends visible, and the copy control beside it copies the whole value.
+function ModelId({ id }: { id: string }) {
   return (
-    <button
-      type="button"
-      onClick={() => {
-        void navigator.clipboard.writeText(id).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        });
-      }}
-      title="Copy model ID"
-      className="flex items-center gap-1.5 font-mono text-xs text-text-4 transition-colors duration-150 ease-standard hover:text-text-2"
-    >
-      {id}
-      {copied ? (
-        <Check className="size-3 text-success" />
-      ) : (
-        <Copy className="size-3" />
-      )}
-    </button>
+    <div className="flex min-w-0 items-center gap-1.5 text-xs text-text-3">
+      <span className="min-w-0">
+        <MiddleTruncate value={id} tail={8} />
+      </span>
+      <CopyButton text={id} subject="model ID" />
+    </div>
   );
 }
 
@@ -76,16 +69,25 @@ function ModelDetailPage() {
   if (models.isPending) {
     return <DetailSkeleton />;
   }
+  // A failed read says nothing about the catalog. The page names the
+  // failure and offers a retry, and keeps "not in the catalog" for a read
+  // that answered without this model.
+  if (models.isError) {
+    return (
+      <div className="flex flex-col gap-4">
+        <BackLink to="/models">Models</BackLink>
+        <QueryError
+          what="this model"
+          error={models.error}
+          onRetry={() => void models.refetch()}
+        />
+      </div>
+    );
+  }
   if (!model) {
     return (
       <div className="flex flex-col gap-4">
-        <Link
-          to="/models"
-          className="flex items-center gap-1.5 text-xs text-text-3 transition-colors duration-150 ease-standard hover:text-text-1"
-        >
-          <ArrowLeft className="size-3.5" />
-          Models
-        </Link>
+        <BackLink to="/models">Models</BackLink>
         <p className="text-base text-text-3">
           This model is not in the current catalog snapshot.
         </p>
@@ -95,16 +97,13 @@ function ModelDetailPage() {
 
   const author = model.authors?.[0];
   const name = model.name ?? model.id;
+  const readiness = status.isLoading
+    ? undefined
+    : chatReadiness(model.id, [model], status.data?.providers);
 
   return (
     <div className="flex flex-col gap-5">
-      <Link
-        to="/models"
-        className="flex items-center gap-1.5 text-xs text-text-3 transition-colors duration-150 ease-standard hover:text-text-1"
-      >
-        <ArrowLeft className="size-3.5" />
-        Models
-      </Link>
+      <BackLink to="/models">Models</BackLink>
 
       <PageHeader
         leading={
@@ -119,21 +118,12 @@ function ModelDetailPage() {
         }
         title={name}
         meta={
-          model.open_weights && (
-            <span className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-3">
-              open weights
-            </span>
-          )
+          model.open_weights && <Pill tone="neutral">Open weights</Pill>
         }
-        aside={
-          <ModelActions
-            modelId={model.id}
-            readiness={status.isLoading ? undefined : chatReadiness(model.id, [model], status.data?.providers)}
-          />
-        }
+        aside={<ModelActions modelId={model.id} readiness={readiness} />}
       >
         <div className="mt-1">
-          <CopyableId id={model.id} />
+          <ModelId id={model.id} />
         </div>
         {model.description && (
           <p className="mt-2 max-w-prose text-sm text-text-3">
@@ -142,7 +132,9 @@ function ModelDetailPage() {
         )}
       </PageHeader>
 
-      <div className="flex flex-wrap items-center gap-4 text-sm text-text-2">
+      {readiness && <ReadinessNote readiness={readiness} />}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-2">
         <span className="tabular-nums">
           {formatContext(model.context_length)} context
         </span>
@@ -154,11 +146,12 @@ function ModelDetailPage() {
             key={entry.id}
             to="/authors/$authorId"
             params={{ authorId: entry.id }}
-            className="text-accent-link transition-colors duration-150 ease-standard hover:underline"
+            className="inline-flex items-center text-accent-link transition-colors duration-150 ease-standard hover:underline max-md:min-h-11"
           >
             {entry.name ?? entry.id}
           </Link>
         ))}
+        <LineageLinks model={model} />
       </div>
 
       <CapabilityChips model={model} />
@@ -171,12 +164,9 @@ function ModelDetailPage() {
         >
           <span className="w-24 shrink-0 text-xs text-text-3">Tags</span>
           {(model.tags ?? []).map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex h-5 items-center rounded-xs bg-bg-raised px-1.5 text-xs text-text-3"
-            >
+            <Pill key={tag} tone="neutral">
               {tag}
-            </span>
+            </Pill>
           ))}
         </div>
       )}
@@ -191,8 +181,6 @@ function ModelDetailPage() {
           generation={status.data?.catalog_generation_id}
         />
       </section>
-
-      <LineageLinks model={model} />
     </div>
   );
 }

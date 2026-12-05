@@ -145,6 +145,31 @@ class WatchTests(unittest.TestCase):
         self.assertIn(" tests=", line)
 
 
+def workflow_jobs():
+    """Return each job of the CI workflow as {name: text}."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    body = text[text.index("\njobs:\n"):]
+    return {match.group(1): match.group(2) for match in re.finditer(r"^  ([a-z0-9-]+):\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)", body, re.M | re.S)}
+
+
+class WindowsBuildIDContractTests(unittest.TestCase):
+    """A test binary that the go command rewrites can deadlock in CreateProcess on Windows (golang/go#81368)."""
+
+    def test_every_windows_go_job_links_without_a_build_id(self):
+        jobs = {name: text for name, text in workflow_jobs().items()
+                if "windows-" in text and "uses: actions/setup-go@" in text}
+        self.assertEqual(sorted(jobs), ["app-test", "recovery-test", "test"])
+        for name, text in jobs.items():
+            with self.subTest(job=name):
+                env = re.search(r"^    env:\n((?:      .*\n)+)", text, re.M)
+                self.assertIsNotNone(env)
+                flags = re.search(r"^      GOFLAGS: (.+)$", env.group(1), re.M)
+                self.assertIsNotNone(flags, "the job env sets no GOFLAGS")
+                self.assertIn("-ldflags=-buildid=", flags.group(1))
+                if "windows-" not in re.search(r"^    runs-on: (.+)$", text, re.M).group(1):
+                    self.assertEqual(flags.group(1), "${{ startsWith(matrix.runner, 'windows-') && '-ldflags=-buildid=' || '' }}")
+
+
 class WorkflowContractTests(unittest.TestCase):
     def setUp(self):
         self.step = workflow_step("Run native tests")

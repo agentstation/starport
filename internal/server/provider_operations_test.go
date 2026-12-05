@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentstation/starport/internal/apikey"
 	"github.com/agentstation/starport/internal/providers"
+	"github.com/agentstation/starport/internal/providers/keyring"
 	providerstate "github.com/agentstation/starport/internal/providers/state"
 	"github.com/agentstation/starport/internal/providers/statuspage"
 )
@@ -51,6 +52,50 @@ func TestAdminProviderStatusContract(t *testing.T) {
 	require.Equal(t, "catalog-1", response.CatalogGenerationID)
 	require.Len(t, response.Providers, 1)
 	require.NotContains(t, recorder.Body.String(), "material-version")
+	require.NotContains(t, recorder.Body.String(), "provider-secret")
+}
+
+// TestAdminProviderStatusCountsSharedCredentials pins the additive
+// shared_credentials field: the runtime projection reports the environment
+// credential alone, so the count is what tells a provider no credential
+// serves from one a shared credential does.
+func TestAdminProviderStatusCountsSharedCredentials(t *testing.T) {
+	operations := &providerOperationsStub{state: providerstate.Snapshot{
+		Revision: 3, CatalogGenerationID: "catalog-1",
+		Providers: []providerstate.ProviderStatus{
+			{ProviderID: catalogs.ProviderIDOpenAI},
+			{ProviderID: catalogs.ProviderIDAnthropic},
+		},
+	}}
+	server := newTestServer(
+		t, &Config{MaxRequestSize: 1 << 20}, withTestProviderOperations(operations),
+	)
+	ctx := t.Context()
+	for range 2 {
+		_, err := server.providerKeys.AddSharedCredential(ctx, string(catalogs.ProviderIDOpenAI),
+			map[string]string{"api-key": "provider-secret"}, nil, keyring.SharedCredentialParams{})
+		require.NoError(t, err)
+	}
+	secret := createServerAPIKey(t, server, "provider-admin", []string{"admin"})
+
+	recorder := serveAuthorized(
+		server, http.MethodGet, "/api/v1/admin/providers", secret, context.Background(),
+	)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var response struct {
+		Providers []struct {
+			ProviderID        string `json:"provider_id"`
+			SharedCredentials *int   `json:"shared_credentials"`
+		} `json:"providers"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+	require.Len(t, response.Providers, 2)
+	counts := map[string]int{}
+	for _, provider := range response.Providers {
+		require.NotNil(t, provider.SharedCredentials, "a read shared plane reports a count for %s", provider.ProviderID)
+		counts[provider.ProviderID] = *provider.SharedCredentials
+	}
+	require.Equal(t, map[string]int{"openai": 2, "anthropic": 0}, counts)
 	require.NotContains(t, recorder.Body.String(), "provider-secret")
 }
 

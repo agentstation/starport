@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useCatalogRefresh, type CatalogAdminRead } from "@/components/shell/CatalogSummary";
 import { Button } from "@/components/ui/button";
 import { Pill, type PillTone } from "@/components/ui/Pill";
+import { QueryError } from "@/components/ui/QueryError";
 import { ApiError, type CatalogOperation } from "@/lib/api";
 import { shortGenerationID } from "@/lib/format";
 import { queries } from "@/lib/queries";
@@ -84,6 +85,9 @@ export function CatalogRefresh({ admin }: { admin: CatalogAdminRead }) {
   const working = open(operation) || admin.working !== undefined;
   const state = operation?.state ? RUN_STATE[operation.state] : undefined;
   const pruned = run.error instanceof ApiError && run.error.status === 404;
+  // Any other failed read leaves the run state from the start answer on the
+  // page, which may be stale, so the page states the failure with a retry.
+  const failed = run.isError && !pruned;
 
   return (
     <div className="flex flex-col gap-2">
@@ -119,6 +123,9 @@ export function CatalogRefresh({ admin }: { admin: CatalogAdminRead }) {
         {pruned && <p>The gateway no longer keeps this run.</p>}
         {operation && runFacts(operation).map((fact) => <p key={fact}>{fact}</p>)}
       </div>
+      {failed && (
+        <QueryError variant="inline" what="the refresh run" error={run.error} onRetry={() => void run.refetch()} />
+      )}
       <p className="text-xs text-text-3">{PIN_POINTER}</p>
     </div>
   );

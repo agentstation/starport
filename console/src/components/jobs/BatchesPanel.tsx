@@ -3,11 +3,13 @@ import { Download, Layers, X } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty } from "@/components/ui/Empty";
 import { GhostButton } from "@/components/ui/Form";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { TableSkeleton } from "@/components/ui/skeleton";
+import { QueryError } from "@/components/ui/QueryError";
 import {
   accessMessage,
   ApiError,
@@ -170,13 +172,12 @@ export function BatchesPanel() {
 
   let body: ReactNode;
   if (batches.error) {
-    body = (
-      <p className="text-base text-text-3">
-        {batches.error instanceof ApiError && batches.error.needsKey
-          ? accessMessage(batches.error, "batches:write")
-          : `Failed to load batches: ${batches.error.message}`}
-      </p>
-    );
+    body =
+      batches.error instanceof ApiError && batches.error.needsKey ? (
+        <p className="text-base text-text-3">{accessMessage(batches.error, "batches:write")}</p>
+      ) : (
+        <QueryError what="batches" error={batches.error} onRetry={() => void batches.refetch()} />
+      );
   } else if (batches.isPending) {
     body = <TableSkeleton columns={6} />;
   } else if (rows.length === 0) {
@@ -190,77 +191,71 @@ export function BatchesPanel() {
     );
   } else {
     body = (
-      <div className="overflow-x-auto rounded-md border border-border-1 bg-bg-panel">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-1 text-left text-xs font-medium text-text-3">
-              <th scope="col" className="px-4 py-2.5">Batch</th>
-              <th scope="col" className="px-4 py-2.5">Endpoint</th>
-              <th scope="col" className="px-4 py-2.5">State</th>
-              <th scope="col" className="px-4 py-2.5">Progress</th>
-              <th scope="col" className="px-4 py-2.5">Created</th>
-              <th scope="col" className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((batch) => {
-              const reason = reasonText(batch);
-              return (
-                <tr
-                  key={batch.id}
-                  data-testid="batch-row"
-                  className="border-b border-border-1 last:border-0 align-top"
-                >
-                  <td className="px-4 py-2.5 font-mono text-xs text-text-2">{batch.id}</td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-text-2">{batch.endpoint}</td>
-                  <td className="px-4 py-2.5">
-                    <Pill tone={STATUS_TONE[batch.status] ?? "neutral"}>
-                      {batch.status.replaceAll("_", " ")}
-                    </Pill>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex flex-col gap-1.5">
-                      <BatchProgress counts={batch.request_counts} />
-                      {reason && (
-                        <p data-testid="batch-failure" className="text-xs text-error">
-                          {reason}
-                        </p>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-text-3">
-                    <RelativeTime iso={new Date(batch.created_at * 1000).toISOString()} />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center justify-end gap-2">
-                      {batch.output_file_id && (
-                        <FileDownload
-                          fileID={batch.output_file_id}
-                          label="Output file"
-                          filename={`${batch.id}-output.jsonl`}
-                        />
-                      )}
-                      {batch.error_file_id && (
-                        <FileDownload
-                          fileID={batch.error_file_id}
-                          label="Error file"
-                          filename={`${batch.id}-errors.jsonl`}
-                        />
-                      )}
-                      {!terminal(batch) && (
-                        <GhostButton onClick={() => setCancelling(batch)}>
-                          <X className="size-3.5" />
-                          Cancel
-                        </GhostButton>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Batch</TableHead>
+            <TableHead>Endpoint</TableHead>
+            <TableHead>State</TableHead>
+            <TableHead>Progress</TableHead>
+            <TableHead>Created</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((batch) => {
+            const reason = reasonText(batch);
+            return (
+              <TableRow key={batch.id} data-testid="batch-row" className="align-top">
+                <TableCell kind="code">{batch.id}</TableCell>
+                <TableCell kind="code">{batch.endpoint}</TableCell>
+                <TableCell kind="control">
+                  <Pill tone={STATUS_TONE[batch.status] ?? "neutral"}>
+                    {batch.status.replaceAll("_", " ")}
+                  </Pill>
+                </TableCell>
+                <TableCell kind="control">
+                  <div className="flex flex-col gap-1.5">
+                    <BatchProgress counts={batch.request_counts} />
+                    {reason && (
+                      <p data-testid="batch-failure" className="text-xs text-error">
+                        {reason}
+                      </p>
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell kind="meta">
+                  <RelativeTime iso={new Date(batch.created_at * 1000).toISOString()} />
+                </TableCell>
+                <TableCell kind="control">
+                  <div className="flex items-center justify-end gap-2">
+                    {batch.output_file_id && (
+                      <FileDownload
+                        fileID={batch.output_file_id}
+                        label="Output file"
+                        filename={`${batch.id}-output.jsonl`}
+                      />
+                    )}
+                    {batch.error_file_id && (
+                      <FileDownload
+                        fileID={batch.error_file_id}
+                        label="Error file"
+                        filename={`${batch.id}-errors.jsonl`}
+                      />
+                    )}
+                    {!terminal(batch) && (
+                      <GhostButton onClick={() => setCancelling(batch)}>
+                        <X className="size-3.5" />
+                        Cancel
+                      </GhostButton>
+                    )}
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
     );
   }
 
@@ -268,7 +263,7 @@ export function BatchesPanel() {
     <div className="flex flex-col gap-4">
       {body}
       {batches.data?.capped && (
-        <p className="text-xs text-text-4">
+        <p className="text-xs text-text-3">
           The listing is capped, so this shows the newest batches only.
         </p>
       )}

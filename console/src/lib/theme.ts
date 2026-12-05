@@ -1,8 +1,8 @@
 // Theme state. Dark is the design-first default on :root; the
 // data-theme="light" attribute applies the light palette (DESIGN.md,
 // implementation mapping). The saved choice wins; "system" follows
-// prefers-color-scheme. index.html sets the same attribute before the
-// first paint, so this module only keeps it current.
+// prefers-color-scheme. public/theme-boot.js sets the same attribute before
+// the first paint, so this module only keeps it current.
 
 export type ThemeChoice = "dark" | "light" | "system";
 
@@ -58,8 +58,9 @@ export function onThemeChange(listener: () => void): () => void {
   return () => themeListeners.delete(listener);
 }
 
-// Bootstrap: confirm what index.html applied before paint (main.tsx runs
-// this before render) and track system changes while on "system".
+// Bootstrap: confirm what public/theme-boot.js applied before paint
+// (main.tsx runs this before render) and track system changes while on
+// "system".
 export function initTheme(): void {
   applyTheme(savedTheme());
   window.matchMedia(lightQuery).addEventListener("change", () => {

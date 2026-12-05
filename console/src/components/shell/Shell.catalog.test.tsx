@@ -67,7 +67,7 @@ test("a small screen drops the header slot and puts a 44 px control in the top b
   expect(screen.getByTestId("top-bar-status").contains(chip)).toBe(true);
   expect(screen.queryByTestId("catalog-slot")).toBeNull();
   // The icon-only control carries the verdict and the age in its name.
-  const named = await screen.findByLabelText(/The catalog is fresh\. It is 2h old\./);
+  const named = await screen.findByLabelText(/Catalog 2h old, fresh\./);
   expect(named).toBe(chip);
 });
 

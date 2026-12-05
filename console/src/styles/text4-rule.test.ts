@@ -36,13 +36,13 @@ describe("starport/text-4-disabled-only", () => {
     expect(found.every((entry) => entry.severity === "warning")).toBe(true);
   });
 
-  it("runs at warning level in the console config and finds no Text 4 in the primitives", () => {
-    const found = runOxlint(["src/components/ui"]).filter((entry) => entry.code === RULE);
+  it("runs at error level in the console config and finds no Text 4 in the console", () => {
+    const found = runOxlint(["src"]).filter((entry) => entry.code === RULE);
     expect(found).toEqual([]);
 
-    // A call site outside the primitives still trips the rule, as a warning.
+    // A call site outside the primitives trips the rule, as an error.
     const fixture = scratch.write("CallSite.tsx", 'export const hint = <p className="text-text-4">Readable</p>;\n');
     const reported = runOxlint(["-c", `${CONSOLE}/.oxlintrc.json`, fixture]).filter((entry) => entry.code === RULE);
-    expect(reported.map((entry) => entry.severity)).toEqual(["warning"]);
+    expect(reported.map((entry) => entry.severity)).toEqual(["error"]);
   });
 });

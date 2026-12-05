@@ -1,7 +1,7 @@
 # Starport Task Management & Status
 
 **Single Source of Truth for Task Status**  
-Last Updated: 2026-12-01
+Last Updated: 2026-12-05
 
 ## 🚀 Current Sprint: Starport v1
 
@@ -13,6 +13,15 @@ The `starport-site` environment now has its Cloudflare secrets (LR9). The Site w
 The next release needs a Starmap tag first, because `scripts/verify-starmap-pin.sh` fails on the current pin.
 The product demos plan completed on 2026-10-09 through #435, #436, and #439.
 The developer experience plan completed on 2026-10-11 through #441 to #449.
+
+**Shared upgrade from v1.2.x (in progress).** This work adds `starport upgrade`.
+The command upgrades a shared deployment of v1.2.0 or v1.2.1 in its own stores.
+SU14 (#592) proves the upgrade on a v1.2.0 fixture.
+The plan `docs/plans/shared-upgrade-plan.html` merged in #563.
+The lane pull requests #564 to #567, #570 to #575, #577, #581, #588, and #589 merged on 2026-12-04 and 2026-12-05.
+#589 adds the command, and #581 adds the gateway refusal that the procedure names.
+The CI proof on released stores (#596) and the plan ledger update (#591) are open.
+The operator procedure is [Upgrade a shared deployment of v1.2.1](site/storage/migration.md#upgrade-a-shared-deployment-of-v121).
 
 The production catalog plan completed on 2026-10-08 against Starmap `v0.17.0` and Starport `v1.3.0`.
 Its archive lives in `agentstation/starmap` at `docs/reviews/catalog-lifecycle/starport-production-catalog-plan.html`.
@@ -98,8 +107,8 @@ the shadcn `Card`, and the sonner toasts to the Base UI toast. The
 `LoadingFailed` item is done in the primitive: `QueryError`
 (`console/src/components/ui/QueryError.tsx`) draws a failed read on `Empty`
 with `role="alert"`, a "Try again" that calls the query's refetch, and an
-optional fix link. `LoadFailed` stays as its inline alias until the pages
-that import it move to `QueryError`; then delete it. No shadcn `Alert` was
+optional fix link. Every page uses it, and the `LoadFailed` alias is
+deleted. No shadcn `Alert` was
 added, because `Empty` and the inline row cover every failed-read layout.
 Triage the oxlint React plugin findings recorded on
 2026-09-21 (nine `set-state-in-effect`, five `purity`, one `refs`, one

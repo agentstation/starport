@@ -11,6 +11,7 @@ import {
   credentialRank,
   ProviderCard,
   providerHealth,
+  providerListHealth,
 } from "./ProviderCard";
 
 // The cards are unit-tested outside a live router: Link renders as a
@@ -205,15 +206,16 @@ test("shows the provider's own incident description on the card", () => {
   );
 });
 
-test("labels a missing credential 'no credential'", () => {
+test("labels a missing credential with the credential vocabulary", () => {
   render(
     <ProviderCard
-      status={runtime({ operator_credential: { state: "not_configured" } })}
+      status={runtime({ operator_credential: { state: "not_configured" }, shared_credentials: 0 })}
       entry={entry}
     />,
   );
 
-  expect(screen.getByText("no credential")).toBeDefined();
+  expect(screen.getByText("Not set")).toBeDefined();
+  expect(screen.queryByText(/not_configured/)).toBeNull();
 });
 
 test("surfaces the credential failure reason", () => {
@@ -230,8 +232,10 @@ test("surfaces the credential failure reason", () => {
     />,
   );
 
-  expect(screen.getByText("invalid")).toBeDefined();
-  expect(screen.getByText("credential rejected")).toBeDefined();
+  expect(screen.getByText("Invalid")).toBeDefined();
+  expect(screen.getByText("Credential rejected")).toBeDefined();
+  // No wire value reaches the card: every state and reason reads as words.
+  expect(screen.getByTestId("provider-card").textContent).not.toMatch(/_/);
 });
 
 test("reports an adapter with nothing to serve as 'no models'", () => {
@@ -298,4 +302,87 @@ test("ranks usable credentials first and missing credentials last", () => {
   expect(
     credentialRank(runtime({ operator_credential: { state: "not_configured" } })),
   ).toBe(2);
+});
+
+test("says not checked, never healthy, beside a Not set pill when no credential exists", () => {
+  render(
+    <ProviderCard
+      status={runtime({
+        operator_credential: { state: "not_configured" },
+        shared_credentials: 0,
+      })}
+      entry={entry}
+    />,
+  );
+
+  expect(screen.getByTestId("health-badge").textContent).toBe("not checked");
+  expect(screen.getByText("Not set")).toBeDefined();
+  expect(screen.queryByText("healthy")).toBeNull();
+});
+
+test("a shared credential serves the provider: liveness shows and no Not set pill", () => {
+  render(
+    <ProviderCard
+      status={runtime({
+        operator_credential: { state: "not_configured" },
+        offerings: [{ provider_model_id: "a", state: "healthy" }],
+        shared_credentials: 2,
+      })}
+      entry={entry}
+    />,
+  );
+
+  expect(screen.getByTestId("health-badge").textContent).toBe("healthy");
+  expect(screen.queryByText("Not set")).toBeNull();
+});
+
+test("an unread shared plane claims nothing: the verdict stays on liveness", () => {
+  expect(
+    providerListHealth(runtime({ operator_credential: { state: "not_configured" } }))
+      .state,
+  ).toBe("degraded");
+});
+
+test("ranks a provider a shared credential serves with the credentialed ones", () => {
+  expect(
+    credentialRank(
+      runtime({ operator_credential: { state: "not_configured" }, shared_credentials: 1 }),
+    ),
+  ).toBe(0);
+});
+
+// D6. The pill names the credential posture in each of the four cases the
+// runtime status can report: a shared credential alone, the environment
+// credential alone, neither, and a shared count the gateway could not read.
+test("the credential pill names each posture: Shared, none, Not set, and Unknown", () => {
+  const unset = { operator_credential: { state: "not_configured" as const } };
+
+  const shared = render(
+    <ProviderCard status={runtime({ ...unset, shared_credentials: 2 })} entry={entry} />,
+  );
+  const sharedPill = screen.getByText("Shared");
+  expect(sharedPill.getAttribute("title")).toBe(
+    "A shared credential is stored. Account grants decide which accounts it serves.",
+  );
+  shared.unmount();
+
+  // The environment credential pays, so the card shows no credential pill.
+  const operator = render(
+    <ProviderCard status={runtime({ shared_credentials: 0 })} entry={entry} />,
+  );
+  expect(screen.queryByText("Shared")).toBeNull();
+  expect(screen.queryByText("Not set")).toBeNull();
+  expect(screen.queryByText("Unknown")).toBeNull();
+  operator.unmount();
+
+  const neither = render(
+    <ProviderCard status={runtime({ ...unset, shared_credentials: 0 })} entry={entry} />,
+  );
+  expect(screen.getByText("Not set")).toBeDefined();
+  neither.unmount();
+
+  render(<ProviderCard status={runtime(unset)} entry={entry} />);
+  const unknown = screen.getByText("Unknown");
+  expect(unknown.getAttribute("title")).toMatch(/could not read the shared credentials/);
+  expect(screen.queryByText("Not set")).toBeNull();
 });

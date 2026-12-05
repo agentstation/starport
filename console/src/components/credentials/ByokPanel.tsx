@@ -5,6 +5,8 @@ import { useState } from "react";
 import { CredentialApplyModal } from "@/components/credentials/CredentialApplyModal";
 import { Field, RowAction } from "@/components/ui/Form";
 import { Select } from "@/components/ui/Select";
+import { IconButton } from "@/components/ui/IconButton";
+import { QueryError } from "@/components/ui/QueryError";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import {
   deleteBYOKCredential,
@@ -105,9 +107,12 @@ export function ByokPanel({ accountId }: { accountId: string }) {
       {credentials.isPending ? (
         <p className="text-sm text-text-3">Loading BYOK credentials…</p>
       ) : credentials.error ? (
-        <p className="text-sm text-text-3">
-          Failed to load BYOK credentials: {credentials.error.message}
-        </p>
+        <QueryError
+          what="the BYOK credentials"
+          error={credentials.error}
+          onRetry={() => void credentials.refetch()}
+          variant="inline"
+        />
       ) : stored.length === 0 ? (
         <p className="text-sm text-text-3">
           This account brings no credentials of its own.
@@ -123,7 +128,7 @@ export function ByokPanel({ accountId }: { accountId: string }) {
                 <span className="truncate text-sm text-text-1">
                   {nameOf(record.provider)}
                 </span>
-                <span className="text-xs text-text-4">
+                <span className="text-xs text-text-3">
                   stored <RelativeTime iso={record.created_at} />
                   {record.last_used ? (
                     <>
@@ -142,15 +147,14 @@ export function ByokPanel({ accountId }: { accountId: string }) {
                 >
                   validate
                 </RowAction>
-                <button
-                  type="button"
+                <IconButton
+                  variant="destructive"
                   onClick={() => remove.mutate(record.provider)}
                   disabled={remove.isPending}
-                  aria-label={`Remove the ${record.provider} BYOK credential`}
-                  className="flex size-7 items-center justify-center rounded-xs text-text-3 transition-colors duration-150 ease-standard hover:bg-error-tint hover:text-error disabled:opacity-50"
+                  label={`Remove the ${record.provider} BYOK credential`}
                 >
                   <Trash2 className="size-3.5" />
-                </button>
+                </IconButton>
               </div>
             </li>
           ))}
