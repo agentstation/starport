@@ -70,7 +70,7 @@ def go_read_paths():
 
 class ClassifierTests(unittest.TestCase):
     def test_documentation_and_site_files_are_docs(self):
-        for path in ("CHANGELOG.md", "DESIGN.md", "AGENTS.md", "docs/plans/README.md", "docs/plans/shared-upgrade-plan.html",
+        for path in ("CHANGELOG.md", "DESIGN.md", "AGENTS.md", "docs/plans/README.md", "docs/plans/launch-readiness-plan.html",
                      "docs/OPERATOR-GUIDE.md", "docs/site/operate-starport/upgrades.md", "website/src/lib/splash-facts.ts",
                      "website/package.json", ".github/ISSUE_TEMPLATE/bug_report.md", ".github/pull_request_template.md",
                      ".github/CODEOWNERS"):
