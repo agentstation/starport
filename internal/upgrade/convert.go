@@ -38,8 +38,11 @@ const (
 	KeyRefuse KeyAction = "refuse"
 )
 
-// prefixRule is one row of the prefix table. The census in
-// docs/plans/proof/shared-upgrade/census.md records the reason of each row.
+// prefixRule is one row of the prefix table. A copied prefix holds records
+// that the current release decodes unchanged. A converted prefix holds records
+// whose schema changed after v1.2.1, and one converter owns each. A dropped
+// prefix holds runtime state, a cache, or a lease that expires or that the
+// gateway rebuilds.
 type prefixRule struct {
 	Prefix string
 	Action KeyAction

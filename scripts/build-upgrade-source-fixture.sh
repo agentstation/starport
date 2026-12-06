@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the v1.2.1 source fixture for the shared-upgrade plan (task SU1).
+# Build the v1.2.1 source fixture for the shared-upgrade proof.
 #
 #   bash scripts/build-upgrade-source-fixture.sh --out DIR [--keep]
 #

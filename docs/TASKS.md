@@ -7,20 +7,17 @@ Last Updated: 2026-12-05
 
 ### Active Work
 
-The active plans are the [launch readiness plan](plans/launch-readiness-plan.html) and the [shared upgrade plan](plans/shared-upgrade-plan.html).
+The active plan is the [launch readiness plan](plans/launch-readiness-plan.html).
 Releases v1.4.0, v1.4.1, and v1.4.2 shipped on 2026-11-26 and 2026-11-27.
 The `starport-site` environment now has its Cloudflare secrets (LR9). The Site workflow deployed `main` at `d1c38906` on 2026-12-02 (run 46927628728).
 Main pins the Starmap tag v0.17.4, and `scripts/verify-starmap-pin.sh` passes. The catalog sync #598 pins an untagged Starmap commit with a test change, so it waits for a Starmap tag.
 The product demos plan completed on 2026-10-09 through #435, #436, and #439.
 The developer experience plan completed on 2026-10-11 through #441 to #449.
 
-**Shared upgrade from v1.2.x (in progress).** This work adds `starport upgrade`.
-The command upgrades a shared deployment of v1.2.0 or v1.2.1 in its own stores.
-SU14 (#592) proves the upgrade on a v1.2.0 fixture.
-The plan `docs/plans/shared-upgrade-plan.html` merged in #563.
-The lane pull requests #564 to #567, #570 to #575, #577, #581, #588, and #589 merged on 2026-12-04 and 2026-12-05.
-#589 adds the command, and #581 adds the gateway refusal that the procedure names.
-The CI proof on released stores (#596) and the plan ledger update (#591) are open.
+**Shared upgrade from v1.2.x (complete).** `starport upgrade` upgrades a shared deployment of v1.2.0 or v1.2.1 in its own stores.
+The shared upgrade plan merged in #563, and its lane pull requests #564 to #567, #570 to #575, #577, #581, #588, #589, #591, #592, and #596 merged from 2026-12-04 to 2026-12-05.
+The Durable Work Recovery CI job proves the upgrade on released v1.2.1 stores with real PostgreSQL, Valkey, and MinIO; it passed on main `fc0a397c`.
+The plan closed on 2026-12-05, and its file and proof root were deleted.
 The operator procedure is [Upgrade a shared deployment of v1.2.1](site/storage/migration.md#upgrade-a-shared-deployment-of-v121).
 
 The production catalog plan completed on 2026-10-08 against Starmap `v0.17.0` and Starport `v1.3.0`.
