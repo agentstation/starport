@@ -290,7 +290,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 		var billing *catalogs.TextChatBilling
 		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, &billing))
 		if refusal != nil {
-			return nil, refusal, execution.AttemptActionStop
+			return nil, refusal, admissionRefusalAction(refusal)
 		}
 		callCtx, callSpan := telemetry.StartSpan(attemptCtx, telemetry.SpanProviderCall,
 			attribute.String(telemetry.AttrProvider, planned.Route.ProviderID),

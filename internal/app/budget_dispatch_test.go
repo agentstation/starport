@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentstation/starmap/pkg/catalogs"
+	"github.com/agentstation/starport/internal/apikey"
 	"github.com/agentstation/starport/internal/limits"
 	"github.com/agentstation/starport/internal/limits/reservation"
 	"github.com/stretchr/testify/require"
@@ -137,6 +138,79 @@ func TestProductionBudgetDispatchUnknownCostAndAbsentBudgets(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, keys)
 		})
+	}
+}
+
+// A candidate without a verified bound is skipped, not fatal. The request ends
+// with the bound refusal only when no candidate can be bounded.
+func TestProductionBudgetSkipsCandidateWithUnknownBound(t *testing.T) {
+	spend := &limits.Limits{Spend: &limits.Budget{Limit: 100_000_000, Interval: limits.IntervalDay}}
+	// Auto routing sorted by throughput plans openai/gpt-4o before
+	// openai/gpt-4o-mini. Only openai/gpt-4o-mini declares complete
+	// text-chat billing in the bundled catalog.
+	const auto = `"model":"openrouter/auto","provider":{"sort":"throughput"}`
+	for _, stream := range []bool{false, true} {
+		for _, test := range []struct {
+			name    string
+			allowed []string
+			route   string
+			status  int
+		}{
+			{"next-bounded", []string{"openai/gpt-4o", "openai/gpt-4o-mini"}, auto, http.StatusOK},
+			{"none-bounded", []string{"openai/gpt-4o"}, auto, http.StatusServiceUnavailable},
+			// A spend hold cannot price a models list, which the provider
+			// also receives, so no candidate has a bound.
+			{"models-list", nil, `"models":["openai/gpt-4o","openai/gpt-4o-mini"]`, http.StatusServiceUnavailable},
+		} {
+			t.Run(strconv.FormatBool(stream)+"/"+test.name, func(t *testing.T) {
+				sent := make(chan string, 1)
+				fixture := newPerformanceFixtureForProviders(t, 0, nil, true, spend,
+					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						var body struct {
+							Model string `json:"model"`
+						}
+						if err := json.UnmarshalRead(r.Body, &body); err != nil {
+							http.Error(w, err.Error(), http.StatusBadRequest)
+							return
+						}
+						sent <- body.Model
+						if stream {
+							w.Header().Set("Content-Type", "text/event-stream")
+							_, _ = io.WriteString(w, "data: {\"id\":\"bound-fallthrough\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}],\"usage\":{\"prompt_tokens\":8,\"completion_tokens\":3,\"total_tokens\":11,\"prompt_tokens_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n")
+							return
+						}
+						budgetReply(w)
+					}),
+					[]performanceProvider{{catalogs.ProviderIDOpenAI, "OPENAI_API_KEY", "Authorization", "Bearer sk-test-key", []string{"/v1/chat/completions"}}},
+					func(key *apikey.APIKey) {
+						if test.allowed != nil {
+							key.AllowedModels = test.allowed
+						}
+					})
+				request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fixture.gateway.URL+"/api/v1/chat/completions",
+					strings.NewReader(`{`+test.route+`,"stream":`+strconv.FormatBool(stream)+`,"max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}`))
+				require.NoError(t, err)
+				request.Header.Set("Authorization", "Bearer "+performanceGatewayKey)
+				request.Header.Set("Content-Type", "application/json")
+				response, err := fixture.client.Do(request)
+				require.NoError(t, err)
+				reply, err := io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.NoError(t, response.Body.Close())
+				require.Equal(t, test.status, response.StatusCode, string(reply))
+				keys, err := fixture.application.store.ScanWithPrefix(t.Context(), "budget:v1:attempt:", 100)
+				require.NoError(t, err)
+				if test.status != http.StatusOK {
+					require.Contains(t, string(reply), "The selected offering has no verified billing bound for this request.")
+					require.Zero(t, fixture.calls.Load())
+					require.Empty(t, keys)
+					return
+				}
+				require.EqualValues(t, 1, fixture.calls.Load())
+				require.Equal(t, "gpt-4o-mini", <-sent)
+				require.Len(t, keys, 1, "only the bounded candidate holds budget")
+			})
+		}
 	}
 }
 

@@ -80,7 +80,7 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 		var billing *catalogs.TextChatBilling
 		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, &billing))
 		if refusal != nil {
-			return nil, refusal, execution.AttemptActionStop
+			return nil, refusal, admissionRefusalAction(refusal)
 		}
 		timer := execution.OverheadTimerFrom(attemptCtx)
 		// The first event is part of establishment: providers such as Groq

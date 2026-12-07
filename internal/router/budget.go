@@ -12,6 +12,7 @@ import (
 	"github.com/agentstation/starmap/pkg/catalogs"
 
 	runtimecatalog "github.com/agentstation/starport/internal/catalog"
+	"github.com/agentstation/starport/internal/execution"
 	"github.com/agentstation/starport/internal/failure"
 	"github.com/agentstation/starport/internal/limits/admission"
 	"github.com/agentstation/starport/internal/limits/reservation"
@@ -68,6 +69,17 @@ func budgetFailure(err error) *failure.Failure {
 		message = "The selected offering has no verified billing bound for this request."
 	}
 	return failure.New(kind, message, false, failure.ProviderDetails{}, err)
+}
+
+// admissionRefusalAction lets the executor try the next planned candidate when
+// this one has no verified bound. The next candidate can have a bound. The
+// request ends with this refusal when no candidate is left. Every other
+// admission refusal ends the request.
+func admissionRefusalAction(refusal *failure.Failure) execution.AttemptAction {
+	if errors.Is(refusal, admission.ErrBoundUnknown) {
+		return execution.AttemptActionFallbackRoute
+	}
+	return execution.AttemptActionStop
 }
 
 // chatTokenQuote uses provider limits, never a local token estimate.
