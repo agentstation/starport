@@ -43,8 +43,8 @@ func TestAPagePriceTravelsBesideTheTokenPrices(t *testing.T) {
 	})
 
 	require.NotNil(t, pricing)
-	require.Equal(t, "2e-06", pricing.Prompt)
-	require.Equal(t, "7.74e-05", pricing.PageInput)
+	require.Equal(t, "0.000002", pricing.Prompt)
+	require.Equal(t, "0.0000774", pricing.PageInput)
 }
 
 // TestAnOfferingThatPricesNothingReportsNothing keeps the absent case absent.

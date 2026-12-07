@@ -42,7 +42,7 @@ func TestCatalogViewsKeepOneOfferingPriceRecordAcrossRefresh(t *testing.T) {
 		require.Equal(t, &ModelPricing{Prompt: prompt, Completion: completion, Currency: "USD"}, models[0].Pricing)
 		require.Len(t, models[0].Offerings, 2)
 		require.Equal(t, &OfferingPricingInfo{Prompt: prompt, Completion: completion, Currency: "USD"}, models[0].Offerings[0].Pricing)
-		require.Equal(t, &OfferingPricingInfo{Prompt: "7e-06", Completion: "3e-06", Currency: "USD"}, models[0].Offerings[1].Pricing)
+		require.Equal(t, &OfferingPricingInfo{Prompt: "0.000007", Completion: "0.000003", Currency: "USD"}, models[0].Offerings[1].Pricing)
 		endpoints := EndpointsForViewer(snapshot, "author/model", policy)
 		require.Len(t, endpoints, 2)
 		for _, endpoint := range endpoints {
@@ -51,8 +51,8 @@ func TestCatalogViewsKeepOneOfferingPriceRecordAcrossRefresh(t *testing.T) {
 				require.Equal(t, completion, endpoint.CostOutput)
 			} else {
 				require.Equal(t, "bravo", endpoint.Provider)
-				require.Equal(t, "7e-06", endpoint.CostPrompt)
-				require.Equal(t, "3e-06", endpoint.CostOutput)
+				require.Equal(t, "0.000007", endpoint.CostPrompt)
+				require.Equal(t, "0.000003", endpoint.CostOutput)
 			}
 		}
 		summary, ok := SummaryForViewer(runtimecatalog.Summary{GenerationID: snapshot.GenerationID()}, snapshot, policy)
@@ -63,13 +63,13 @@ func TestCatalogViewsKeepOneOfferingPriceRecordAcrossRefresh(t *testing.T) {
 		permitted := ModelsForViewer(snapshot, restricted)
 		require.Len(t, permitted, 1)
 		require.Len(t, permitted[0].Offerings, 1)
-		require.Equal(t, &ModelPricing{Prompt: "7e-06", Completion: "3e-06", Currency: "USD"}, permitted[0].Pricing)
+		require.Equal(t, &ModelPricing{Prompt: "0.000007", Completion: "0.000003", Currency: "USD"}, permitted[0].Pricing)
 	}
-	check(retained, "0", "1.1e-05")
+	check(retained, "0", "0.000011")
 	setProvider("acme", 2, nil)
 	second, err := builder.Build()
 	require.NoError(t, err)
 	require.NoError(t, plane.Activate(starmap.CatalogState{Catalog: second, GenerationID: "price-two", Sequence: 2}))
-	check(plane.Current(), "2e-06", "")
-	check(retained, "0", "1.1e-05")
+	check(plane.Current(), "0.000002", "")
+	check(retained, "0", "0.000011")
 }

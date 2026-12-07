@@ -48,7 +48,7 @@ func TestTheBasisDecidesWhetherASearchUnitPriceIsReported(t *testing.T) {
 	})
 
 	require.NotNil(t, pricing)
-	require.Equal(t, "2e-06", pricing.Prompt)
+	require.Equal(t, "0.000002", pricing.Prompt)
 	require.Empty(t, pricing.SearchUnit,
 		"a token-billed offering reported a price in a unit it never bills")
 

@@ -73,13 +73,27 @@ func TestModelsCreatedIsSet(t *testing.T) {
 	}
 }
 
+// A /models reader compares and sums these strings as decimals, so each price
+// reads as a plain decimal: no exponent, and no binary noise from the scale
+// from a per-million price to a per-token price.
 func TestFormatTokenPrice(t *testing.T) {
 	require.Empty(t, formatTokenPrice(nil))
-	require.Equal(t, "3e-06",
+	require.Equal(t, "0.000003",
 		formatTokenPrice(&catalogs.ModelTokenCost{PerToken: 0.000003}))
 	// Per1M is the fallback when the per-token price is absent.
-	require.Equal(t, "3e-06",
+	require.Equal(t, "0.000003",
 		formatTokenPrice(&catalogs.ModelTokenCost{Per1M: 3}))
+	// 0.17 / 1e6 in float64 is 1.7000000000000001e-07.
+	require.Equal(t, "0.00000017",
+		formatTokenPrice(&catalogs.ModelTokenCost{Per1M: 0.17}))
+	require.Equal(t, "0.000075",
+		formatTokenPrice(&catalogs.ModelTokenCost{Per1M: 75}))
+	require.Equal(t, "0.0012",
+		formatTokenPrice(&catalogs.ModelTokenCost{Per1M: 1200}))
+	require.Equal(t, "15",
+		formatTokenPrice(&catalogs.ModelTokenCost{Per1M: 15_000_000}))
+	require.Equal(t, "0.00000000005",
+		formatTokenPrice(&catalogs.ModelTokenCost{PerToken: 5e-11}))
 	require.Equal(t, "0", formatTokenPrice(&catalogs.ModelTokenCost{}))
 }
 
