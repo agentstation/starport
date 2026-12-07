@@ -284,7 +284,7 @@
           "context_length": 200000,
           "max_completion_tokens": 64000,
           "availability": "unknown",
-          "lifecycle": "unknown",
+          "lifecycle": "deprecated",
           "pricing": {
             "prompt": "0.000005",
             "completion": "0.000025",
@@ -1034,7 +1034,7 @@
           "context_length": 131072,
           "max_completion_tokens": 131072,
           "availability": "unknown",
-          "lifecycle": "active",
+          "lifecycle": "deprecated",
           "pricing": {
             "prompt": "0.00000005",
             "completion": "0.00000008",
@@ -1095,7 +1095,7 @@
           "context_length": 131072,
           "max_completion_tokens": 32768,
           "availability": "unknown",
-          "lifecycle": "active",
+          "lifecycle": "deprecated",
           "pricing": {
             "prompt": "0.00000059",
             "completion": "0.00000079",
@@ -1309,8 +1309,8 @@
       "created": 1754352000,
       "owned_by": "openai",
       "pricing": {
-        "prompt": "0.00000015",
-        "completion": "0.0000006",
+        "prompt": "0.00000033",
+        "completion": "0.00000071",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1356,9 +1356,9 @@
           "availability": "unknown",
           "lifecycle": "active",
           "pricing": {
-            "prompt": "0.00000015",
-            "completion": "0.0000006",
-            "cache_read": "0.000000075",
+            "prompt": "0.00000033",
+            "completion": "0.00000071",
+            "cache_read": "0.00000017",
             "currency": "USD"
           },
           "operations": [
@@ -1375,8 +1375,8 @@
       "created": 1754352000,
       "owned_by": "openai",
       "pricing": {
-        "prompt": "0.000000075",
-        "completion": "0.0000003",
+        "prompt": "0.00000017",
+        "completion": "0.00000036",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1427,9 +1427,9 @@
           "availability": "unknown",
           "lifecycle": "active",
           "pricing": {
-            "prompt": "0.000000075",
-            "completion": "0.0000003",
-            "cache_read": "0.0000000375",
+            "prompt": "0.00000017",
+            "completion": "0.00000036",
+            "cache_read": "0.00000009",
             "currency": "USD"
           },
           "operations": [
@@ -1446,8 +1446,8 @@
       "created": 1761696000,
       "owned_by": "openai",
       "pricing": {
-        "prompt": "0.000000075",
-        "completion": "0.0000003",
+        "prompt": "0.00000017",
+        "completion": "0.00000036",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1497,9 +1497,9 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "0.000000075",
-            "completion": "0.0000003",
-            "cache_read": "0.0000000375",
+            "prompt": "0.00000017",
+            "completion": "0.00000036",
+            "cache_read": "0.00000009",
             "currency": "USD"
           },
           "operations": [
