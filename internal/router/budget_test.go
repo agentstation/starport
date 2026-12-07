@@ -40,6 +40,42 @@ func TestDeclaredChatTokenBounds(t *testing.T) {
 	}
 }
 
+func TestSpendOutputBoundCapsProviderOutput(t *testing.T) {
+	refused := &catalogs.ModelFeatures{}
+	refused.SetSupport(catalogs.ModelFeatureMaxTokens, false)
+	unknown := &catalogs.ModelFeatures{}
+	unknown.SetSupportUnknown(catalogs.ModelFeatureMaxTokens)
+	for _, test := range []struct {
+		name      string
+		features  *catalogs.ModelFeatures
+		requested *int
+		held      int64
+		sent      int
+		err       error
+	}{
+		{"absent takes offering limit", nil, nil, 50, 50, nil},
+		{"lower keeps caller limit", nil, new(20), 20, 20, nil},
+		{"equal keeps caller limit", nil, new(50), 50, 50, nil},
+		{"above offering limit", nil, new(51), 0, 51, errOutputAboveLimit},
+		{"non-positive caller limit", nil, new(0), 0, 0, admission.ErrBoundUnknown},
+		{"catalog says no max_tokens", refused, nil, 0, 0, admission.ErrBoundUnknown},
+		{"unknown max_tokens support", unknown, nil, 50, 50, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := &connectors.ChatRequest{MaxTokens: test.requested}
+			held, err := spendOutputBound(test.features, &catalogs.ModelLimits{InputTokens: 100, OutputTokens: 50}, request)
+			require.ErrorIs(t, err, test.err)
+			require.Equal(t, test.held, held)
+			if test.err != nil && test.requested == nil {
+				require.Nil(t, request.MaxTokens, "a refused candidate keeps the caller request")
+				return
+			}
+			require.Equal(t, test.sent, *request.MaxTokens)
+		})
+	}
+	require.ErrorIs(t, errOutputAboveLimit, admission.ErrBoundUnknown)
+}
+
 func TestTextChatBillingScopeRejectsExtraChargeSurfaces(t *testing.T) {
 	for _, test := range []struct {
 		name    string
