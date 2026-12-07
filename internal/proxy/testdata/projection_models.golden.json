@@ -9,8 +9,8 @@
       "created": 1780790400,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "1e-05",
-        "completion": "5e-05",
+        "prompt": "0.00001",
+        "completion": "0.00005",
         "currency": "USD"
       },
       "context_length": 1000000,
@@ -63,10 +63,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "1e-05",
-            "completion": "5e-05",
-            "cache_read": "1e-06",
-            "cache_write": "1.25e-05",
+            "prompt": "0.00001",
+            "completion": "0.00005",
+            "cache_read": "0.000001",
+            "cache_write": "0.0000125",
             "currency": "USD"
           },
           "operations": [
@@ -83,8 +83,8 @@
       "created": 1760486400,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "1e-06",
-        "completion": "5e-06",
+        "prompt": "0.000001",
+        "completion": "0.000005",
         "currency": "USD"
       },
       "context_length": 200000,
@@ -137,10 +137,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "1e-06",
-            "completion": "5e-06",
-            "cache_read": "1.0000000000000001e-07",
-            "cache_write": "1.25e-06",
+            "prompt": "0.000001",
+            "completion": "0.000005",
+            "cache_read": "0.0000001",
+            "cache_write": "0.00000125",
             "currency": "USD"
           },
           "operations": [
@@ -157,8 +157,8 @@
       "created": 1754352000,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "1.5e-05",
-        "completion": "7.5e-05",
+        "prompt": "0.000015",
+        "completion": "0.000075",
         "currency": "USD"
       },
       "context_length": 200000,
@@ -211,10 +211,10 @@
           "availability": "unknown",
           "lifecycle": "deprecated",
           "pricing": {
-            "prompt": "1.5e-05",
-            "completion": "7.5e-05",
-            "cache_read": "1.5e-06",
-            "cache_write": "1.875e-05",
+            "prompt": "0.000015",
+            "completion": "0.000075",
+            "cache_read": "0.0000015",
+            "cache_write": "0.00001875",
             "currency": "USD"
           },
           "operations": [
@@ -231,8 +231,8 @@
       "created": 1763942400,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "5e-06",
-        "completion": "2.5e-05",
+        "prompt": "0.000005",
+        "completion": "0.000025",
         "currency": "USD"
       },
       "context_length": 200000,
@@ -286,10 +286,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "5e-06",
-            "completion": "2.5e-05",
-            "cache_read": "5e-07",
-            "cache_write": "6.25e-06",
+            "prompt": "0.000005",
+            "completion": "0.000025",
+            "cache_read": "0.0000005",
+            "cache_write": "0.00000625",
             "currency": "USD"
           },
           "operations": [
@@ -306,8 +306,8 @@
       "created": 1770163200,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "5e-06",
-        "completion": "2.5e-05",
+        "prompt": "0.000005",
+        "completion": "0.000025",
         "currency": "USD"
       },
       "context_length": 1000000,
@@ -361,10 +361,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "5e-06",
-            "completion": "2.5e-05",
-            "cache_read": "5e-07",
-            "cache_write": "6.25e-06",
+            "prompt": "0.000005",
+            "completion": "0.000025",
+            "cache_read": "0.0000005",
+            "cache_write": "0.00000625",
             "currency": "USD"
           },
           "operations": [
@@ -381,8 +381,8 @@
       "created": 1776124800,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "5e-06",
-        "completion": "2.5e-05",
+        "prompt": "0.000005",
+        "completion": "0.000025",
         "currency": "USD"
       },
       "context_length": 1000000,
@@ -436,10 +436,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "5e-06",
-            "completion": "2.5e-05",
-            "cache_read": "5e-07",
-            "cache_write": "6.25e-06",
+            "prompt": "0.000005",
+            "completion": "0.000025",
+            "cache_read": "0.0000005",
+            "cache_write": "0.00000625",
             "currency": "USD"
           },
           "operations": [
@@ -456,8 +456,8 @@
       "created": 1779926400,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "5e-06",
-        "completion": "2.5e-05",
+        "prompt": "0.000005",
+        "completion": "0.000025",
         "currency": "USD"
       },
       "context_length": 1000000,
@@ -511,10 +511,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "5e-06",
-            "completion": "2.5e-05",
-            "cache_read": "5e-07",
-            "cache_write": "6.25e-06",
+            "prompt": "0.000005",
+            "completion": "0.000025",
+            "cache_read": "0.0000005",
+            "cache_write": "0.00000625",
             "currency": "USD"
           },
           "operations": [
@@ -531,8 +531,8 @@
       "created": 1759104000,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "3e-06",
-        "completion": "1.5e-05",
+        "prompt": "0.000003",
+        "completion": "0.000015",
         "currency": "USD"
       },
       "context_length": 200000,
@@ -585,10 +585,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "3e-06",
-            "completion": "1.5e-05",
-            "cache_read": "3e-07",
-            "cache_write": "3.75e-06",
+            "prompt": "0.000003",
+            "completion": "0.000015",
+            "cache_read": "0.0000003",
+            "cache_write": "0.00000375",
             "currency": "USD"
           },
           "operations": [
@@ -605,8 +605,8 @@
       "created": 1771286400,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "3e-06",
-        "completion": "1.5e-05",
+        "prompt": "0.000003",
+        "completion": "0.000015",
         "currency": "USD"
       },
       "context_length": 1000000,
@@ -660,10 +660,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "3e-06",
-            "completion": "1.5e-05",
-            "cache_read": "3e-07",
-            "cache_write": "3.75e-06",
+            "prompt": "0.000003",
+            "completion": "0.000015",
+            "cache_read": "0.0000003",
+            "cache_write": "0.00000375",
             "currency": "USD"
           },
           "operations": [
@@ -680,8 +680,8 @@
       "created": 1782691200,
       "owned_by": "anthropic",
       "pricing": {
-        "prompt": "2e-06",
-        "completion": "1e-05",
+        "prompt": "0.000002",
+        "completion": "0.00001",
         "currency": "USD"
       },
       "context_length": 1000000,
@@ -735,10 +735,10 @@
           "availability": "unknown",
           "lifecycle": "unknown",
           "pricing": {
-            "prompt": "2e-06",
-            "completion": "1e-05",
-            "cache_read": "2.0000000000000002e-07",
-            "cache_write": "2.5e-06",
+            "prompt": "0.000002",
+            "completion": "0.00001",
+            "cache_read": "0.0000002",
+            "cache_write": "0.0000025",
             "currency": "USD"
           },
           "operations": [
@@ -755,7 +755,7 @@
       "created": 1765843200,
       "owned_by": "canopy-labs",
       "pricing": {
-        "prompt": "4e-05",
+        "prompt": "0.00004",
         "completion": "",
         "currency": "USD"
       },
@@ -801,8 +801,8 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "4e-05",
-            "cache_read": "2e-05",
+            "prompt": "0.00004",
+            "cache_read": "0.00002",
             "currency": "USD"
           },
           "operations": [
@@ -819,7 +819,7 @@
       "created": 1766102400,
       "owned_by": "canopy-labs",
       "pricing": {
-        "prompt": "2.2e-05",
+        "prompt": "0.000022",
         "completion": "",
         "currency": "USD"
       },
@@ -865,8 +865,8 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "2.2e-05",
-            "cache_read": "1.1e-05",
+            "prompt": "0.000022",
+            "cache_read": "0.000011",
             "currency": "USD"
           },
           "operations": [
@@ -993,8 +993,8 @@
       "created": -62135596800,
       "owned_by": "meta",
       "pricing": {
-        "prompt": "5.0000000000000004e-08",
-        "completion": "8e-08",
+        "prompt": "0.00000005",
+        "completion": "0.00000008",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1036,8 +1036,8 @@
           "availability": "unknown",
           "lifecycle": "active",
           "pricing": {
-            "prompt": "5.0000000000000004e-08",
-            "completion": "8e-08",
+            "prompt": "0.00000005",
+            "completion": "0.00000008",
             "currency": "USD"
           },
           "operations": [
@@ -1054,8 +1054,8 @@
       "created": -62135596800,
       "owned_by": "meta",
       "pricing": {
-        "prompt": "5.9e-07",
-        "completion": "7.900000000000001e-07",
+        "prompt": "0.00000059",
+        "completion": "0.00000079",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1097,8 +1097,8 @@
           "availability": "unknown",
           "lifecycle": "active",
           "pricing": {
-            "prompt": "5.9e-07",
-            "completion": "7.900000000000001e-07",
+            "prompt": "0.00000059",
+            "completion": "0.00000079",
             "currency": "USD"
           },
           "operations": [
@@ -1115,8 +1115,8 @@
       "created": 1743552000,
       "owned_by": "meta",
       "pricing": {
-        "prompt": "1.1e-07",
-        "completion": "3.4000000000000003e-07",
+        "prompt": "0.00000011",
+        "completion": "0.00000034",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1158,9 +1158,9 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "1.1e-07",
-            "completion": "3.4000000000000003e-07",
-            "cache_read": "5.5e-08",
+            "prompt": "0.00000011",
+            "completion": "0.00000034",
+            "cache_read": "0.000000055",
             "currency": "USD"
           },
           "operations": [
@@ -1177,8 +1177,8 @@
       "created": 1748476800,
       "owned_by": "meta",
       "pricing": {
-        "prompt": "3e-08",
-        "completion": "3e-08",
+        "prompt": "0.00000003",
+        "completion": "0.00000003",
         "currency": "USD"
       },
       "context_length": 512,
@@ -1224,9 +1224,9 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "3e-08",
-            "completion": "3e-08",
-            "cache_read": "1.5e-08",
+            "prompt": "0.00000003",
+            "completion": "0.00000003",
+            "cache_read": "0.000000015",
             "currency": "USD"
           },
           "operations": [
@@ -1243,8 +1243,8 @@
       "created": 1748476800,
       "owned_by": "meta",
       "pricing": {
-        "prompt": "4e-08",
-        "completion": "4e-08",
+        "prompt": "0.00000004",
+        "completion": "0.00000004",
         "currency": "USD"
       },
       "context_length": 512,
@@ -1290,9 +1290,9 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "4e-08",
-            "completion": "4e-08",
-            "cache_read": "2e-08",
+            "prompt": "0.00000004",
+            "completion": "0.00000004",
+            "cache_read": "0.00000002",
             "currency": "USD"
           },
           "operations": [
@@ -1309,8 +1309,8 @@
       "created": 1754352000,
       "owned_by": "openai",
       "pricing": {
-        "prompt": "1.5e-07",
-        "completion": "6e-07",
+        "prompt": "0.00000015",
+        "completion": "0.0000006",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1356,9 +1356,9 @@
           "availability": "unknown",
           "lifecycle": "active",
           "pricing": {
-            "prompt": "1.5e-07",
-            "completion": "6e-07",
-            "cache_read": "7.5e-08",
+            "prompt": "0.00000015",
+            "completion": "0.0000006",
+            "cache_read": "0.000000075",
             "currency": "USD"
           },
           "operations": [
@@ -1375,8 +1375,8 @@
       "created": 1754352000,
       "owned_by": "openai",
       "pricing": {
-        "prompt": "7.5e-08",
-        "completion": "3e-07",
+        "prompt": "0.000000075",
+        "completion": "0.0000003",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1427,9 +1427,9 @@
           "availability": "unknown",
           "lifecycle": "active",
           "pricing": {
-            "prompt": "7.5e-08",
-            "completion": "3e-07",
-            "cache_read": "3.75e-08",
+            "prompt": "0.000000075",
+            "completion": "0.0000003",
+            "cache_read": "0.0000000375",
             "currency": "USD"
           },
           "operations": [
@@ -1446,8 +1446,8 @@
       "created": 1761696000,
       "owned_by": "openai",
       "pricing": {
-        "prompt": "7.5e-08",
-        "completion": "3e-07",
+        "prompt": "0.000000075",
+        "completion": "0.0000003",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1497,9 +1497,9 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "7.5e-08",
-            "completion": "3e-07",
-            "cache_read": "3.75e-08",
+            "prompt": "0.000000075",
+            "completion": "0.0000003",
+            "cache_read": "0.0000000375",
             "currency": "USD"
           },
           "operations": [
@@ -1646,8 +1646,8 @@
       "created": 1745884800,
       "owned_by": "qwen",
       "pricing": {
-        "prompt": "2.9e-07",
-        "completion": "5.9e-07",
+        "prompt": "0.00000029",
+        "completion": "0.00000059",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1694,9 +1694,9 @@
           "availability": "unknown",
           "lifecycle": "preview",
           "pricing": {
-            "prompt": "2.9e-07",
-            "completion": "5.9e-07",
-            "cache_read": "1.45e-07",
+            "prompt": "0.00000029",
+            "completion": "0.00000059",
+            "cache_read": "0.000000145",
             "currency": "USD"
           },
           "operations": [
@@ -1713,8 +1713,8 @@
       "created": 1776816000,
       "owned_by": "qwen",
       "pricing": {
-        "prompt": "6e-07",
-        "completion": "3e-06",
+        "prompt": "0.0000006",
+        "completion": "0.000003",
         "currency": "USD"
       },
       "context_length": 131072,
@@ -1770,9 +1770,9 @@
           "availability": "unknown",
           "lifecycle": "active",
           "pricing": {
-            "prompt": "6e-07",
-            "completion": "3e-06",
-            "cache_read": "3e-07",
+            "prompt": "0.0000006",
+            "completion": "0.000003",
+            "cache_read": "0.0000003",
             "currency": "USD"
           },
           "operations": [
