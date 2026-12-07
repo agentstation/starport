@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,4 +114,46 @@ func TestFleetCommitAcceptsAConcurrentIdenticalCommit(t *testing.T) {
 	require.True(t, slow.read, "the commit must read the retained generation")
 	require.Equal(t, concurrent, next)
 	require.Equal(t, head.Revision+1, next.Revision)
+}
+
+// lockObservingRead runs during at the first chunk read. Then it counts each
+// chunk read that occurs while a maintenance lock exists.
+type lockObservingRead struct {
+	*memoryIncarnationStore
+	chunks, lock string
+	during       func(context.Context)
+	started      bool
+	locked       int
+}
+
+func (s *lockObservingRead) ReadWithLifetime(ctx context.Context, key string, maxBytes int) ([]byte, time.Duration, error) {
+	if strings.HasPrefix(key, s.chunks) {
+		if !s.started {
+			s.started = true
+			s.during(ctx)
+		} else if _, _, err := s.memoryIncarnationStore.ReadWithLifetime(ctx, s.lock, fleetDescriptorMaxBytes); err == nil {
+			s.locked++
+		}
+	}
+	return s.memoryIncarnationStore.ReadWithLifetime(ctx, key, maxBytes)
+}
+
+func TestFleetCommitComparesAConcurrentIdenticalCommitOutsideTheMaintenanceLock(t *testing.T) {
+	memory, fleet, _, first, head := commitFleet(t)
+	ctx := t.Context()
+	again := first
+	again.Expected = head
+	other := memory.session()
+	var concurrent runtime.FleetHead
+	observed := &lockObservingRead{memoryIncarnationStore: memory.store, chunks: fleet.prefix + "blob:", lock: fleet.prefix + "maintenance", during: func(ctx context.Context) {
+		// An identical commit selects the same head while this one reads.
+		var err error
+		concurrent, err = other.CommitPublication(ctx, again)
+		require.NoError(t, err)
+	}}
+	fleet.store = observed
+	next, err := fleet.CommitPublication(ctx, again)
+	require.NoError(t, err)
+	require.Equal(t, concurrent, next)
+	require.Zero(t, observed.locked, "the commit reads the concurrent publication without the maintenance lock")
 }
