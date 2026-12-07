@@ -186,7 +186,7 @@ func (s *FleetStore) Get(ctx context.Context, id string) (catalogs.Generation, e
 // It reads and decodes a retained publication with the same head or generation
 // before it takes the maintenance lock, because that read can take longer than
 // the lock lifetime. Under the lock, it confirms the same retained entry before
-// it writes.
+// it writes. It reads no retained publication while it holds the lock.
 func (s *FleetStore) CommitPublication(ctx context.Context, publication runtime.FleetPublication) (runtime.FleetHead, error) {
 	if err := publication.Validate(); err != nil {
 		return runtime.FleetHead{}, err
@@ -204,24 +204,13 @@ func (s *FleetStore) CommitPublication(ctx context.Context, publication runtime.
 	if err != nil {
 		return runtime.FleetHead{}, err
 	}
-	read, err := s.readCommitRetained(ctx, head, publication.Generation, encoded)
-	if err != nil {
-		return runtime.FleetHead{}, err
-	}
-	m, err := s.maintain(ctx)
+	read, m, err := s.lockCommitRead(ctx, head, publication.Generation, encoded)
 	if err != nil {
 		return runtime.FleetHead{}, err
 	}
 	defer m.finish()
-	if committed, ok := m.publication(head); ok {
-		if read.receipt == nil {
-			// A concurrent commit selected this head after the read, as an
-			// identical retry does. This path writes nothing, so a comparison
-			// under the lock cannot write a value that the lock did not confirm.
-			if read.sameRequest, err = sameCommittedRequest(ctx, m, committed, encoded); err != nil {
-				return runtime.FleetHead{}, err
-			}
-		} else if err := m.confirmCommitRead(ctx, read.receipt); err != nil {
+	if _, ok := m.publication(head); ok {
+		if err := m.confirmCommitRead(ctx, read.receipt); err != nil {
 			return runtime.FleetHead{}, err
 		}
 		if read.sameRequest {
@@ -300,6 +289,30 @@ type fleetCommitRead struct {
 	// generation is a retained publication with the same generation ID.
 	generation     *fleetBlob
 	sameGeneration bool
+}
+
+// lockCommitRead reads the retained publications without the maintenance lock,
+// then takes the lock. A concurrent commit can select the new head after the
+// read, as an identical retry does. Then the lock retains a receipt that the
+// read did not see. The commit releases the lock and reads again, because a
+// read under the lock can take longer than the lock lifetime. A second change
+// refuses the commit.
+func (s *FleetStore) lockCommitRead(ctx context.Context, head runtime.FleetHead, generation catalogs.Generation, encoded []byte) (fleetCommitRead, *fleetMaintenance, error) {
+	for range 2 {
+		read, err := s.readCommitRetained(ctx, head, generation, encoded)
+		if err != nil {
+			return fleetCommitRead{}, nil, err
+		}
+		m, err := s.maintain(ctx)
+		if err != nil {
+			return fleetCommitRead{}, nil, err
+		}
+		if _, ok := m.publication(head); !ok || read.receipt != nil {
+			return read, m, nil
+		}
+		m.finish()
+	}
+	return fleetCommitRead{}, nil, fleetCommitReadChanged()
 }
 
 // readCommitRetained reads the retained publications that a commit compares

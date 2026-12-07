@@ -78,6 +78,11 @@ function RootLayout() {
 // The gate holds for the first answer only. A read that failed and runs
 // again has no data, so it is pending once more. Holding the page then would
 // hide it, and the reader would lose a page that was already on screen.
+//
+// The wrapper adds one element between the shell and the page. It has no box
+// (display: contents), but CSS selectors still count it. The data-access-gate
+// attribute tells the shell to look through it, so the chip clearance pads
+// the first row of the page and not the full page.
 function AccessGate({ children }: { children: ReactNode }) {
   const access = useGatewayAccess();
   const session = useSyncExternalStore(onCredentialChange, sessionIdentity);
@@ -87,7 +92,7 @@ function AccessGate({ children }: { children: ReactNode }) {
   return (
     <>
       {holding && <RoutePending />}
-      <div hidden={holding} className="contents">
+      <div hidden={holding} data-access-gate className="contents">
         {children}
       </div>
     </>

@@ -1,8 +1,10 @@
 package view
 
 import (
+	"math/big"
 	"sort"
 	"strconv"
+	"strings"
 
 	starmapcatalogs "github.com/agentstation/starmap/pkg/catalogs"
 
@@ -259,7 +261,7 @@ func formatPagePrice(pricing *starmapcatalogs.ModelPricing) string {
 	if pricing.Operations == nil || pricing.Operations.PageInput == nil {
 		return ""
 	}
-	return strconv.FormatFloat(*pricing.Operations.PageInput, 'g', -1, 64)
+	return plainDecimal(*pricing.Operations.PageInput)
 }
 
 // formatSearchUnitPrice reads what one rerank search unit costs. Like a page
@@ -274,18 +276,39 @@ func formatSearchUnitPrice(pricing *starmapcatalogs.ModelPricing) string {
 	if pricing.Operations.RerankBasis != starmapcatalogs.ModelRerankBasisSearchUnit {
 		return ""
 	}
-	return strconv.FormatFloat(*pricing.Operations.SearchUnit, 'g', -1, 64)
+	return plainDecimal(*pricing.Operations.SearchUnit)
 }
 
 func formatTokenPrice(cost *starmapcatalogs.ModelTokenCost) string {
 	if cost == nil {
 		return ""
 	}
-	value := cost.PerToken
-	if value == 0 && cost.Per1M != 0 {
-		value = cost.Per1M / 1_000_000
+	if cost.PerToken == 0 && cost.Per1M != 0 {
+		return perMillionToPerToken(cost.Per1M)
 	}
-	return strconv.FormatFloat(value, 'g', -1, 64)
+	return plainDecimal(cost.PerToken)
+}
+
+// plainDecimal writes the shortest decimal that reads back as value, with no
+// exponent, so a reader sees 0.00000017 and not 1.7e-07.
+func plainDecimal(value float64) string {
+	return strconv.FormatFloat(value, 'f', -1, 64)
+}
+
+// perMillionToPerToken divides the decimal the catalog published, not its
+// binary value. In float64, 0.17 / 1e6 is 1.7000000000000001e-07; in decimal
+// it is 0.00000017, which is the price the provider states.
+func perMillionToPerToken(perMillion float64) string {
+	published := plainDecimal(perMillion)
+	price, ok := new(big.Rat).SetString(published)
+	if !ok {
+		return published
+	}
+	price.Quo(price, big.NewRat(1_000_000, 1))
+	_, fraction, _ := strings.Cut(published, ".")
+	text := price.FloatString(len(fraction) + 6)
+	text = strings.TrimRight(text, "0")
+	return strings.TrimSuffix(text, ".")
 }
 
 func boundedModelInt(value int64) int {
