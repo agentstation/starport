@@ -98,6 +98,7 @@ The readiness probe reads memory only. Memory holds no durable record. A restart
 - `STARPORT_BUDGET_ADMISSION_MODE=atomic` is the default and the only supported mode.
 - Each provider attempt reserves capacity in the KV store before dispatch.
 - An uncertain provider charge keeps its reservation.
+  When a stream ends without provider usage and no job owns the attempt, budget recovery settles the charge at the full reservation after the last budget window of the attempt ends.
 - A strict budget refuses unknown capacity.
 - Budget windows use the time of the admission authority.
 - Local quota leases, cached-balance admission, and disabled admission fail configuration validation.

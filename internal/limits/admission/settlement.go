@@ -18,7 +18,7 @@ func (t Ticket) Finish(ctx context.Context, evidence *reservation.Evidence) erro
 	settlement, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.owner.settlementTimeout)
 	defer cancel()
 	if evidence == nil {
-		if err := t.owner.ledger.MarkUncertain(settlement, t.id, "provider_usage_unconfirmed"); err != nil {
+		if err := t.owner.ledger.MarkUncertain(settlement, t.id, reservation.UsageUnconfirmed); err != nil {
 			return &Error{AttemptID: t.id, Cause: err}
 		}
 		return nil

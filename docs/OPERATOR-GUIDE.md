@@ -447,7 +447,10 @@ unknown capacity.
 
 `STARPORT_BUDGET_ADMISSION_MODE=atomic` is the default and the only supported
 budget mode. Each provider attempt reserves capacity before dispatch. An
-uncertain provider charge keeps its reservation. Configuration validation
+uncertain provider charge keeps its reservation. When a stream ends without
+provider usage and no job owns the attempt, budget recovery settles the charge
+at the full reservation after the last budget window of the attempt ends. That
+settlement refunds nothing. Configuration validation
 refuses local quota leases, cached-balance admission, and disabled admission,
 for standalone and shared deployments. These rules do not turn off catalog or
 authorization caches. A clock-dependent lease protocol must establish its own
