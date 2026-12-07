@@ -13,11 +13,11 @@
     "postinstall": "fumadocs-mdx"
   },
   "dependencies": {
-    "@base-ui/react": "1.8.0",
-    "fumadocs-core": "16.19.7",
-    "fumadocs-mdx": "15.6.4",
+    "@base-ui/react": "1.9.0",
+    "fumadocs-core": "16.19.10",
+    "fumadocs-mdx": "15.6.5",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.11.4",
-    "next": "16.4.6",
+    "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"
@@ -30,7 +30,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "eslint": "10.16.0",
-    "eslint-config-next": "16.4.6",
+    "eslint-config-next": "16.5.0",
     "postcss": "8.5.34",
     "remark-parse": "11.0.0",
     "tailwindcss": "4.3.5",
@@ -38,6 +38,6 @@
     "unified": "11.0.5",
     "vfile": "6.0.3",
     "vitest": "5.1.2",
-    "wrangler": "4.169.0"
+    "wrangler": "4.171.0"
   }
 }
