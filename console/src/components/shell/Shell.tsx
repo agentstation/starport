@@ -606,6 +606,11 @@ export function Shell({ children }: { children: ReactNode }) {
           // The chip is centered on the 28 px line the page title occupies,
           // 24 px below the top, so the title and the chip share one row.
           // The first row of a page yields the chip's width at its right end.
+          // The root layout puts each page in an AccessGate wrapper
+          // ([data-access-gate], no box) and the route skeleton beside it.
+          // The padding goes to the first row of the skeleton or of the page
+          // in that wrapper, never to the full page, so the rows below the
+          // header keep the full column width.
           <div className="relative mx-auto max-w-[1280px] @container">
             {!small && (
               <CatalogOverlay
@@ -614,7 +619,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 onTarget={setActionsTarget}
               />
             )}
-            <div className="px-4 pt-6 pb-6 md:px-8 md:pb-8 [&>*>:first-child]:pr-(--catalog-clearance)">
+            <div className="px-4 pt-6 pb-6 md:px-8 md:pb-8 [&>:not([data-access-gate])>:first-child]:pr-(--catalog-clearance) [&>[data-access-gate]>*>:first-child]:pr-(--catalog-clearance)">
               <TitleActionsTarget.Provider value={small ? null : actionsTarget}>
                 {children}
               </TitleActionsTarget.Provider>
