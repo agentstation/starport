@@ -55,6 +55,7 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 		return nil, err
 	}
 	requestID := budgetRequestID(req.RequestID)
+	var refusals chatBoundRefusals
 	stream, err := r.executor.StartChatStream(ctx, plan, func(attemptCtx context.Context, planned routing.Attempt) (execution.Stream, *failure.Failure, execution.AttemptAction) {
 		connector := runtime.Get(planned.Route.ProviderID)
 		if connector == nil {
@@ -80,7 +81,8 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 		var billing *catalogs.TextChatBilling
 		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, &billing))
 		if refusal != nil {
-			return nil, refusal, admissionRefusalAction(refusal)
+			final, action := refusals.refuse(refusal)
+			return nil, final, action
 		}
 		timer := execution.OverheadTimerFrom(attemptCtx)
 		// The first event is part of establishment: providers such as Groq

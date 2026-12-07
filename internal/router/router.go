@@ -266,6 +266,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 	}
 
 	requestID := budgetRequestID(req.RequestID)
+	var refusals chatBoundRefusals
 	result, err := r.executor.ExecuteChat(ctx, plan, func(attemptCtx context.Context, planned routing.Attempt) (*inference.ChatResponse, *failure.Failure, execution.AttemptAction) {
 		connector := runtime.Get(planned.Route.ProviderID)
 		if connector == nil {
@@ -290,7 +291,8 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 		var billing *catalogs.TextChatBilling
 		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, &billing))
 		if refusal != nil {
-			return nil, refusal, admissionRefusalAction(refusal)
+			final, action := refusals.refuse(refusal)
+			return nil, final, action
 		}
 		callCtx, callSpan := telemetry.StartSpan(attemptCtx, telemetry.SpanProviderCall,
 			attribute.String(telemetry.AttrProvider, planned.Route.ProviderID),

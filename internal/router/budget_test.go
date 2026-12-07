@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	"github.com/agentstation/starmap/pkg/catalogs"
+	"github.com/agentstation/starport/internal/execution"
+	"github.com/agentstation/starport/internal/failure"
 	"github.com/agentstation/starport/internal/limits/admission"
+	"github.com/agentstation/starport/internal/limits/reservation"
 	"github.com/agentstation/starport/internal/providers/connectors"
 	"github.com/stretchr/testify/require"
 )
@@ -74,6 +77,41 @@ func TestSpendOutputBoundCapsProviderOutput(t *testing.T) {
 		})
 	}
 	require.ErrorIs(t, errOutputAboveLimit, admission.ErrBoundUnknown)
+}
+
+// Each case is the admission refusal of each planned candidate, in plan order.
+// The executor returns the refusal of the last candidate it tries.
+func TestChatBoundRefusalsSkipCandidatesAndKeepTheOutputLimitRefusal(t *testing.T) {
+	aboveLimit, unbounded, exhausted := budgetFailure(errOutputAboveLimit), budgetFailure(admission.ErrBoundUnknown), budgetFailure(reservation.ErrExhausted)
+	skip, stop := execution.AttemptActionFallbackRoute, execution.AttemptActionStop
+	for _, test := range []struct {
+		name      string
+		refusals  []*failure.Failure
+		actions   []execution.AttemptAction
+		last      *failure.Failure
+		lastKind  failure.Kind
+		lastCause error
+	}{
+		// A later candidate with a larger output limit can serve the request.
+		{"above limit is skipped", []*failure.Failure{aboveLimit}, []execution.AttemptAction{skip}, aboveLimit, failure.Validation, errOutputAboveLimit},
+		{"above limit then unbounded", []*failure.Failure{aboveLimit, unbounded}, []execution.AttemptAction{skip, skip}, aboveLimit, failure.Validation, errOutputAboveLimit},
+		{"unbounded then above limit", []*failure.Failure{unbounded, aboveLimit}, []execution.AttemptAction{skip, skip}, aboveLimit, failure.Validation, errOutputAboveLimit},
+		{"unbounded only", []*failure.Failure{unbounded, unbounded}, []execution.AttemptAction{skip, skip}, unbounded, failure.GatewayUnavailable, admission.ErrBoundUnknown},
+		{"other refusal still stops", []*failure.Failure{aboveLimit, exhausted}, []execution.AttemptAction{skip, stop}, exhausted, failure.Quota, reservation.ErrExhausted},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var refusals chatBoundRefusals
+			var last *failure.Failure
+			for i, refusal := range test.refusals {
+				var action execution.AttemptAction
+				last, action = refusals.refuse(refusal)
+				require.Equal(t, test.actions[i], action, "candidate %d", i)
+			}
+			require.Same(t, test.last, last)
+			require.Equal(t, test.lastKind, last.Kind())
+			require.ErrorIs(t, last, test.lastCause)
+		})
+	}
 }
 
 func TestTextChatBillingScopeRejectsExtraChargeSurfaces(t *testing.T) {

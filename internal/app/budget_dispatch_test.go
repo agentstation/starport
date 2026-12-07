@@ -141,26 +141,40 @@ func TestProductionBudgetDispatchUnknownCostAndAbsentBudgets(t *testing.T) {
 	}
 }
 
-// A candidate without a verified bound is skipped, not fatal. The request ends
-// with the bound refusal only when no candidate can be bounded.
+// A candidate without a verified bound, or with an output limit below the
+// caller's limit, is skipped, not fatal. When no candidate can be bounded, the
+// reply is the output-limit refusal if any candidate gave one, and the bound
+// refusal if not.
 func TestProductionBudgetSkipsCandidateWithUnknownBound(t *testing.T) {
 	spend := &limits.Limits{Spend: &limits.Budget{Limit: 100_000_000, Interval: limits.IntervalDay}}
 	// Auto routing sorted by throughput plans openai/gpt-4o before
 	// openai/gpt-4o-mini. Only openai/gpt-4o-mini declares complete
 	// text-chat billing in the bundled catalog.
 	const auto = `"model":"openrouter/auto","provider":{"sort":"throughput"}`
+	// Sorted by price, openai/gpt-4o-mini is planned first.
+	const cheapest = `"model":"openrouter/auto","provider":{"sort":"price"}`
+	const unbounded = "The selected offering has no verified billing bound for this request."
+	const aboveLimit = "The requested output token limit exceeds the selected offering's output limit."
+	both := []string{"openai/gpt-4o", "openai/gpt-4o-mini"}
 	for _, stream := range []bool{false, true} {
 		for _, test := range []struct {
-			name    string
-			allowed []string
-			route   string
-			status  int
+			name      string
+			allowed   []string
+			route     string
+			maxTokens int
+			status    int
+			refusal   string
 		}{
-			{"next-bounded", []string{"openai/gpt-4o", "openai/gpt-4o-mini"}, auto, http.StatusOK},
-			{"none-bounded", []string{"openai/gpt-4o"}, auto, http.StatusServiceUnavailable},
+			{"next-bounded", both, auto, 32, http.StatusOK, ""},
+			{"none-bounded", []string{"openai/gpt-4o"}, auto, 32, http.StatusServiceUnavailable, unbounded},
 			// A spend hold cannot price a models list, which the provider
 			// also receives, so no candidate has a bound.
-			{"models-list", nil, `"models":["openai/gpt-4o","openai/gpt-4o-mini"]`, http.StatusServiceUnavailable},
+			{"models-list", nil, `"models":["openai/gpt-4o","openai/gpt-4o-mini"]`, 32, http.StatusServiceUnavailable, unbounded},
+			// The caller's output limit is above the 16384 tokens of
+			// openai/gpt-4o-mini. That refusal is the reply in either
+			// candidate order, because it tells the caller what to change.
+			{"above-limit-then-unbounded", both, cheapest, 16385, http.StatusBadRequest, aboveLimit},
+			{"unbounded-then-above-limit", both, auto, 16385, http.StatusBadRequest, aboveLimit},
 		} {
 			t.Run(strconv.FormatBool(stream)+"/"+test.name, func(t *testing.T) {
 				sent := make(chan string, 1)
@@ -188,7 +202,7 @@ func TestProductionBudgetSkipsCandidateWithUnknownBound(t *testing.T) {
 						}
 					})
 				request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fixture.gateway.URL+"/api/v1/chat/completions",
-					strings.NewReader(`{`+test.route+`,"stream":`+strconv.FormatBool(stream)+`,"max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}`))
+					strings.NewReader(`{`+test.route+`,"stream":`+strconv.FormatBool(stream)+`,"max_tokens":`+strconv.Itoa(test.maxTokens)+`,"messages":[{"role":"user","content":"Hello"}]}`))
 				require.NoError(t, err)
 				request.Header.Set("Authorization", "Bearer "+performanceGatewayKey)
 				request.Header.Set("Content-Type", "application/json")
@@ -201,7 +215,7 @@ func TestProductionBudgetSkipsCandidateWithUnknownBound(t *testing.T) {
 				keys, err := fixture.application.store.ScanWithPrefix(t.Context(), "budget:v1:attempt:", 100)
 				require.NoError(t, err)
 				if test.status != http.StatusOK {
-					require.Contains(t, string(reply), "The selected offering has no verified billing bound for this request.")
+					require.Contains(t, string(reply), test.refusal)
 					require.Zero(t, fixture.calls.Load())
 					require.Empty(t, keys)
 					return
