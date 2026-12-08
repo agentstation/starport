@@ -53,6 +53,10 @@ type Metrics struct {
 	budgetRefusals     *prometheus.CounterVec
 	usageExportDrops   prometheus.Counter
 	webhookDeadLetters prometheus.Counter
+	// providerCostMismatches counts calls whose provider-reported cost is more
+	// than 1% away from Starport's cost. The proxy log line beside each count
+	// names the request and holds both figures.
+	providerCostMismatches *prometheus.CounterVec
 }
 
 // NewMetrics builds the metric vocabulary on its own registry. The gateway's
@@ -108,11 +112,15 @@ func NewMetrics() *Metrics {
 			Name: "starport_webhook_dead_letters_total",
 			Help: "Webhook events that never delivered: every attempt failed, or the queue was full.",
 		}),
+		providerCostMismatches: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "starport_provider_cost_mismatches_total",
+			Help: "Calls whose provider-reported cost differs from the Starport cost by more than 1%, by provider and model.",
+		}, []string{labelProvider, labelModel}),
 	}
 	m.registry.MustRegister(
 		m.requests, m.tokens, m.costNanoUSD, m.duration, m.timeToFirstToken,
 		m.overhead, m.cacheHits, m.providerFailures, m.budgetRefusals,
-		m.usageExportDrops, m.webhookDeadLetters,
+		m.usageExportDrops, m.webhookDeadLetters, m.providerCostMismatches,
 	)
 	return m
 }
@@ -152,6 +160,9 @@ func (m *Metrics) ObserveUsage(record usage.Record) {
 	}
 	if record.Cost != nil && record.Cost.NanoUSD > 0 {
 		m.costNanoUSD.WithLabelValues(provider, model).Add(float64(record.Cost.NanoUSD))
+	}
+	if _, mismatch := record.ProviderCostMismatch(); mismatch {
+		m.providerCostMismatches.WithLabelValues(provider, model).Inc()
 	}
 	if record.TTFTMS > 0 {
 		m.timeToFirstToken.WithLabelValues(provider, model).Observe(float64(record.TTFTMS) * millisecond)
