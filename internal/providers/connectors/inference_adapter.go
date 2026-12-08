@@ -549,6 +549,7 @@ func usageToInference(usage Usage) inference.Usage {
 		TotalTokens: usage.TotalTokens, ReasoningTokens: reasoningTokens,
 		CacheReadTokens: cacheReadTokens, CacheWriteTokens: usage.CacheWriteTokens,
 		AudioInputTokens: audioInputTokens, AudioOutputTokens: audioOutputTokens,
+		ReportedCostNanoUSD: usage.ReportedCostNanoUSD, ReportedCostKnown: usage.ReportedCostKnown,
 	}
 }
 
