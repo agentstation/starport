@@ -13,7 +13,7 @@ func (u *anthropicUsage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
-	*u = anthropicUsage{decoded: true, promptReported: wire.Input != nil && wire.Read != nil && wire.Write != nil, outputReported: wire.Output != nil}
+	*u = anthropicUsage{decoded: true, promptReported: wire.Input != nil && wire.Read != nil && wire.Write != nil, outputReported: wire.Output != nil, cacheReadReported: wire.Read != nil}
 	if wire.Input != nil {
 		u.InputTokens = *wire.Input
 	}
