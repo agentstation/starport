@@ -364,9 +364,21 @@ func TestConcurrentAppendsFormOneChain(t *testing.T) {
 	for name, config := range chainConfigs(t) {
 		t.Run(name, func(t *testing.T) {
 			const writers, each = 4, 15
-			// Each writer holds its own pool, like separate gateway replicas.
+			// On PostgreSQL and MySQL, each writer holds its own pool, like
+			// separate gateway replicas. SQLite serves one gateway for each
+			// state root (the seat lock), so its writers share that gateway's
+			// pool. SQLite has no queue for writers in different pools: a
+			// writer that commits takes the lock again before a waiter wakes.
+			// Separate SQLite pools in a loop would make the result depend on
+			// the busy timeout, not on the chain.
 			repositories := make([]*Repository, writers)
 			for index := range repositories {
+				if config.Type == sqlstore.TypeSQLite && index > 0 {
+					shared, err := Open(repositories[0].db, 0)
+					require.NoError(t, err)
+					repositories[index] = shared
+					continue
+				}
 				repositories[index] = openChainRepository(t, config, 0)
 			}
 			var group sync.WaitGroup
@@ -387,6 +399,40 @@ func TestConcurrentAppendsFormOneChain(t *testing.T) {
 			result := requireVerified(t, repositories[0])
 			require.Equal(t, int64(writers*each), result.Checked)
 			require.Equal(t, int64(writers*each), result.LastSeq)
+		})
+	}
+}
+
+func TestAppendFromAnotherPoolWaitsForTheHeldHead(t *testing.T) {
+	for name, config := range chainConfigs(t) {
+		t.Run(name, func(t *testing.T) {
+			// Two pools on one store, like a CLI command next to a gateway.
+			holder := openChainRepository(t, config, 0)
+			waiter := openChainRepository(t, config, 0)
+			recordN(t, holder, 1)
+
+			tx, err := holder.db.BeginTx(t.Context(), nil)
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			held, err := holder.AppendTx(t.Context(), tx, Record{Actor: "key:holder", Action: "config.commit", Subject: "held", Outcome: OutcomeOK})
+			require.NoError(t, err)
+
+			done := make(chan error, 1)
+			go func() {
+				done <- waiter.Record(t.Context(), Record{Actor: "key:waiter", Action: "key.create", Subject: "waited", Outcome: OutcomeOK})
+			}()
+			// Let the waiter reach the held lock before the holder commits.
+			time.Sleep(100 * time.Millisecond)
+			require.NoError(t, tx.Commit())
+			require.NoError(t, <-done)
+
+			records, err := waiter.Export(t.Context(), ExportQuery{})
+			require.NoError(t, err)
+			require.Len(t, records, 3)
+			require.Equal(t, "held", records[1].Subject)
+			require.Equal(t, int64(3), records[2].Seq, "the waiter chains after the record that held the head")
+			require.Equal(t, held.Hash, records[2].PrevHash)
+			requireVerified(t, waiter)
 		})
 	}
 }
