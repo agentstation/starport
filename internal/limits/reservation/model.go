@@ -90,7 +90,9 @@ type Binding struct {
 }
 
 // Evidence must describe reliable provider usage or explicit operator reconciliation.
-// A timeout, terminal job state, or local token estimate is not charge evidence.
+// The gateway also records no-charge evidence when it is certain that no
+// provider call started. A timeout, terminal job state, or local token estimate
+// is not charge evidence.
 type Evidence struct {
 	// NoCharge records an explicit billing disposition without measured units.
 	NoCharge   bool       `json:"no_charge,omitempty"`

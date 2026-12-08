@@ -23,6 +23,7 @@ type Ledger interface {
 	Reserve(context.Context, reservation.Attempt) (*reservation.Record, error)
 	Begin(context.Context, string) error
 	CancelBeforeDispatch(context.Context, string) error
+	ReleaseUndispatched(context.Context, string) error
 	MarkUncertain(context.Context, string, string) error
 	Reconcile(context.Context, string, reservation.Evidence) error
 	RetainEvidence(context.Context, string, reservation.Evidence) error

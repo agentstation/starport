@@ -447,6 +447,8 @@ unknown capacity.
 
 `STARPORT_BUDGET_ADMISSION_MODE=atomic` is the default and the only supported
 budget mode. Each provider attempt reserves capacity before dispatch. An
+attempt that fails before its provider call starts releases its reservation,
+unless a job owns the attempt. An
 uncertain provider charge keeps its reservation. When a stream ends without
 provider usage and no job owns the attempt, budget recovery settles the charge
 at the full reservation after the last budget window of the attempt ends. That
