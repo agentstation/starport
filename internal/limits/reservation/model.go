@@ -100,7 +100,8 @@ type Evidence struct {
 }
 
 // Record preserves the pinned valuation, original windows, and settlement identity.
-// No reservation record expires automatically in this implementation.
+// No reservation record expires from storage. Recovery settles an unconfirmed
+// hold at its full bound after its last window ends, and refunds nothing.
 type Record struct {
 	// DisputeID retains the evidence reference that blocks further reconciliation.
 	DisputeID string `json:"dispute_id,omitempty"`

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentstation/starport/internal/limits"
 	"github.com/agentstation/starport/internal/storage"
 	"github.com/stretchr/testify/require"
 )
@@ -206,4 +207,145 @@ func runReservationChild(t *testing.T, input string) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, os.WriteFile(config.Result, []byte(result), 0o600))
+}
+
+func TestRecoverySettlesUnconfirmedHoldsAfterTheirWindowsEnd(t *testing.T) {
+	for _, backend := range []string{"badger", "valkey"} {
+		t.Run(backend, func(t *testing.T) {
+			f := openFixture(t, backend)
+			clock := &selectedAuthorityTime{TimeBoundStore: f.store, now: time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)}
+			repository, err := Open(clock)
+			require.NoError(t, err)
+			f.repository, f.store, f.now = repository, clock, clock.now
+			worker, err := NewRecovery(f.repository, f.raw)
+			require.NoError(t, err)
+
+			plain := uncertainFixture(t, f, "provider_usage_unconfirmed", "")
+			jobBound := uncertainFixture(t, f, "provider_usage_unconfirmed", "job-1")
+			otherReason := uncertainFixture(t, f, "operator_hold", "")
+			disputed := uncertainFixture(t, f, "provider_usage_unconfirmed", "")
+			require.NoError(t, f.repository.FlagDispute(t.Context(), disputed.ID, "dispute-1"))
+			// A month rule keeps the hold open after its day window ends.
+			dayAndMonth := attemptFixture()
+			for _, interval := range []string{limits.IntervalDay, limits.IntervalMonth} {
+				meter := Meter{Scope: limits.ScopeAccount, Holder: dayAndMonth.AccountID, Dimension: limits.DimensionSpend, Interval: interval}
+				dayAndMonth.Rules = append(dayAndMonth.Rules, Rule{Meter: meter, Limit: 1000, PolicyRevision: "revision-1", HistoryID: "history-1"})
+				require.NoError(t, f.repository.EstablishWindow(t.Context(), meter, f.now, 0, History{ID: "history-1", Proof: "empty-fixture-history"}))
+			}
+			markUncertain(t, f, dayAndMonth, "provider_usage_unconfirmed", "")
+
+			t.Run("a hold in its current window stays uncertain and keeps admission closed", func(t *testing.T) {
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 5, Held: 5, Complete: true}, result)
+				record, err := f.repository.Inspect(t.Context(), plain.ID)
+				require.NoError(t, err)
+				require.Equal(t, Uncertain, record.State)
+				requireWindows(t, f, plain, 0, 600)
+				second := plain
+				second.ID = rand.Text()
+				_, err = f.repository.Reserve(t.Context(), second)
+				require.ErrorIs(t, err, ErrExhausted)
+			})
+
+			retained := retainFixture(t, f)
+			clock.now = time.Date(2026, time.December, 8, 0, 0, 0, 0, time.UTC)
+
+			t.Run("a plain hold settles at its held amount after its window ends", func(t *testing.T) {
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 6, Recovered: 2, Held: 4, Complete: true}, result)
+				record, err := f.repository.Inspect(t.Context(), plain.ID)
+				require.NoError(t, err)
+				require.Equal(t, Settled, record.State)
+				require.Equal(t, &Evidence{ID: "uncertain-hold-window-ended", Quantities: Quantities{"output": 600}, Tokens: 600}, record.Evidence)
+				require.EqualValues(t, 600, *record.NanoUSD)
+				require.Equal(t, clock.now, record.SettledAt)
+				requireWindows(t, f, plain, 600, 0)
+			})
+
+			t.Run("excluded holds keep their state", func(t *testing.T) {
+				for _, attempt := range []Attempt{jobBound, otherReason, disputed, dayAndMonth} {
+					record, err := f.repository.Inspect(t.Context(), attempt.ID)
+					require.NoError(t, err)
+					require.Equal(t, Uncertain, record.State)
+					require.Nil(t, record.Evidence)
+				}
+				requireWindows(t, f, jobBound, 0, 600)
+				requireWindows(t, f, otherReason, 0, 600)
+				requireWindows(t, f, disputed, 0, 600)
+				// Retained evidence settles at its measured usage, not the held bound.
+				checkRecovered(t, f, retained)
+			})
+
+			t.Run("a second pass changes nothing", func(t *testing.T) {
+				before, err := f.repository.Inspect(t.Context(), plain.ID)
+				require.NoError(t, err)
+				clock.now = clock.now.Add(time.Hour)
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 6, Held: 4, Complete: true}, result)
+				after, err := f.repository.Inspect(t.Context(), plain.ID)
+				require.NoError(t, err)
+				require.Equal(t, before, after)
+				requireWindows(t, f, plain, 600, 0)
+			})
+
+			t.Run("a hold settles only after its latest window ends", func(t *testing.T) {
+				clock.now = time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 6, Recovered: 1, Held: 3, Complete: true}, result)
+				record, err := f.repository.Inspect(t.Context(), dayAndMonth.ID)
+				require.NoError(t, err)
+				require.Equal(t, Settled, record.State)
+				requireWindows(t, f, dayAndMonth, 600, 0)
+			})
+		})
+	}
+}
+
+func uncertainFixture(t *testing.T, f fixture, reason, jobID string) Attempt {
+	t.Helper()
+	attempt := attemptFixture()
+	f.provision(t, &attempt)
+	markUncertain(t, f, attempt, reason, jobID)
+	return attempt
+}
+
+func markUncertain(t *testing.T, f fixture, attempt Attempt, reason, jobID string) {
+	t.Helper()
+	_, err := f.repository.Reserve(t.Context(), attempt)
+	require.NoError(t, err)
+	require.NoError(t, f.repository.Begin(t.Context(), attempt.ID))
+	if jobID != "" {
+		require.NoError(t, f.repository.BindJob(t.Context(), attempt.ID, jobID))
+	}
+	require.NoError(t, f.repository.MarkUncertain(t.Context(), attempt.ID, reason))
+}
+
+// requireWindows checks every admission-time window of the attempt.
+func requireWindows(t *testing.T, f fixture, attempt Attempt, consumed, reserved int64) {
+	t.Helper()
+	for _, rule := range attempt.Rules {
+		state, err := f.repository.Window(t.Context(), rule.Meter, f.now)
+		require.NoError(t, err)
+		require.Equal(t, consumed, state.Consumed, "%s %s consumed", rule.Meter.Interval, rule.Meter.Dimension)
+		require.Equal(t, reserved, state.Reserved, "%s %s reserved", rule.Meter.Interval, rule.Meter.Dimension)
+	}
+}
+
+func drainRecovery(t *testing.T, worker *Recovery) RecoveryResult {
+	t.Helper()
+	var total RecoveryResult
+	for range 100 {
+		result, err := worker.Pass(t.Context(), 16)
+		require.NoError(t, err)
+		total.Scanned += result.Scanned
+		total.Recovered += result.Recovered
+		total.Held += result.Held
+		total.Failed += result.Failed
+		if result.Complete {
+			total.Complete = true
+			return total
+		}
+	}
+	require.FailNow(t, "recovery scan did not complete")
+	return total
 }
