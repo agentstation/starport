@@ -137,13 +137,13 @@ To mark a point, add `cache_control` with the type `ephemeral` to a text content
 }
 ```
 
-Starport can add cache cost headers to a response when all of these conditions are true: the request has a `cache_control` marker, the request does not stream, the response came from the provider and not from the Starport response cache, and the catalog marks the selected offering as prompt-cache capable with a cache token price. Starport calculates each value from the token counts that the provider reported and the prices of the selected offering. When Starport cannot calculate a value, the response does not have that header. The values are in USD:
+Starport can add cache cost headers to a response when all of these conditions are true: the request has a `cache_control` marker, the request does not stream, the response came from the provider and not from the Starport response cache, and the `text_chat` billing contract of the selected offering declares the cache class with a flat USD price that is effective now. Starport calculates each value from the token counts that the provider reported and the prices of the selected offering, with the `text_chat` valuation of the offering. The arithmetic is exact, and each value rounds upward to the next whole microUSD. When Starport cannot calculate a value, the response does not have that header. A price in another currency, a tiered price, or a price that is not effective yet gives no header. The values are in USD:
 
 | Header | Value |
 | --- | --- |
-| `X-Cache-Write-Cost` | The cache write tokens that the provider reported, at the cache write price. It is present only when the catalog has a cache write price and the provider reported more than zero cache write tokens. |
-| `X-Cache-Read-Cost` | The cached prompt tokens that the provider reported, at the cache read price. It is present only when the catalog has a cache read price and the provider reported a cached token count. |
-| `X-Cache-Total-Cost` | The sum of the two values. It is present only when both of the other headers are present. |
+| `X-Cache-Write-Cost` | The cache write tokens that the provider reported, at the cache write price. It is present only when the billing contract declares `cache_write` with a price and the provider reported more than zero cache write tokens. |
+| `X-Cache-Read-Cost` | The cached prompt tokens that the provider reported, at the cache read price. It is present only when the billing contract declares `cache_read` with a price and the provider reported a cached token count. |
+| `X-Cache-Total-Cost` | The sum of the two exact values, rounded one time. It is present only when both of the other headers are present. |
 
 The usage record of the request also shows the counts: `tokens.cache_read` is the count of prompt tokens that the provider read from its cache, and `tokens.cache_write` is the count that it wrote. The usage cost uses these counts.
 

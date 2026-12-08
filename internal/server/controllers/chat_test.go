@@ -253,19 +253,46 @@ func TestCacheCostHeadersOmitUnknownParts(t *testing.T) {
 		return recorder.Header()
 	}
 
-	header := send(&proxy.CacheCost{ReadTokens: new(0.0012), WriteTokens: new(0.0003), TotalCost: new(0.0015)})
+	header := send(&proxy.CacheCost{ReadNanoUSD: new(int64(1_200_000)), WriteNanoUSD: new(int64(300_000)), TotalNanoUSD: new(int64(1_500_000))})
 	require.Equal(t, "0.001200", header.Get("X-Cache-Read-Cost"))
 	require.Equal(t, "0.000300", header.Get("X-Cache-Write-Cost"))
 	require.Equal(t, "0.001500", header.Get("X-Cache-Total-Cost"))
 
-	header = send(&proxy.CacheCost{ReadTokens: new(0.0012)})
+	header = send(&proxy.CacheCost{ReadNanoUSD: new(int64(1_200_000))})
 	require.Equal(t, "0.001200", header.Get("X-Cache-Read-Cost"))
 	require.NotContains(t, header, "X-Cache-Write-Cost")
 	require.NotContains(t, header, "X-Cache-Total-Cost")
 
-	header = send(&proxy.CacheCost{WriteTokens: new(0.0003)})
+	header = send(&proxy.CacheCost{WriteNanoUSD: new(int64(300_000))})
 	require.NotContains(t, header, "X-Cache-Read-Cost")
 	require.Equal(t, "0.000300", header.Get("X-Cache-Write-Cost"))
+}
+
+// TestCacheCostHeadersRoundUpward holds the six-decimal header to the exact
+// nanoUSD cost. A part of a microUSD rounds upward, so a cost above zero never
+// reads as zero, and a measured zero stays zero.
+func TestCacheCostHeadersRoundUpward(t *testing.T) {
+	for _, test := range []struct {
+		nanoUSD int64
+		header  string
+	}{
+		{0, "0.000000"},
+		{1, "0.000001"},
+		{1_200_001, "0.001201"},
+		{1_234_567_890_000, "1234.567890"},
+		{1_234_567_890_001, "1234.567891"},
+	} {
+		response := chatFixture()
+		response.CacheCost = &proxy.CacheCost{ReadNanoUSD: new(test.nanoUSD)}
+		controller := controllers.NewChatController(&mockProxy{chat: response})
+		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(
+			`{"model":"openai/gpt-4.1","messages":[{"role":"user","content":"hello"}]}`,
+		))
+		recorder := httptest.NewRecorder()
+		controller.Create(recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		require.Equal(t, test.header, recorder.Header().Get("X-Cache-Read-Cost"), "%d nanoUSD", test.nanoUSD)
+	}
 }
 
 func chatFixture() *proxy.ChatCompletionResponse {

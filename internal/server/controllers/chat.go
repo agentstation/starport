@@ -158,14 +158,17 @@ func (h *ChatController) handleNonStream(w http.ResponseWriter, r *http.Request,
 	// A part that Starport could not measure has no header, rather than a
 	// zero that reads as a measurement.
 	if resp.CacheCost != nil {
-		if resp.CacheCost.WriteTokens != nil {
-			w.Header().Set("X-Cache-Write-Cost", fmt.Sprintf("%.6f", *resp.CacheCost.WriteTokens))
-		}
-		if resp.CacheCost.ReadTokens != nil {
-			w.Header().Set("X-Cache-Read-Cost", fmt.Sprintf("%.6f", *resp.CacheCost.ReadTokens))
-		}
-		if resp.CacheCost.TotalCost != nil {
-			w.Header().Set("X-Cache-Total-Cost", fmt.Sprintf("%.6f", *resp.CacheCost.TotalCost))
+		for _, header := range []struct {
+			name    string
+			nanoUSD *int64
+		}{
+			{"X-Cache-Write-Cost", resp.CacheCost.WriteNanoUSD},
+			{"X-Cache-Read-Cost", resp.CacheCost.ReadNanoUSD},
+			{"X-Cache-Total-Cost", resp.CacheCost.TotalNanoUSD},
+		} {
+			if header.nanoUSD != nil && *header.nanoUSD >= 0 {
+				w.Header().Set(header.name, cacheCostHeader(*header.nanoUSD))
+			}
 		}
 	}
 
@@ -301,4 +304,15 @@ func (h *ChatController) writeOpenRouterStreamError(w http.ResponseWriter, event
 		return
 	}
 	_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
+}
+
+// cacheCostHeader writes a nanoUSD cost as USD with six decimals. It rounds
+// upward to the next whole microUSD, so a cost above zero never reads as zero.
+// The arithmetic is on integers, so no float rounding changes the figure.
+func cacheCostHeader(nanoUSD int64) string {
+	microUSD := nanoUSD / 1_000
+	if nanoUSD%1_000 != 0 {
+		microUSD++
+	}
+	return fmt.Sprintf("%d.%06d", microUSD/1_000_000, microUSD%1_000_000)
 }

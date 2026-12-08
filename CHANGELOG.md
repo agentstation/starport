@@ -111,6 +111,9 @@ This file carries the summary for each tagged version. The GitHub release for a 
 - When a `max_price` cap refuses each route, the API answers 400 `invalid_request_error` with `param=provider.max_price`. Before, it answered 503 (#555).
 - `X-Cache-Write-Cost` and `X-Cache-Read-Cost` use the cache rates of the offering and the measured cache tokens. A header whose input is unknown is not sent (#555).
 - `GET /v1/models/{id}` resolves an exact provider offering name that the disclosure policy permits (#555).
+- The cache cost headers use the `text_chat` billing contract of the offering, the same valuation that prices a text chat turn without cache markers. A price in another currency, a tiered price, or a price that is not effective yet gives no header. A cache class that the contract does not declare gives no header for that part. Until a catalog sync brings the derived billing contracts, most offerings have no such contract, so most responses have no cache cost headers.
+- The cache cost headers use exact decimal arithmetic. Each value rounds upward to the next whole microUSD, so a cost above zero never reads as `0.000000`. `X-Cache-Total-Cost` rounds one time over both parts.
+- The usage cost of transcription and media turns uses exact decimal arithmetic and rounds upward one time to a whole nanoUSD. Before, a float sum rounded to the nearest nanoUSD, which can differ by 1 nanoUSD. A negative or non-finite catalog rate gives no cost.
 
 ### Build and CI
 
