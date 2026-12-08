@@ -237,6 +237,24 @@ func TestAnAudioTurnAgainstATextPriceHasNoCost(t *testing.T) {
 	require.Equal(t, usage.CostReasonMediaUnpriced, record.CostUnavailableReason)
 }
 
+// TestATokenPriceInAnotherCurrencyIsNotAUSDCost holds the currency rule of the
+// token price list. A usage cost is in USD. A EUR rate is not a USD rate, so a
+// transcription on that offering has no cost.
+func TestATokenPriceInAnotherCurrencyIsNotAUSDCost(t *testing.T) {
+	snapshot, routeID := mediaPricedSnapshot(t, &starmapcatalogs.ModelPricing{
+		Currency: starmapcatalogs.ModelPricingCurrencyEUR,
+		Tokens:   &starmapcatalogs.ModelTokenPricing{Input: priceOf(2.50), Output: priceOf(10.00)},
+	})
+
+	cost, reason := usageCost(snapshot, usage.Record{
+		Operation: usage.OperationTranscription,
+		ModelUsed: routeID,
+		Tokens:    usage.Tokens{Input: 1000, Output: 400, Total: 1400},
+	})
+	require.Nil(t, cost)
+	require.Equal(t, usage.CostReasonNoPricing, reason)
+}
+
 // TestATextTurnCarriesNoMediaOnItsRecord states the cost of the field. Every
 // text turn passes through the same capture, and a media object on all of them
 // would change what every stored record reads back as.

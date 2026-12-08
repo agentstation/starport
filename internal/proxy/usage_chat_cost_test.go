@@ -260,3 +260,35 @@ func TestChatUsageCostNeedsTheBillingContract(t *testing.T) {
 }
 
 var _ connectors.StreamCompletion = (*meteredStream)(nil)
+
+// TestAnUnfinishedChatStreamIsUnmeasured holds the stream rule. The client
+// reads the usage event and leaves before the provider stream ends. Thus the
+// provider did not confirm the count. The cost is unknown because the count
+// is not complete, not because the offering has no price.
+func TestAnUnfinishedChatStreamIsUnmeasured(t *testing.T) {
+	billing, pricing := textChatContract()
+	router, ctx := chatCostRouting(t, billing, pricing, &meteredConnector{usage: cachedPromptUsage()})
+	repository := &recordingUsageRepository{}
+	capture := NewUsageCapture(repository)
+	service := capture.Wrap(&proxy{router: router})
+	request := chatCostRequest()
+	request.Request.Stream = true
+
+	response, err := service.ProcessChatCompletionStream(ctx, request)
+	require.NoError(t, err)
+	for {
+		event, err := response.Read()
+		require.NoError(t, err)
+		if event.Usage != nil {
+			break
+		}
+	}
+	require.NoError(t, response.Close())
+	capture.Flush()
+
+	records := repository.all()
+	require.Len(t, records, 1)
+	require.EqualValues(t, 1000, records[0].Tokens.Input)
+	require.Nil(t, records[0].Cost)
+	require.Equal(t, usage.CostReasonNoUsage, records[0].CostUnavailableReason)
+}

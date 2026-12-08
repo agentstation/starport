@@ -774,6 +774,10 @@ func usageCost(snapshot *runtimecatalog.RoutableSnapshot, record usage.Record) (
 	if err != nil || offering.Pricing == nil {
 		return nil, usage.CostReasonNoPricing
 	}
+	// A usage cost is in USD. A rate in another currency is not a USD rate.
+	if offering.Pricing.Currency != starmapcatalogs.ModelPricingCurrencyUSD {
+		return nil, usage.CostReasonNoPricing
+	}
 	// The media half decides first. A media unit the offering does not price
 	// withdraws the whole cost, because the token half of such a turn is the
 	// cheap half and reporting it alone reads as the bill.

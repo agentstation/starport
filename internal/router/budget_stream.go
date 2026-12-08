@@ -66,10 +66,13 @@ func (s *budgetChatStream) finish(usage *connectors.Usage) error {
 	return s.err
 }
 
-// ChatCost returns the attempt cost after the stream ends. Before that, it
-// returns the zero value.
+// ChatCost returns the attempt cost after the stream ends. Before that, a
+// priced attempt has no complete count yet, so it returns ChatCostUnmeasured.
 func (s *budgetChatStream) ChatCost() ChatCost {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.done {
+		return s.pricing.cost(nil)
+	}
 	return s.cost
 }
