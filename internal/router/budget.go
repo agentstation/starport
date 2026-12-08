@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/agentstation/starmap/pkg/catalogs"
 
 	runtimecatalog "github.com/agentstation/starport/internal/catalog"
+	"github.com/agentstation/starport/internal/execution"
 	"github.com/agentstation/starport/internal/failure"
 	"github.com/agentstation/starport/internal/limits/admission"
 	"github.com/agentstation/starport/internal/limits/reservation"
@@ -61,10 +63,36 @@ func budgetFailure(err error) *failure.Failure {
 	kind, message := failure.GatewayUnavailable, "Required budget admission is unavailable."
 	if errors.Is(err, reservation.ErrExhausted) {
 		kind, message = failure.Quota, "The request exceeds available budget capacity."
+	} else if errors.Is(err, errOutputAboveLimit) {
+		kind, message = failure.Validation, "The requested output token limit exceeds the selected offering's output limit."
 	} else if errors.Is(err, admission.ErrBoundUnknown) {
 		message = "The selected offering has no verified billing bound for this request."
 	}
 	return failure.New(kind, message, false, failure.ProviderDetails{}, err)
+}
+
+// chatBoundRefusals decides how one chat request continues after an admission
+// refusal. Use one value for each request.
+//
+// A candidate without a bound, or with an output limit below the caller's
+// limit, is skipped, because a later candidate can serve the request. When
+// no candidate serves it, the reply is the output-limit refusal if any
+// candidate gave one, because the caller can correct that request. Other
+// refusals stop the request.
+type chatBoundRefusals struct {
+	outputAboveLimit *failure.Failure
+}
+
+func (c *chatBoundRefusals) refuse(refusal *failure.Failure) (*failure.Failure, execution.AttemptAction) {
+	if !errors.Is(refusal, admission.ErrBoundUnknown) {
+		return refusal, execution.AttemptActionStop
+	}
+	if errors.Is(refusal, errOutputAboveLimit) {
+		c.outputAboveLimit = refusal
+	} else if c.outputAboveLimit != nil {
+		refusal = c.outputAboveLimit
+	}
+	return refusal, execution.AttemptActionFallbackRoute
 }
 
 // chatTokenQuote uses provider limits, never a local token estimate.
@@ -95,13 +123,20 @@ func chatTokenQuote(snapshot *runtimecatalog.RoutableSnapshot, route routing.Rou
 			if err != nil {
 				return admission.Quote{}, admission.ErrBoundUnknown
 			}
+			definition, err := snapshot.Definition(offering.DefinitionID)
+			if err != nil {
+				return admission.Quote{}, admission.ErrBoundUnknown
+			}
+			output, err := spendOutputBound(definition.Capabilities.Features, offering.Limits, request)
+			if err != nil {
+				return admission.Quote{}, err
+			}
 			quote.Valuation = valuation
 			quote.Units = make(reservation.Quantities, len(valuation.Components))
 			input, _ := offering.Limits.Value(catalogs.ModelLimitInputTokens)
 			if input <= 0 {
 				input, _ = offering.Limits.Value(catalogs.ModelLimitContextWindow)
 			}
-			output, _ := offering.Limits.Value(catalogs.ModelLimitOutputTokens)
 			for _, class := range offering.Billing.TextChat.Input {
 				quote.Units[string(class)] = input * count
 			}
@@ -115,6 +150,39 @@ func chatTokenQuote(snapshot *runtimecatalog.RoutableSnapshot, route routing.Rou
 		}
 		return quote, nil
 	}
+}
+
+// errOutputAboveLimit refuses a caller output limit that the selected offering
+// cannot honor. A spend hold cannot price output the provider may exceed.
+var errOutputAboveLimit = fmt.Errorf("%w: requested output token limit exceeds the offering limit", admission.ErrBoundUnknown)
+
+// spendOutputBound returns the output tokens that a spend hold prices, and
+// makes the prepared provider request carry that limit. A provider can return
+// more than the catalog output limit when the request names no limit, so a
+// hold is sound only when the provider receives the limit it prices.
+func spendOutputBound(features *catalogs.ModelFeatures, limits *catalogs.ModelLimits, request *connectors.ChatRequest) (int64, error) {
+	output, known := limits.Value(catalogs.ModelLimitOutputTokens)
+	if known != catalogs.ValueKnown || output <= 0 || output > math.MaxInt {
+		return 0, admission.ErrBoundUnknown
+	}
+	if accepted, presence := features.Support(catalogs.ModelFeatureMaxTokens); presence == catalogs.ValueKnown && !accepted {
+		return 0, admission.ErrBoundUnknown
+	}
+	if request.MaxTokens == nil {
+		// The prepared request is a shallow copy of the caller request, so
+		// assign a new pointer and never write through the caller's one.
+		limit := int(output)
+		request.MaxTokens = &limit
+		return output, nil
+	}
+	requested := int64(*request.MaxTokens)
+	if requested <= 0 {
+		return 0, admission.ErrBoundUnknown
+	}
+	if requested > output {
+		return 0, errOutputAboveLimit
+	}
+	return requested, nil
 }
 
 func textChatBillingScope(request *connectors.ChatRequest) bool {

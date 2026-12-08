@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentstation/starmap/pkg/catalogs"
+	"github.com/agentstation/starport/internal/apikey"
 	"github.com/agentstation/starport/internal/limits"
 	"github.com/agentstation/starport/internal/limits/reservation"
 	"github.com/stretchr/testify/require"
@@ -140,6 +141,93 @@ func TestProductionBudgetDispatchUnknownCostAndAbsentBudgets(t *testing.T) {
 	}
 }
 
+// A candidate without a verified bound, or with an output limit below the
+// caller's limit, is skipped, not fatal. When no candidate can be bounded, the
+// reply is the output-limit refusal if any candidate gave one, and the bound
+// refusal if not.
+func TestProductionBudgetSkipsCandidateWithUnknownBound(t *testing.T) {
+	spend := &limits.Limits{Spend: &limits.Budget{Limit: 100_000_000, Interval: limits.IntervalDay}}
+	// Auto routing sorted by throughput plans openai/gpt-4o before
+	// openai/gpt-4o-mini. Only openai/gpt-4o-mini declares complete
+	// text-chat billing in the bundled catalog.
+	const auto = `"model":"openrouter/auto","provider":{"sort":"throughput"}`
+	// Sorted by price, openai/gpt-4o-mini is planned first.
+	const cheapest = `"model":"openrouter/auto","provider":{"sort":"price"}`
+	const unbounded = "The selected offering has no verified billing bound for this request."
+	const aboveLimit = "The requested output token limit exceeds the selected offering's output limit."
+	both := []string{"openai/gpt-4o", "openai/gpt-4o-mini"}
+	for _, stream := range []bool{false, true} {
+		for _, test := range []struct {
+			name      string
+			allowed   []string
+			route     string
+			maxTokens int
+			status    int
+			refusal   string
+		}{
+			{"next-bounded", both, auto, 32, http.StatusOK, ""},
+			{"none-bounded", []string{"openai/gpt-4o"}, auto, 32, http.StatusServiceUnavailable, unbounded},
+			// A spend hold cannot price a models list, which the provider
+			// also receives, so no candidate has a bound.
+			{"models-list", nil, `"models":["openai/gpt-4o","openai/gpt-4o-mini"]`, 32, http.StatusServiceUnavailable, unbounded},
+			// The caller's output limit is above the 16384 tokens of
+			// openai/gpt-4o-mini. That refusal is the reply in either
+			// candidate order, because it tells the caller what to change.
+			{"above-limit-then-unbounded", both, cheapest, 16385, http.StatusBadRequest, aboveLimit},
+			{"unbounded-then-above-limit", both, auto, 16385, http.StatusBadRequest, aboveLimit},
+		} {
+			t.Run(strconv.FormatBool(stream)+"/"+test.name, func(t *testing.T) {
+				sent := make(chan string, 1)
+				fixture := newPerformanceFixtureForProviders(t, 0, nil, true, spend,
+					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						var body struct {
+							Model string `json:"model"`
+						}
+						if err := json.UnmarshalRead(r.Body, &body); err != nil {
+							http.Error(w, err.Error(), http.StatusBadRequest)
+							return
+						}
+						sent <- body.Model
+						if stream {
+							w.Header().Set("Content-Type", "text/event-stream")
+							_, _ = io.WriteString(w, "data: {\"id\":\"bound-fallthrough\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}],\"usage\":{\"prompt_tokens\":8,\"completion_tokens\":3,\"total_tokens\":11,\"prompt_tokens_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n")
+							return
+						}
+						budgetReply(w)
+					}),
+					[]performanceProvider{{catalogs.ProviderIDOpenAI, "OPENAI_API_KEY", "Authorization", "Bearer sk-test-key", []string{"/v1/chat/completions"}}},
+					func(key *apikey.APIKey) {
+						if test.allowed != nil {
+							key.AllowedModels = test.allowed
+						}
+					})
+				request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fixture.gateway.URL+"/api/v1/chat/completions",
+					strings.NewReader(`{`+test.route+`,"stream":`+strconv.FormatBool(stream)+`,"max_tokens":`+strconv.Itoa(test.maxTokens)+`,"messages":[{"role":"user","content":"Hello"}]}`))
+				require.NoError(t, err)
+				request.Header.Set("Authorization", "Bearer "+performanceGatewayKey)
+				request.Header.Set("Content-Type", "application/json")
+				response, err := fixture.client.Do(request)
+				require.NoError(t, err)
+				reply, err := io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.NoError(t, response.Body.Close())
+				require.Equal(t, test.status, response.StatusCode, string(reply))
+				keys, err := fixture.application.store.ScanWithPrefix(t.Context(), "budget:v1:attempt:", 100)
+				require.NoError(t, err)
+				if test.status != http.StatusOK {
+					require.Contains(t, string(reply), test.refusal)
+					require.Zero(t, fixture.calls.Load())
+					require.Empty(t, keys)
+					return
+				}
+				require.EqualValues(t, 1, fixture.calls.Load())
+				require.Equal(t, "gpt-4o-mini", <-sent)
+				require.Len(t, keys, 1, "only the bounded candidate holds budget")
+			})
+		}
+	}
+}
+
 func TestProductionBudgetDispatchStreamCompletionAndCancellation(t *testing.T) {
 	for _, mode := range []string{"complete", "partial-cancel", "truncated"} {
 		t.Run(mode, func(t *testing.T) {
@@ -244,4 +332,77 @@ func TestProductionSpendRefusesInsufficientReservation(t *testing.T) {
 	keys, err := fixture.application.store.ScanWithPrefix(t.Context(), "budget:v1:attempt:", 100)
 	require.NoError(t, err)
 	require.Empty(t, keys)
+}
+
+// A spend hold prices output at the offering's output limit, so the provider
+// call must carry that limit. Without a hold the request goes out unchanged.
+func TestProductionSpendHoldBoundsProviderOutput(t *testing.T) {
+	spend := &limits.Limits{Spend: &limits.Budget{Limit: 100_000_000, Interval: limits.IntervalDay}}
+	tokens := &limits.Limits{Tokens: &limits.Budget{Limit: 1_000_000, Interval: limits.IntervalDay}}
+	const catalogLimit = 16384 // openai/gpt-4o-mini limits.output_tokens in the bundled catalog.
+	for _, stream := range []bool{false, true} {
+		for _, test := range []struct {
+			name      string
+			budgets   *limits.Limits
+			requested string
+			status    int
+			sent      any
+			held      int64
+		}{
+			{"spend-absent", spend, "", http.StatusOK, float64(catalogLimit), catalogLimit},
+			{"spend-lower", spend, `"max_tokens":32,`, http.StatusOK, float64(32), 32},
+			{"spend-above-limit", spend, `"max_tokens":` + strconv.Itoa(catalogLimit+1) + `,`, http.StatusBadRequest, nil, 0},
+			{"tokens-absent", tokens, "", http.StatusOK, nil, 0},
+			{"no-budget-absent", nil, "", http.StatusOK, nil, 0},
+		} {
+			t.Run(strconv.FormatBool(stream)+"/"+test.name, func(t *testing.T) {
+				sent := make(chan map[string]any, 1)
+				fixture := newPerformanceFixtureWithAdmission(t, 0, nil, true, test.budgets,
+					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						var body map[string]any
+						if err := json.UnmarshalRead(r.Body, &body); err != nil {
+							http.Error(w, err.Error(), http.StatusBadRequest)
+							return
+						}
+						sent <- body
+						if stream {
+							w.Header().Set("Content-Type", "text/event-stream")
+							_, _ = io.WriteString(w, "data: {\"id\":\"output-bound\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}],\"usage\":{\"prompt_tokens\":8,\"completion_tokens\":3,\"total_tokens\":11,\"prompt_tokens_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n")
+							return
+						}
+						budgetReply(w)
+					}))
+				request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fixture.gateway.URL+"/v1/chat/completions",
+					strings.NewReader(`{"model":"openai/gpt-4o-mini","stream":`+strconv.FormatBool(stream)+`,`+test.requested+`"messages":[{"role":"user","content":"Hello"}]}`))
+				require.NoError(t, err)
+				request.Header.Set("Authorization", "Bearer "+performanceGatewayKey)
+				request.Header.Set("Content-Type", "application/json")
+				response, err := fixture.client.Do(request)
+				require.NoError(t, err)
+				reply, err := io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.NoError(t, response.Body.Close())
+				require.Equal(t, test.status, response.StatusCode, string(reply))
+				keys, err := fixture.application.store.ScanWithPrefix(t.Context(), "budget:v1:attempt:", 100)
+				require.NoError(t, err)
+				if test.status != http.StatusOK {
+					require.Contains(t, string(reply), "output token limit")
+					require.Zero(t, fixture.calls.Load(), "an unenforceable output bound must not reach the provider")
+					require.Empty(t, keys)
+					return
+				}
+				body := <-sent
+				require.Equal(t, test.sent, body["max_tokens"])
+				if test.held == 0 {
+					return
+				}
+				require.Len(t, keys, 1)
+				data, err := fixture.application.store.Get(t.Context(), keys[0])
+				require.NoError(t, err)
+				var record reservation.Record
+				require.NoError(t, json.Unmarshal(data, &record))
+				require.Equal(t, test.held, record.Attempt.Bound["output"])
+			})
+		}
+	}
 }
