@@ -372,6 +372,7 @@ type anthropicUsage struct {
 	decoded                  bool
 	promptReported           bool
 	outputReported           bool
+	cacheReadReported        bool
 	InputTokens              int `json:"input_tokens"`
 	OutputTokens             int `json:"output_tokens"`
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
@@ -395,8 +396,10 @@ func convertAnthropicUsage(u anthropicUsage) Usage {
 	if !inputValid || !totalValid {
 		usage.setReportedTotals(false, false, false)
 	}
-	if u.CacheReadInputTokens != 0 {
-		usage.PromptTokensDetails = &PromptTokensDetails{CachedTokens: u.CacheReadInputTokens}
+	// An explicit zero is a reported count. A decoded response without the
+	// field leaves the count unknown.
+	if u.cacheReadReported || u.CacheReadInputTokens != 0 {
+		usage.PromptTokensDetails = &PromptTokensDetails{CachedTokens: u.CacheReadInputTokens, decoded: u.decoded, cachedReported: u.cacheReadReported}
 	}
 	return usage
 }
@@ -545,6 +548,7 @@ func (s *anthropicStream) convertToOpenAIChunk(event *anthropicStreamEvent) *Cha
 				composed.InputTokens = s.promptUsage.InputTokens
 				composed.CacheCreationInputTokens = s.promptUsage.CacheCreationInputTokens
 				composed.CacheReadInputTokens = s.promptUsage.CacheReadInputTokens
+				composed.cacheReadReported = s.promptUsage.cacheReadReported
 			}
 			usage := convertAnthropicUsage(composed)
 			chunk.Usage = &usage
