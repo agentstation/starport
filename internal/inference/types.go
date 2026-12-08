@@ -422,10 +422,10 @@ type Usage struct {
 	// ReportedCostNanoUSD is the cost that the provider states for the call,
 	// in nano-USD. It is audit data for the usage record, not the bill.
 	// ReportedCostKnown is false when the provider states no usable cost.
-	// Neither field is encoded, so a cached answer cannot replay a provider
-	// charge that the cache hit did not cause.
-	ReportedCostNanoUSD int64 `json:"-"`
-	ReportedCostKnown   bool  `json:"-"`
+	// A cached answer can carry these fields, so the usage capture ignores
+	// them on a cache hit: the hit caused no provider charge.
+	ReportedCostNanoUSD int64
+	ReportedCostKnown   bool
 }
 
 // LogProb reports one token probability and its alternatives.
