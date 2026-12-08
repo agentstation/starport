@@ -557,6 +557,9 @@ func usageFromInference(usage inference.Usage) Usage {
 	converted := Usage{
 		PromptTokens: usage.InputTokens, CompletionTokens: usage.OutputTokens, TotalTokens: usage.TotalTokens,
 		CacheWriteTokens: usage.CacheWriteTokens,
+		// The router returns a canonical answer in connector form. The
+		// provider-reported cost stays in memory; MarshalJSON never writes it.
+		ReportedCostNanoUSD: usage.ReportedCostNanoUSD, ReportedCostKnown: usage.ReportedCostKnown,
 	}
 	if usage.ReasoningTokens != 0 || usage.AudioOutputTokens != 0 {
 		converted.CompletionTokensDetails = &CompletionTokensDetails{

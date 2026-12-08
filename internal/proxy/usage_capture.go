@@ -105,6 +105,7 @@ func (c *UsageCapture) submit(record usage.Record) {
 	if c == nil {
 		return
 	}
+	warnProviderCostMismatch(record)
 	for _, observer := range c.observers {
 		observer.ObserveUsage(record)
 	}
@@ -162,6 +163,7 @@ func (s *usageCaptureService) ProcessChatCompletion(ctx context.Context, req *Ch
 		record.CacheSimilarity, record.CacheSemantic = cacheSimilarity(response.CacheSimilarity)
 		record.Tokens = usageTokens(response.Response.Usage)
 		record.Media = usageMedia(response.Response.Usage)
+		record.ProviderReportedCost = providerReportedCost(record, response.Response.Usage)
 		record.GuardrailVerdict = response.GuardrailVerdict
 		snapshot = response.CatalogSnapshot
 		chatCost = response.ChatCost
@@ -449,6 +451,7 @@ func (s *usageCaptureStream) finalize(terminal error) {
 			record.Tokens = usageTokens(latched)
 			record.Media = usageMedia(latched)
 			record.TokensEstimated = latched.Estimated
+			record.ProviderReportedCost = providerReportedCost(record, latched)
 		}
 		var snapshot *runtimecatalog.RoutableSnapshot
 		var chatCost router.ChatCost
@@ -624,6 +627,34 @@ func usageTokens(u inference.Usage) usage.Tokens {
 		AudioInput:  int64(u.AudioInputTokens),
 		AudioOutput: int64(u.AudioOutputTokens),
 	}
+}
+
+// providerReportedCost carries the cost that the provider stated for the
+// call onto its record. It is audit data and changes no spend. A cache hit
+// reached no provider, so no provider charged for it.
+func providerReportedCost(record usage.Record, u inference.Usage) *usage.Cost {
+	if !u.ReportedCostKnown || record.CacheStatus == CacheStatusHit {
+		return nil
+	}
+	return &usage.Cost{NanoUSD: u.ReportedCostNanoUSD, Currency: usageCurrency}
+}
+
+// warnProviderCostMismatch writes one warning when the provider-reported cost of
+// a call differs from Starport's cost by more than the record allows. The
+// line names the call and holds both figures, so an operator can find the
+// price or the charge rule that is wrong.
+func warnProviderCostMismatch(record usage.Record) {
+	starportNanoUSD, mismatch := record.ProviderCostMismatch()
+	if !mismatch {
+		return
+	}
+	log.Warn().
+		Str("request_id", record.RequestID).
+		Str("provider", record.Provider).
+		Str("model", record.ModelUsed).
+		Int64("starport_cost_nano_usd", starportNanoUSD).
+		Int64("provider_reported_cost_nano_usd", record.ProviderReportedCost.NanoUSD).
+		Msg("provider-reported cost differs from the Starport cost by more than 1%")
 }
 
 // usageMedia carries the non-token units of one turn onto its record. It
