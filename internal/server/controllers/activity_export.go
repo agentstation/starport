@@ -41,6 +41,7 @@ var activityExportCSVHeader = []string{
 	"billing_disposition", "billing_adjustment_id", "billing_adjusted_at",
 	"billing_original_cost_nano_usd", "billing_original_cost_unavailable_reason",
 	"billing_original_tokens_total", "billing_original_tokens_unknown",
+	"provider_reported_cost_nano_usd", "provider_reported_cost_currency",
 }
 
 // ActivityExport handles GET /api/v1/activity/export. It streams the
@@ -169,6 +170,13 @@ func activityExportCSVRow(record usage.Record) []string {
 		costNanoUSD = strconv.FormatInt(record.Cost.NanoUSD, 10)
 		costCurrency = record.Cost.Currency
 	}
+	// The provider-reported cost is audit data, not the bill. A record
+	// without one leaves both columns blank.
+	reportedNanoUSD, reportedCurrency := "", ""
+	if record.ProviderReportedCost != nil {
+		reportedNanoUSD = strconv.FormatInt(record.ProviderReportedCost.NanoUSD, 10)
+		reportedCurrency = record.ProviderReportedCost.Currency
+	}
 	return []string{
 		record.RequestID,
 		record.Timestamp.UTC().Format("2006-01-02T15:04:05.000Z07:00"),
@@ -196,6 +204,7 @@ func activityExportCSVRow(record usage.Record) []string {
 		record.GuardrailVerdict,
 		record.GuardrailCheck,
 		record.BillingDisposition, adjustmentID, adjustedAt, originalCost, originalReason, originalTokens, originalUnknown,
+		reportedNanoUSD, reportedCurrency,
 	}
 }
 
