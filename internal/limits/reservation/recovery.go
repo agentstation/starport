@@ -3,7 +3,9 @@ package reservation
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
+	"time"
 
 	"github.com/agentstation/starport/internal/storage"
 )
@@ -16,8 +18,10 @@ type Scanner interface {
 }
 
 // Recovery retries durable measured usage through the repository's original
-// storage authority. One background worker owns its cursor and calls Pass in
-// sequence. Separate replicas can recover the same evidence safely.
+// storage authority. It also settles each unconfirmed hold at its full bound
+// after the last window of the hold ends. One background worker owns its
+// cursor and calls Pass in sequence. Separate replicas can recover the same
+// evidence safely.
 type Recovery struct {
 	repository *Repository
 	scanner    Scanner
@@ -27,7 +31,8 @@ type Recovery struct {
 }
 
 // RecoveryResult counts observations in one bounded pass, not fleet totals.
-// Recovered includes exact settlements another worker completed concurrently.
+// Recovered includes exact settlements another worker completed concurrently
+// and unconfirmed holds settled at their bound.
 type RecoveryResult struct {
 	Scanned   int
 	Recovered int
@@ -48,7 +53,8 @@ func NewRecovery(repository *Repository, scanner Scanner) (*Recovery, error) {
 // Pass spends at most maxWork scan or record operations. The caller supplies a
 // deadline for storage work. Unread keys and the native cursor survive between
 // passes, including an oversized native page. Restart safely replays the scan.
-// No usage evidence means no refund, even after a deadline or process restart.
+// No usage evidence means no refund, even after a deadline, a process restart,
+// or the end of a budget window.
 func (r *Recovery) Pass(ctx context.Context, maxWork int) (RecoveryResult, error) {
 	var result RecoveryResult
 	if maxWork < 1 || maxWork > 1000 {
@@ -110,5 +116,46 @@ func (r *Recovery) recover(ctx context.Context, key string) (recovered, held boo
 		err = r.repository.ReconcileRetained(ctx, record.Attempt.ID)
 		return err == nil, false, err
 	}
+	if expirable(record) {
+		now, err := r.repository.store.AuthorityTime(ctx)
+		if err != nil {
+			return false, false, err
+		}
+		if !now.Before(latestWindowEnd(record.Bindings)) {
+			err = r.repository.Reconcile(ctx, record.Attempt.ID, heldEvidence(record.Attempt))
+			return err == nil, false, err
+		}
+	}
 	return false, record.State != Settled && record.State != Canceled, nil
+}
+
+// UsageUnconfirmed is the uncertainty reason for an attempt that ended before
+// the provider reported its usage.
+const UsageUnconfirmed = "provider_usage_unconfirmed"
+
+// heldEvidenceID identifies the settlement of an unconfirmed hold at its bound.
+const heldEvidenceID = "uncertain-hold-window-ended"
+
+// expirable reports an unconfirmed hold that no job, retained evidence,
+// valuation overflow, or dispute owns. Only these holds settle at their bound.
+func expirable(record *Record) bool {
+	return record.State == Uncertain && record.Reason == UsageUnconfirmed && record.JobID == "" &&
+		record.Pending == nil && record.Unresolved == nil && record.DisputeID == ""
+}
+
+// latestWindowEnd is the time after which the hold blocks no admission window.
+func latestWindowEnd(bindings []Binding) time.Time {
+	var end time.Time
+	for _, binding := range bindings {
+		if binding.Window.End.After(end) {
+			end = binding.Window.End
+		}
+	}
+	return end
+}
+
+// heldEvidence charges exactly the deducted capacity of every binding, so
+// settlement moves reserved capacity to consumed without a refund.
+func heldEvidence(attempt Attempt) Evidence {
+	return Evidence{ID: heldEvidenceID, Quantities: maps.Clone(attempt.Bound), Tokens: attempt.TokenBound}
 }
