@@ -2,11 +2,14 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // The contract every backend must satisfy: open from configuration alone,
@@ -178,6 +181,76 @@ func TestSQLiteInMemory(t *testing.T) {
 	}
 	if err := db.Ping(ctx); err != nil {
 		t.Fatalf("Ping: %v", err)
+	}
+}
+
+// A SQLite writer waits while another process holds the write lock. The
+// pool did not run Migrate, as for a CLI command next to a running gateway.
+// A connection that the pool opens again later also waits.
+func TestSQLiteWriterWaitsForHeldWriteLock(t *testing.T) {
+	ctx := t.Context()
+	config := Config{Type: TypeSQLite, SQLite: SQLiteConfig{Path: filepath.Join(t.TempDir(), "starport.db")}}
+	holder, err := Open(config)
+	if err != nil {
+		t.Fatalf("Open holder: %v", err)
+	}
+	defer holder.Close()
+	if err := holder.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	for _, reopen := range []bool{false, true} {
+		name := "first connection"
+		if reopen {
+			name = "reopened connection"
+		}
+		t.Run(name, func(t *testing.T) {
+			writer, err := Open(config)
+			if err != nil {
+				t.Fatalf("Open writer: %v", err)
+			}
+			defer writer.Close()
+			if err := writer.Ping(ctx); err != nil {
+				t.Fatalf("Ping writer: %v", err)
+			}
+			if reopen {
+				conn, err := writer.Conn(ctx)
+				if err != nil {
+					t.Fatalf("Conn: %v", err)
+				}
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+				_ = conn.Close()
+			}
+
+			lock, err := holder.Conn(ctx)
+			if err != nil {
+				t.Fatalf("holder Conn: %v", err)
+			}
+			defer lock.Close()
+			if _, err := lock.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+				t.Fatalf("BEGIN IMMEDIATE: %v", err)
+			}
+			var released atomic.Bool
+			done := make(chan error, 1)
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				released.Store(true)
+				_, err := lock.ExecContext(ctx, "ROLLBACK")
+				done <- err
+			}()
+
+			_, err = writer.ExecContext(ctx,
+				`INSERT INTO sqlstore_meta (name, value) VALUES (?, 'waited')`, name)
+			if rollbackErr := <-done; rollbackErr != nil {
+				t.Fatalf("ROLLBACK: %v", rollbackErr)
+			}
+			if err != nil {
+				t.Fatalf("write during held lock = %v; want a wait and then success", err)
+			}
+			if !released.Load() {
+				t.Fatal("write finished before the lock holder released the lock")
+			}
+		})
 	}
 }
 
