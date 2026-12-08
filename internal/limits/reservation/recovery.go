@@ -19,7 +19,9 @@ type Scanner interface {
 
 // Recovery retries durable measured usage through the repository's original
 // storage authority. It also settles each unconfirmed hold at its full bound
-// after the last window of the hold ends. One background worker owns its
+// after the last window of the hold ends. It settles a hold that a gateway
+// crash left in the Dispatched state the same way, 24 hours after the last
+// window of the hold ends. One background worker owns its
 // cursor and calls Pass in sequence. Separate replicas can recover the same
 // evidence safely.
 type Recovery struct {
@@ -32,7 +34,7 @@ type Recovery struct {
 
 // RecoveryResult counts observations in one bounded pass, not fleet totals.
 // Recovered includes exact settlements another worker completed concurrently
-// and unconfirmed holds settled at their bound.
+// and unconfirmed or crashed holds settled at their bound.
 type RecoveryResult struct {
 	Scanned   int
 	Recovered int
@@ -116,13 +118,13 @@ func (r *Recovery) recover(ctx context.Context, key string) (recovered, held boo
 		err = r.repository.ReconcileRetained(ctx, record.Attempt.ID)
 		return err == nil, false, err
 	}
-	if expirable(record) {
+	if grace, evidenceID, ok := expiry(record); ok {
 		now, err := r.repository.store.AuthorityTime(ctx)
 		if err != nil {
 			return false, false, err
 		}
-		if !now.Before(latestWindowEnd(record.Bindings)) {
-			err = r.repository.Reconcile(ctx, record.Attempt.ID, heldEvidence(record.Attempt))
+		if !now.Before(latestWindowEnd(record.Bindings).Add(grace)) {
+			err = r.repository.Reconcile(ctx, record.Attempt.ID, heldEvidence(record.Attempt, evidenceID))
 			return err == nil, false, err
 		}
 	}
@@ -133,14 +135,37 @@ func (r *Recovery) recover(ctx context.Context, key string) (recovered, held boo
 // the provider reported its usage.
 const UsageUnconfirmed = "provider_usage_unconfirmed"
 
-// heldEvidenceID identifies the settlement of an unconfirmed hold at its bound.
-const heldEvidenceID = "uncertain-hold-window-ended"
+const (
+	// uncertainHoldEvidenceID identifies the settlement of an unconfirmed hold at its bound.
+	uncertainHoldEvidenceID = "uncertain-hold-window-ended"
+	// dispatchedHoldEvidenceID identifies the settlement at its bound of a
+	// hold that a gateway crash left in the Dispatched state.
+	dispatchedHoldEvidenceID = "dispatched-hold-grace-ended"
+)
 
-// expirable reports an unconfirmed hold that no job, retained evidence,
-// valuation overflow, or dispute owns. Only these holds settle at their bound.
-func expirable(record *Record) bool {
-	return record.State == Uncertain && record.Reason == UsageUnconfirmed && record.JobID == "" &&
-		record.Pending == nil && record.Unresolved == nil && record.DisputeID == ""
+// dispatchedHoldGrace is the time after the last window end before recovery
+// settles a Dispatched hold. A Dispatched hold can belong to a request that
+// still runs on another replica, for example a long stream that crosses the
+// window end. The grace lets that request settle with its measured usage
+// first. Only a hold that a gateway crash left after Begin stays Dispatched
+// for this long.
+const dispatchedHoldGrace = 24 * time.Hour
+
+// expiry reports a hold that no job, retained evidence, valuation overflow, or
+// dispute owns. Only these holds settle at their bound. It also gives the time
+// after the last window end and the evidence ID of the settlement. An
+// unconfirmed hold has no grace, because its request has ended.
+func expiry(record *Record) (grace time.Duration, evidenceID string, ok bool) {
+	if record.JobID != "" || record.Pending != nil || record.Unresolved != nil || record.DisputeID != "" {
+		return 0, "", false
+	}
+	switch {
+	case record.State == Uncertain && record.Reason == UsageUnconfirmed:
+		return 0, uncertainHoldEvidenceID, true
+	case record.State == Dispatched:
+		return dispatchedHoldGrace, dispatchedHoldEvidenceID, true
+	}
+	return 0, "", false
 }
 
 // latestWindowEnd is the time after which the hold blocks no admission window.
@@ -156,6 +181,6 @@ func latestWindowEnd(bindings []Binding) time.Time {
 
 // heldEvidence charges exactly the deducted capacity of every binding, so
 // settlement moves reserved capacity to consumed without a refund.
-func heldEvidence(attempt Attempt) Evidence {
-	return Evidence{ID: heldEvidenceID, Quantities: maps.Clone(attempt.Bound), Tokens: attempt.TokenBound}
+func heldEvidence(attempt Attempt, id string) Evidence {
+	return Evidence{ID: id, Quantities: maps.Clone(attempt.Bound), Tokens: attempt.TokenBound}
 }

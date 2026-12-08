@@ -301,6 +301,107 @@ func TestRecoverySettlesUnconfirmedHoldsAfterTheirWindowsEnd(t *testing.T) {
 	}
 }
 
+func TestRecoverySettlesCrashedDispatchedHoldsOneDayAfterTheirWindowsEnd(t *testing.T) {
+	for _, backend := range []string{"badger", "valkey"} {
+		t.Run(backend, func(t *testing.T) {
+			f := openFixture(t, backend)
+			clock := &selectedAuthorityTime{TimeBoundStore: f.store, now: time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)}
+			repository, err := Open(clock)
+			require.NoError(t, err)
+			f.repository, f.store, f.now = repository, clock, clock.now
+			worker, err := NewRecovery(f.repository, f.raw)
+			require.NoError(t, err)
+
+			// A gateway crash after Begin leaves each of these holds in the Dispatched state.
+			crashed := dispatchedFixture(t, f, "")
+			jobBound := dispatchedFixture(t, f, "job-1")
+			unconfirmed := uncertainFixture(t, f, "provider_usage_unconfirmed", "")
+			windowEnd := time.Date(2026, time.December, 8, 0, 0, 0, 0, time.UTC)
+
+			t.Run("at window end only the unconfirmed hold settles", func(t *testing.T) {
+				clock.now = windowEnd
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 3, Recovered: 1, Held: 2, Complete: true}, result)
+				record, err := f.repository.Inspect(t.Context(), unconfirmed.ID)
+				require.NoError(t, err)
+				require.Equal(t, Settled, record.State)
+				requireWindows(t, f, unconfirmed, 600, 0)
+				record, err = f.repository.Inspect(t.Context(), crashed.ID)
+				require.NoError(t, err)
+				require.Equal(t, Dispatched, record.State)
+				requireWindows(t, f, crashed, 0, 600)
+			})
+
+			t.Run("a dispatched hold stays open 23 hours after its window ends", func(t *testing.T) {
+				clock.now = windowEnd.Add(23 * time.Hour)
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 3, Held: 2, Complete: true}, result)
+				record, err := f.repository.Inspect(t.Context(), crashed.ID)
+				require.NoError(t, err)
+				require.Equal(t, Dispatched, record.State)
+				require.Nil(t, record.Evidence)
+				requireWindows(t, f, crashed, 0, 600)
+			})
+
+			t.Run("a dispatched hold settles at its held amount 24 hours after its window ends", func(t *testing.T) {
+				clock.now = windowEnd.Add(24 * time.Hour)
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 3, Recovered: 1, Held: 1, Complete: true}, result)
+				record, err := f.repository.Inspect(t.Context(), crashed.ID)
+				require.NoError(t, err)
+				require.Equal(t, Settled, record.State)
+				require.Equal(t, &Evidence{ID: "dispatched-hold-grace-ended", Quantities: Quantities{"output": 600}, Tokens: 600}, record.Evidence)
+				require.EqualValues(t, 600, *record.NanoUSD)
+				require.Equal(t, clock.now, record.SettledAt)
+				requireWindows(t, f, crashed, 600, 0)
+			})
+
+			t.Run("a dispatched hold that a job owns stays open", func(t *testing.T) {
+				record, err := f.repository.Inspect(t.Context(), jobBound.ID)
+				require.NoError(t, err)
+				require.Equal(t, Dispatched, record.State)
+				require.Nil(t, record.Evidence)
+				requireWindows(t, f, jobBound, 0, 600)
+			})
+
+			t.Run("a late finish changes no settled balance", func(t *testing.T) {
+				before, err := f.repository.Inspect(t.Context(), crashed.ID)
+				require.NoError(t, err)
+				measured := Evidence{ID: crashed.ID + ":usage", Quantities: Quantities{"output": 40}, Tokens: 45}
+				require.ErrorIs(t, f.repository.Reconcile(t.Context(), crashed.ID, measured), ErrIdentityConflict)
+				require.ErrorIs(t, f.repository.RetainEvidence(t.Context(), crashed.ID, measured), ErrIdentityConflict)
+				require.ErrorIs(t, f.repository.MarkUncertain(t.Context(), crashed.ID, UsageUnconfirmed), ErrTransition)
+				after, err := f.repository.Inspect(t.Context(), crashed.ID)
+				require.NoError(t, err)
+				require.Equal(t, before, after)
+				requireWindows(t, f, crashed, 600, 0)
+			})
+
+			t.Run("a second pass changes nothing", func(t *testing.T) {
+				clock.now = clock.now.Add(time.Hour)
+				result := drainRecovery(t, worker)
+				require.Equal(t, RecoveryResult{Scanned: 3, Held: 1, Complete: true}, result)
+				requireWindows(t, f, crashed, 600, 0)
+				requireWindows(t, f, jobBound, 0, 600)
+			})
+		})
+	}
+}
+
+// dispatchedFixture leaves a hold as a gateway crash after Begin leaves it.
+func dispatchedFixture(t *testing.T, f fixture, jobID string) Attempt {
+	t.Helper()
+	attempt := attemptFixture()
+	f.provision(t, &attempt)
+	_, err := f.repository.Reserve(t.Context(), attempt)
+	require.NoError(t, err)
+	require.NoError(t, f.repository.Begin(t.Context(), attempt.ID))
+	if jobID != "" {
+		require.NoError(t, f.repository.BindJob(t.Context(), attempt.ID, jobID))
+	}
+	return attempt
+}
+
 func uncertainFixture(t *testing.T, f fixture, reason, jobID string) Attempt {
 	t.Helper()
 	attempt := attemptFixture()
