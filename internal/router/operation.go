@@ -341,11 +341,13 @@ func (call providerCall[Request, ProviderResponse, Response]) attempt(
 			}
 		}
 		if call.beforeDispatch != nil {
+			// The provider call has not started, so a failure here releases
+			// the hold. A job that owns the attempt keeps it for its settlement.
 			if err := call.beforeDispatch(attemptCtx, route, ticket); err != nil {
-				return nil, submissionFailure(errors.Join(err, ticket.Finish(attemptCtx, nil))), execution.AttemptActionStop
+				return nil, submissionFailure(errors.Join(err, ticket.Withdraw(attemptCtx))), execution.AttemptActionStop
 			}
 			if err := errors.Join(attemptCtx.Err(), inference.CheckPermission(attemptCtx)); err != nil {
-				return nil, submissionFailure(errors.Join(err, ticket.Finish(attemptCtx, nil))), execution.AttemptActionStop
+				return nil, submissionFailure(errors.Join(err, ticket.Withdraw(attemptCtx))), execution.AttemptActionStop
 			}
 		}
 		response, requestErr := invoke(attemptCtx, request)
