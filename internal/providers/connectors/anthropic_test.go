@@ -375,6 +375,90 @@ func TestAnthropicStreamReportsPromptTokens(t *testing.T) {
 	}
 }
 
+// A cache-read price settles only a cached count that the provider reports.
+// An explicit zero is a reported count. An absent field is not.
+func TestAnthropicUsageReportsCachedCountOnlyWhenPresent(t *testing.T) {
+	cases := []struct {
+		name      string
+		usage     string
+		wantCount int
+		wantKnown bool
+	}{
+		{"explicit zero", `{"input_tokens":10,"output_tokens":7,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}`, 0, true},
+		{"cache hit", `{"input_tokens":10,"output_tokens":7,"cache_read_input_tokens":5,"cache_creation_input_tokens":0}`, 5, true},
+		{"absent", `{"input_tokens":10,"output_tokens":7}`, 0, false},
+	}
+	request := func(url string) *ChatRequest {
+		return &ChatRequest{Credential: testAnthropicMaterial("test-key"),
+			Model:    "claude-3-haiku-20240307",
+			Endpoint: InferenceEndpoint{Type: "anthropic", URL: url + "/v1/messages"},
+			Messages: []Message{{Role: "user", Content: "Hello"}},
+		}
+	}
+	connect := func(t *testing.T, url string) Connector {
+		t.Helper()
+		connector, err := NewAnthropicConnector(ProviderConfig{BaseURL: url + "/v1", Timeout: 5 * time.Second, MaxConnections: 10})
+		if err != nil {
+			t.Fatalf("NewAnthropicConnector() error = %v", err)
+		}
+		return connector
+	}
+	assertCached := func(t *testing.T, usage *Usage, wantCount int, wantKnown bool) {
+		t.Helper()
+		if usage == nil {
+			t.Fatal("no usage")
+		}
+		count, known := usage.PromptTokensDetails.ReportedCachedTokens()
+		if count != wantCount || known != wantKnown {
+			t.Errorf("ReportedCachedTokens() = (%d, %t), want (%d, %t)", count, known, wantCount, wantKnown)
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name+"/chat", func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"Hi"}],"model":"claude-3-haiku-20240307","stop_reason":"end_turn","usage":` + tc.usage + `}`))
+			}))
+			defer server.Close()
+			resp, err := connect(t, server.URL).Chat(context.Background(), approveConnectorFixture(t, request(server.URL)))
+			if err != nil {
+				t.Fatalf("Chat() error = %v", err)
+			}
+			assertCached(t, &resp.Usage, tc.wantCount, tc.wantKnown)
+		})
+		t.Run(tc.name+"/stream", func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, event := range []string{
+					`{"type":"message_start","message":{"id":"msg_1","usage":` + tc.usage + `}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}`,
+					`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}`,
+					`{"type":"message_stop"}`,
+				} {
+					w.Write([]byte("data: " + event + "\n\n"))
+				}
+			}))
+			defer server.Close()
+			stream, err := connect(t, server.URL).ChatStream(context.Background(), approveConnectorFixture(t, request(server.URL)))
+			if err != nil {
+				t.Fatalf("ChatStream() error = %v", err)
+			}
+			defer stream.Close()
+			var usage *Usage
+			for {
+				chunk, err := stream.Recv()
+				if err != nil {
+					break
+				}
+				if chunk.Usage != nil {
+					usage = chunk.Usage
+				}
+			}
+			assertCached(t, usage, tc.wantCount, tc.wantKnown)
+		})
+	}
+}
+
 func TestAnthropicConnector_Embeddings(t *testing.T) {
 	connector, _ := NewAnthropicConnector(ProviderConfig{
 		BaseURL:        "https://provider.test",
