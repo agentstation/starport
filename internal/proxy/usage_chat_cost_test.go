@@ -292,3 +292,23 @@ func TestAnUnfinishedChatStreamIsUnmeasured(t *testing.T) {
 	require.Nil(t, records[0].Cost)
 	require.Equal(t, usage.CostReasonNoUsage, records[0].CostUnavailableReason)
 }
+
+// TestAnOpenChatStreamIsUnmeasured holds the cost that the router states while
+// a priced stream is open. The offering has a price, but the count is not
+// complete yet. Thus the router reports ChatCostUnmeasured, not ChatCostUnpriced.
+func TestAnOpenChatStreamIsUnmeasured(t *testing.T) {
+	billing, pricing := textChatContract()
+	router, ctx := chatCostRouting(t, billing, pricing, &meteredConnector{usage: cachedPromptUsage()})
+	request := chatCostRequest()
+	request.Request.Stream = true
+
+	stream, err := (&proxy{router: router}).ProcessChatCompletionStream(ctx, request)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stream.Close() })
+	evidence := findStreamEvidence(stream)
+	require.NotNil(t, evidence)
+
+	cost := evidence.ChatCost()
+	require.Nil(t, cost.NanoUSD)
+	require.Equal(t, routepkg.ChatCostUnmeasured, cost.Gap)
+}
