@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"math"
 	"testing"
 
 	"github.com/agentstation/starmap"
@@ -199,12 +198,11 @@ func TestAnImageOnlyAnswerNeedsNoTokenPrice(t *testing.T) {
 	require.Zero(t, text)
 }
 
-// TestAnAudioTurnAgainstAPricedOfferingCosts holds the audio rule. A provider
-// meters audio at its own rate and reports the count as a share of the token
-// totals, the way it already reports a cache read. A cost that added the share
-// on top would bill the same audio twice, and one that ignored it would bill a
-// minute of speech at the price of a paragraph.
-func TestAnAudioTurnAgainstAPricedOfferingCosts(t *testing.T) {
+// TestAnAudioTurnAgainstAPricedOfferingHasNoCost holds the audio rule. The
+// text_chat billing contract does not price audio, and Starport has no second
+// chat formula. Thus an audio turn has no cost, also when the catalog lists
+// audio token rates. The record keeps the audio counts.
+func TestAnAudioTurnAgainstAPricedOfferingHasNoCost(t *testing.T) {
 	snapshot, routeID := mediaPricedSnapshot(t, &starmapcatalogs.ModelPricing{
 		Currency: starmapcatalogs.ModelPricingCurrencyUSD,
 		Tokens: &starmapcatalogs.ModelTokenPricing{
@@ -222,12 +220,8 @@ func TestAnAudioTurnAgainstAPricedOfferingCosts(t *testing.T) {
 
 	require.EqualValues(t, 600, record.Tokens.AudioInput)
 	require.EqualValues(t, 300, record.Tokens.AudioOutput)
-	require.NotNil(t, record.Cost)
-
-	// 400 plain input, 600 audio input, 100 plain output, 300 audio output.
-	// The audio shares come out of the plain totals rather than adding to them.
-	expected := int64(math.Round((400*2.50/1e6 + 600*40.00/1e6 + 100*10.00/1e6 + 300*80.00/1e6) * 1e9))
-	require.Equal(t, expected, record.Cost.NanoUSD)
+	require.Nil(t, record.Cost)
+	require.Equal(t, usage.CostReasonMediaUnpriced, record.CostUnavailableReason)
 }
 
 // TestAnAudioTurnAgainstATextPriceHasNoCost states the gap for audio. Falling
@@ -248,7 +242,9 @@ func TestAnAudioTurnAgainstATextPriceHasNoCost(t *testing.T) {
 // would change what every stored record reads back as.
 func TestATextTurnCarriesNoMediaOnItsRecord(t *testing.T) {
 	snapshot, routeID, _ := pricedTestSnapshot(t)
-	record := captureOneRecord(t, chatEvidenceResponse(routeID, snapshot, 100, 40))
+	response := chatEvidenceResponse(routeID, snapshot, 100, 40)
+	response.ChatCost = routepkg.ChatCost{NanoUSD: new(int64(650))}
+	record := captureOneRecord(t, response)
 
 	require.Nil(t, record.Media)
 	require.NotNil(t, record.Cost)

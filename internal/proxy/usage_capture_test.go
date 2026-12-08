@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"math"
 	"sync"
 	"testing"
 	"time"
@@ -140,7 +139,10 @@ func TestChatCompletionWritesUsageRecord(t *testing.T) {
 	snapshot, routeID, _ := pricedTestSnapshot(t)
 	repository := &recordingUsageRepository{}
 	capture := NewUsageCapture(repository)
-	router := &usageEvidenceRouter{response: chatEvidenceResponse(routeID, snapshot, 100, 40)}
+	response := chatEvidenceResponse(routeID, snapshot, 100, 40)
+	// The router values the attempt. The record copies that one figure.
+	response.ChatCost = routepkg.ChatCost{NanoUSD: new(int64(42_000))}
+	router := &usageEvidenceRouter{response: response}
 	service := capture.Wrap(&proxy{router: router})
 
 	request := usageChatRequest()
@@ -172,7 +174,7 @@ func TestChatCompletionWritesUsageRecord(t *testing.T) {
 	require.EqualValues(t, 25, record.RoutingMS)
 	require.NotNil(t, record.Cost)
 	require.Equal(t, "USD", record.Cost.Currency)
-	require.Positive(t, record.Cost.NanoUSD)
+	require.Equal(t, int64(42_000), record.Cost.NanoUSD)
 	require.Empty(t, record.CostUnavailableReason)
 	require.NoError(t, record.Validate())
 }
@@ -241,42 +243,6 @@ func TestBatchLineUsageRecordCarriesTheBatchID(t *testing.T) {
 	}
 	require.Empty(t, byRequest["req-1"].BatchID)
 	require.Equal(t, "batch-7", byRequest["req-2"].BatchID)
-}
-
-func TestUsageRecordCostFromSnapshotPricing(t *testing.T) {
-	snapshot, routeID, prices := pricedTestSnapshot(t)
-	repository := &recordingUsageRepository{}
-	capture := NewUsageCapture(repository)
-
-	response := chatEvidenceResponse(routeID, snapshot, 1000, 200)
-	response.ChatResponse.Usage.PromptTokensDetails = &connectors.PromptTokensDetails{CachedTokens: 300}
-	response.ChatResponse.Usage.CacheWriteTokens = 100
-	router := &usageEvidenceRouter{response: response}
-	service := capture.Wrap(&proxy{router: router})
-
-	_, err := service.ProcessChatCompletion(context.Background(), usageChatRequest())
-	require.NoError(t, err)
-	capture.Flush()
-
-	records := repository.all()
-	require.Len(t, records, 1)
-	record := records[0]
-	require.NotNil(t, record.Cost)
-
-	inputRate := modelTokenPrice(prices.Input)
-	outputRate := modelTokenPrice(prices.Output)
-	readRate := inputRate
-	if prices.CacheRead != nil {
-		readRate = modelTokenPrice(prices.CacheRead)
-	}
-	writeRate := inputRate
-	if prices.CacheWrite != nil {
-		writeRate = modelTokenPrice(prices.CacheWrite)
-	}
-	expected := int64(math.Round((600*inputRate + 300*readRate + 100*writeRate + 200*outputRate) * 1e9))
-	require.Equal(t, expected, record.Cost.NanoUSD)
-	require.EqualValues(t, 300, record.Tokens.CacheRead)
-	require.EqualValues(t, 100, record.Tokens.CacheWrite)
 }
 
 func TestUsageRecordCostUnavailableReason(t *testing.T) {
@@ -359,6 +325,7 @@ type evidenceStream struct {
 	provider   string
 	credential string
 	model      string
+	cost       routepkg.ChatCost
 	closed     bool
 }
 
@@ -382,6 +349,7 @@ func (s *evidenceStream) RoutingDuration() time.Duration        { return 10 * ti
 func (s *evidenceStream) CatalogSnapshot() *runtimecatalog.RoutableSnapshot {
 	return s.snapshot
 }
+func (s *evidenceStream) ChatCost() routepkg.ChatCost { return s.cost }
 
 var _ routepkg.StreamEvidence = (*evidenceStream)(nil)
 
@@ -391,6 +359,7 @@ func TestStreamingChatWritesUsageRecordWithProvider(t *testing.T) {
 		snapshot: snapshot,
 		provider: "test-provider",
 		model:    routeID,
+		cost:     routepkg.ChatCost{NanoUSD: new(int64(19_500))},
 		events: []inference.StreamEvent{
 			{Kind: inference.StreamDelta, Model: routeID, ModelUsed: routeID,
 				Deltas: []inference.ChoiceDelta{{Index: 0, Text: "ok"}}},
@@ -428,7 +397,7 @@ func TestStreamingChatWritesUsageRecordWithProvider(t *testing.T) {
 	require.EqualValues(t, 50, record.Tokens.Input)
 	require.EqualValues(t, 20, record.Tokens.Output)
 	require.NotNil(t, record.Cost)
-	require.Positive(t, record.Cost.NanoUSD)
+	require.Equal(t, int64(19_500), record.Cost.NanoUSD)
 	require.NoError(t, record.Validate())
 }
 

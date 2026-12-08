@@ -483,6 +483,7 @@ func (p *proxy) ProcessChatCompletion(ctx context.Context, req *ChatCompletionRe
 	proxyResp.CredentialSource = result.CredentialSource
 	proxyResp.Attempts = result.Attempts
 	proxyResp.CatalogSnapshot = result.CatalogSnapshot
+	proxyResp.ChatCost = result.ChatCost
 	if result.Metadata != nil {
 		proxyResp.RoutingDuration = result.Metadata.RoutingDuration
 	}
@@ -818,23 +819,29 @@ func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string)
 		return nil, nil
 	}
 	tokens := offering.Pricing.Tokens
-	if tokens.CacheWrite != nil {
-		write = new(modelTokenPrice(tokens.CacheWrite))
+	if price, known := modelTokenPrice(tokens.CacheWrite); known {
+		write = &price
 	}
-	if tokens.CacheRead != nil {
-		read = new(modelTokenPrice(tokens.CacheRead))
+	if price, known := modelTokenPrice(tokens.CacheRead); known {
+		read = &price
 	}
 	return write, read
 }
 
-func modelTokenPrice(cost *starmapcatalogs.ModelTokenCost) float64 {
+// modelTokenPrice reads one per-token rate from the catalog. It reports false
+// when the catalog publishes no known amount, so an absent rate is never read
+// as free.
+func modelTokenPrice(cost *starmapcatalogs.ModelTokenCost) (float64, bool) {
 	if cost == nil {
-		return 0
+		return 0, false
 	}
-	if cost.PerToken != 0 {
-		return cost.PerToken
+	if value, presence := cost.Amount(starmapcatalogs.CostUnitPerToken); presence == starmapcatalogs.ValueKnown {
+		return value, true
 	}
-	return cost.Per1M / 1_000_000
+	if value, presence := cost.Amount(starmapcatalogs.CostUnitPerMillion); presence == starmapcatalogs.ValueKnown {
+		return value / 1_000_000, true
+	}
+	return 0, false
 }
 
 // GetModelEndpoints returns provider endpoints for a specific model

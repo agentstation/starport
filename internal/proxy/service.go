@@ -10,6 +10,7 @@ import (
 	"github.com/agentstation/starport/internal/inference"
 	"github.com/agentstation/starport/internal/jobs"
 	"github.com/agentstation/starport/internal/providers/keyring"
+	"github.com/agentstation/starport/internal/router"
 	"github.com/agentstation/starport/internal/routing"
 	"github.com/agentstation/starport/internal/usage"
 )
@@ -165,6 +166,10 @@ type ChatCompletionResponse struct {
 	Attempts         int                              `json:"-"`
 	RoutingDuration  time.Duration                    `json:"-"`
 	CatalogSnapshot  *runtimecatalog.RoutableSnapshot `json:"-"`
+	// ChatCost is the cost that the router calculates from the catalog for
+	// the attempt that answered. The usage record reads it and calculates no
+	// price itself.
+	ChatCost router.ChatCost `json:"-"`
 
 	// GuardrailVerdict is the strongest verdict the guardrail pipeline
 	// answered over this turn: allow, redact, or refuse. Empty means no

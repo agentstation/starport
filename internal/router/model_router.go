@@ -199,6 +199,9 @@ type Response struct {
 	// CatalogSnapshot is the exact leased runtime generation that produced the
 	// response.
 	CatalogSnapshot *runtimecatalog.RoutableSnapshot `json:"-"`
+
+	// ChatCost is the catalog cost of the attempt that answered.
+	ChatCost ChatCost `json:"-"`
 }
 
 // EmbeddingRequest contains one provider-neutral embedding request plus

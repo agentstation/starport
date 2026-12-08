@@ -51,10 +51,11 @@ func TestOfferingCacheCapability(t *testing.T) {
 // statedTokenPrice is the price for one token that a catalog cost states, or
 // nil when the catalog states none.
 func statedTokenPrice(cost *catalogs.ModelTokenCost) *float64 {
-	if cost == nil {
+	price, known := modelTokenPrice(cost)
+	if !known {
 		return nil
 	}
-	return new(modelTokenPrice(cost))
+	return &price
 }
 
 func TestOfferingPriceHasNoFallback(t *testing.T) {
