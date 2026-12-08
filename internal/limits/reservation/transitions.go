@@ -71,8 +71,36 @@ func (r *Repository) MarkUncertain(ctx context.Context, id, reason string) error
 
 // CancelBeforeDispatch releases only capacity whose dispatch permit remains unused.
 func (r *Repository) CancelBeforeDispatch(ctx context.Context, id string) error {
-	return r.finish(ctx, id, nil)
+	return r.finish(ctx, id, nil, nil)
 }
+
+// ErrJobOwned reports an attempt whose settlement belongs to its job.
+var ErrJobOwned = errors.New("a job owns the reservation settlement")
+
+// ReleaseUndispatched settles a dispatched attempt at zero cost and returns its
+// capacity. Call it only when it is certain that no provider call started,
+// because no evidence can come back from that call. It refuses an attempt that
+// a job owns, because the job owns that settlement. An exact retry after a lost
+// acknowledgement completes without a change.
+func (r *Repository) ReleaseUndispatched(ctx context.Context, id string) error {
+	evidence := Evidence{ID: id + ":" + undispatchedEvidence, NoCharge: true}
+	return r.finish(ctx, id, &evidence, func(record *Record) error {
+		if record.State == Settled && sameEvidence(record.Evidence, &evidence) {
+			return nil
+		}
+		if record.JobID != "" {
+			return ErrJobOwned
+		}
+		if record.State != Dispatched {
+			return ErrTransition
+		}
+		return nil
+	})
+}
+
+// undispatchedEvidence names the zero settlement of an attempt whose provider
+// call did not start.
+const undispatchedEvidence = "undispatched"
 
 // Reconcile applies reliable usage once under the original prices and windows.
 // Different evidence for an already settled identity requires operator repair.
@@ -80,10 +108,12 @@ func (r *Repository) Reconcile(ctx context.Context, id string, evidence Evidence
 	if !evidence.valid() {
 		return ErrInvalid
 	}
-	return r.finish(ctx, id, &evidence)
+	return r.finish(ctx, id, &evidence, nil)
 }
 
-func (r *Repository) finish(ctx context.Context, id string, evidence *Evidence) error {
+// finish settles or cancels one attempt. A non-nil permit inspects each read of
+// the record, so its check and the write use the same compare-and-swap.
+func (r *Repository) finish(ctx context.Context, id string, evidence *Evidence, permit func(*Record) error) error {
 attempts:
 	for range maxConflicts {
 		if err := ctx.Err(); err != nil {
@@ -92,6 +122,11 @@ attempts:
 		record, old, err := r.readRecord(ctx, id)
 		if err != nil {
 			return err
+		}
+		if permit != nil {
+			if err := permit(record); err != nil {
+				return err
+			}
 		}
 		amount, overflow, done, err := r.finishRecord(ctx, record, evidence)
 		if err != nil || done {
