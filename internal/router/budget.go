@@ -12,6 +12,7 @@ import (
 	"github.com/agentstation/starmap/pkg/catalogs"
 
 	runtimecatalog "github.com/agentstation/starport/internal/catalog"
+	"github.com/agentstation/starport/internal/execution"
 	"github.com/agentstation/starport/internal/failure"
 	"github.com/agentstation/starport/internal/limits/admission"
 	"github.com/agentstation/starport/internal/limits/reservation"
@@ -68,6 +69,30 @@ func budgetFailure(err error) *failure.Failure {
 		message = "The selected offering has no verified billing bound for this request."
 	}
 	return failure.New(kind, message, false, failure.ProviderDetails{}, err)
+}
+
+// chatBoundRefusals decides how one chat request continues after an admission
+// refusal. Use one value for each request.
+//
+// A candidate without a bound, or with an output limit below the caller's
+// limit, is skipped, because a later candidate can serve the request. When
+// no candidate serves it, the reply is the output-limit refusal if any
+// candidate gave one, because the caller can correct that request. Other
+// refusals stop the request.
+type chatBoundRefusals struct {
+	outputAboveLimit *failure.Failure
+}
+
+func (c *chatBoundRefusals) refuse(refusal *failure.Failure) (*failure.Failure, execution.AttemptAction) {
+	if !errors.Is(refusal, admission.ErrBoundUnknown) {
+		return refusal, execution.AttemptActionStop
+	}
+	if errors.Is(refusal, errOutputAboveLimit) {
+		c.outputAboveLimit = refusal
+	} else if c.outputAboveLimit != nil {
+		refusal = c.outputAboveLimit
+	}
+	return refusal, execution.AttemptActionFallbackRoute
 }
 
 // chatTokenQuote uses provider limits, never a local token estimate.
