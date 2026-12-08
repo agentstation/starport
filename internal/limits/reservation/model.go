@@ -90,7 +90,9 @@ type Binding struct {
 }
 
 // Evidence must describe reliable provider usage or explicit operator reconciliation.
-// A timeout, terminal job state, or local token estimate is not charge evidence.
+// The gateway also records no-charge evidence when it is certain that no
+// provider call started. A timeout, terminal job state, or local token estimate
+// is not charge evidence.
 type Evidence struct {
 	// NoCharge records an explicit billing disposition without measured units.
 	NoCharge   bool       `json:"no_charge,omitempty"`
@@ -101,7 +103,8 @@ type Evidence struct {
 
 // Record preserves the pinned valuation, original windows, and settlement identity.
 // No reservation record expires from storage. Recovery settles an unconfirmed
-// hold at its full bound after its last window ends, and refunds nothing.
+// hold at its full bound after its last window ends, and a Dispatched hold 24
+// hours after that. It refunds nothing.
 type Record struct {
 	// DisputeID retains the evidence reference that blocks further reconciliation.
 	DisputeID string `json:"dispute_id,omitempty"`
