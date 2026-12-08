@@ -100,9 +100,12 @@ func TestAVideoPricesPerVideo(t *testing.T) {
 		Currency:   starmapcatalogs.ModelPricingCurrencyUSD,
 		Operations: &starmapcatalogs.ModelOperationPricing{VideoGen: float(0.35)},
 	}
-	cost, reason := mediaCost(pricing, usage.Tokens{}, usage.Media{GeneratedVideos: 2})
+	var charges usageCharges
+	reason := mediaCost(pricing, usage.Tokens{}, usage.Media{GeneratedVideos: 2}, &charges)
 	require.Empty(t, reason)
-	require.InDelta(t, 0.70, cost, 1e-12)
+	cost, err := charges.nanoUSD()
+	require.NoError(t, err)
+	require.Equal(t, int64(700_000_000), cost)
 }
 
 func TestVideoCountCannotPriceDurationOffering(t *testing.T) {
@@ -115,8 +118,9 @@ func TestVideoCountCannotPriceDurationOffering(t *testing.T) {
 	require.NotNil(t, offering.Pricing.Operations)
 	require.NotNil(t, offering.Pricing.Operations.OutputSecond)
 	require.Nil(t, offering.Pricing.Operations.VideoGen)
-	cost, reason := mediaCost(offering.Pricing, usage.Tokens{}, usage.Media{GeneratedVideos: 1})
-	require.Zero(t, cost)
+	var charges usageCharges
+	reason := mediaCost(offering.Pricing, usage.Tokens{}, usage.Media{GeneratedVideos: 1}, &charges)
+	require.Empty(t, charges.valuation.Components)
 	require.Equal(t, usage.CostReasonMediaUnpriced, reason)
 }
 
@@ -126,8 +130,9 @@ func TestVideoCountCannotIgnoreAdditionalDurationRates(t *testing.T) {
 		{VideoGen: float(0.35), OutputSecond: float(0.075)},
 	} {
 		pricing := &starmapcatalogs.ModelPricing{Currency: starmapcatalogs.ModelPricingCurrencyUSD, Operations: operations}
-		cost, reason := mediaCost(pricing, usage.Tokens{}, usage.Media{GeneratedVideos: 1})
-		require.Zero(t, cost)
+		var charges usageCharges
+		reason := mediaCost(pricing, usage.Tokens{}, usage.Media{GeneratedVideos: 1}, &charges)
+		require.Empty(t, charges.valuation.Components)
 		require.Equal(t, usage.CostReasonMediaUnpriced, reason)
 	}
 }
@@ -144,7 +149,7 @@ func TestAnOfferingThatPricesNoVideoWithdrawsTheWholeCost(t *testing.T) {
 		Tokens:     &starmapcatalogs.ModelTokenPricing{Input: priceOf(2.50), Output: priceOf(10.00)},
 		Operations: &starmapcatalogs.ModelOperationPricing{ImageGen: float(0.04)},
 	}
-	_, reason := mediaCost(pricing, usage.Tokens{Input: 40, Total: 40}, usage.Media{GeneratedVideos: 1})
+	reason := mediaCost(pricing, usage.Tokens{Input: 40, Total: 40}, usage.Media{GeneratedVideos: 1}, &usageCharges{})
 	require.Equal(t, usage.CostReasonMediaUnpriced, reason)
 }
 

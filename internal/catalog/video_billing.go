@@ -21,13 +21,13 @@ func VideoValuation(offering catalogs.ProviderOffering, at time.Time) (reservati
 	if operations.InputSecond != nil || operations.VideoGen != nil || pricing.Tokens != nil {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
-	outComponent, ok := unitPriceComponent(VideoOutputSecondUnit, operations.OutputSecond)
+	outComponent, ok := UnitPriceComponent(VideoOutputSecondUnit, operations.OutputSecond)
 	if !ok {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
 	result := reservation.Valuation{Version: reservation.ArithmeticVersion, Components: []reservation.Component{outComponent}}
 	if *billing.Videos.RequestCharge {
-		reqComponent, ok := unitPriceComponent(requestBillingUnit, operations.Request)
+		reqComponent, ok := UnitPriceComponent(requestBillingUnit, operations.Request)
 		if !ok {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}

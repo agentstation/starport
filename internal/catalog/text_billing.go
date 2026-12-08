@@ -33,7 +33,7 @@ func TextChatValuation(offering catalogs.ProviderOffering, at time.Time) (reserv
 		if pricing.Operations == nil {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}
-		component, ok := unitPriceComponent(requestBillingUnit, pricing.Operations.Request)
+		component, ok := UnitPriceComponent(requestBillingUnit, pricing.Operations.Request)
 		if !ok {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}
@@ -57,6 +57,17 @@ func tokenClassPrice(pricing *catalogs.ModelTokenPricing, class catalogs.TokenBi
 	default:
 		return nil
 	}
+}
+
+// TokenPriceComponent projects one catalog token rate to an exact decimal
+// component. It reports false when the catalog states no known amount, so an
+// absent rate is never read as free.
+func TokenPriceComponent(unit string, cost *catalogs.ModelTokenCost) (reservation.Component, bool) {
+	price, err := exactTokenPrice(cost)
+	if err != nil {
+		return reservation.Component{}, false
+	}
+	return reservation.Component{Unit: unit, Price: price}, true
 }
 
 func exactTokenPrice(cost *catalogs.ModelTokenCost) (reservation.Price, error) {

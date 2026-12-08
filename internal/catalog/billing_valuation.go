@@ -20,7 +20,10 @@ func validFlatUSDPricing(p *catalogs.ModelPricing, at time.Time) bool {
 		len(p.Tiers) == 0
 }
 
-func unitPriceComponent(unit string, value *float64) (reservation.Component, bool) {
+// UnitPriceComponent projects one catalog price for each unit to an exact
+// decimal component. It reports false for an absent, negative, or non-finite
+// price, so an absent price is never read as free.
+func UnitPriceComponent(unit string, value *float64) (reservation.Component, bool) {
 	if value == nil || math.IsNaN(*value) || math.IsInf(*value, 0) || *value < 0 {
 		return reservation.Component{}, false
 	}
@@ -48,7 +51,7 @@ func inputTokenValuation(pricing *catalogs.ModelPricing, requestCharge bool, at 
 		if pricing.Operations == nil {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}
-		component, ok := unitPriceComponent(requestBillingUnit, pricing.Operations.Request)
+		component, ok := UnitPriceComponent(requestBillingUnit, pricing.Operations.Request)
 		if !ok {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}
@@ -74,7 +77,7 @@ func ModerationValuation(offering catalogs.ProviderOffering, at time.Time) (rese
 	if billing == nil || billing.Moderations == nil || billing.Validate() != nil || !validFlatUSDPricing(pricing, at) || pricing.Operations == nil {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
-	component, ok := unitPriceComponent(requestBillingUnit, pricing.Operations.Request)
+	component, ok := UnitPriceComponent(requestBillingUnit, pricing.Operations.Request)
 	if !ok {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
@@ -99,7 +102,7 @@ func SpeechValuation(offering catalogs.ProviderOffering, at time.Time) (reservat
 	if billing == nil || billing.Speech == nil || billing.Validate() != nil || !validFlatUSDPricing(pricing, at) || pricing.Operations == nil {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
-	charComponent, ok := unitPriceComponent(SpeechCharacterUnit, pricing.Operations.CharacterInput)
+	charComponent, ok := UnitPriceComponent(SpeechCharacterUnit, pricing.Operations.CharacterInput)
 	if !ok {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
@@ -108,7 +111,7 @@ func SpeechValuation(offering catalogs.ProviderOffering, at time.Time) (reservat
 		Components: []reservation.Component{charComponent},
 	}
 	if *billing.Speech.RequestCharge {
-		reqComponent, ok := unitPriceComponent(requestBillingUnit, pricing.Operations.Request)
+		reqComponent, ok := UnitPriceComponent(requestBillingUnit, pricing.Operations.Request)
 		if !ok {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}
@@ -134,7 +137,7 @@ func RecognitionValuation(offering catalogs.ProviderOffering, at time.Time) (res
 	if r.Basis != catalogs.RecognitionBillingPages || p.Operations == nil {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
-	pageComponent, ok := unitPriceComponent("page", p.Operations.PageInput)
+	pageComponent, ok := UnitPriceComponent("page", p.Operations.PageInput)
 	if !ok {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
@@ -143,7 +146,7 @@ func RecognitionValuation(offering catalogs.ProviderOffering, at time.Time) (res
 		Components: []reservation.Component{pageComponent},
 	}
 	if *r.RequestCharge {
-		reqComponent, ok := unitPriceComponent(requestBillingUnit, p.Operations.Request)
+		reqComponent, ok := UnitPriceComponent(requestBillingUnit, p.Operations.Request)
 		if !ok {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}
