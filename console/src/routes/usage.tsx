@@ -633,6 +633,14 @@ function RequestDetail({
                 </span>
               )}
             </DetailRow>
+            {record.provider_reported_cost && (
+              <DetailRow label="Provider-reported cost">
+                <span className="tabular-nums">
+                  {formatNanoUSD(record.provider_reported_cost.nano_usd)}{" "}
+                  {record.provider_reported_cost.currency ?? "USD"}
+                </span>
+              </DetailRow>
+            )}
             <DetailRow label="Tokens">
               {tokenParts.length ? (
                 <span className="tabular-nums">

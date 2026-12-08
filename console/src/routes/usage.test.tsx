@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { json, openConsole, resetGateway, stubGateway } from "@/test/console";
@@ -116,6 +116,42 @@ describe("usage page", () => {
     expect(status?.getAttribute("title")).toBe("rate limited: rate limited · HTTP 429");
     const cost = row?.querySelector('[title^="Cost unavailable"]');
     expect(cost?.getAttribute("title")).toMatch(/^Cost unavailable: \S/);
+  });
+
+  // The provider can state its own cost for a call. The detail sheet shows it
+  // under its own label beside the Starport cost, and a record without one
+  // shows no row rather than a dash that reads as a missing bill.
+  it("shows the provider-reported cost beside the cost in the request detail", async () => {
+    stubGateway({
+      "/api/v1/admin/activity": {
+        data: [
+          { ...RECORD, status: "ok", status_code: 200, cost: { nano_usd: 347500, currency: "USD" },
+            provider_reported_cost: { nano_usd: 500000, currency: "USD" } },
+          { ...RECORD, request_id: "req-2", status: "ok", status_code: 200,
+            cost: { nano_usd: 347500, currency: "USD" } },
+        ],
+      },
+    });
+    openConsole("/usage?range=all&selected=req-1");
+
+    const detail = within(await screen.findByRole("dialog"));
+    const label = await detail.findByText("Provider-reported cost");
+    expect(label.tagName).toBe("DT");
+    expect(label.nextElementSibling?.textContent).toBe("$0.0005 USD");
+    expect(detail.getByText("Cost").tagName).toBe("DT");
+  });
+
+  it("shows no provider-reported cost row when the provider stated none", async () => {
+    stubGateway({
+      "/api/v1/admin/activity": {
+        data: [{ ...RECORD, status: "ok", status_code: 200, cost: { nano_usd: 347500, currency: "USD" } }],
+      },
+    });
+    openConsole("/usage?range=all&selected=req-1");
+
+    const detail = within(await screen.findByRole("dialog"));
+    expect(detail.getByText("Cost").tagName).toBe("DT");
+    expect(detail.queryByText("Provider-reported cost")).toBeNull();
   });
 
   // The listing waits on the scope probe. A probe that failed used to hold
