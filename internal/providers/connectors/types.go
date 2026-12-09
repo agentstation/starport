@@ -281,6 +281,12 @@ type Usage struct {
 	PromptTokensDetails     *PromptTokensDetails     `json:"prompt_tokens_details,omitempty"`
 	CompletionTokensDetails *CompletionTokensDetails `json:"completion_tokens_details,omitempty"`
 	CacheWriteTokens        int                      `json:"-"`
+	// ReportedCostNanoUSD is the cost that the provider states for the call in
+	// the OpenAI-compatible `estimated_cost` field, in nano-USD. It is audit
+	// data. It is not the bill, and Usage never writes it back to the wire.
+	// ReportedCostKnown is false when the provider states no usable cost.
+	ReportedCostNanoUSD int64 `json:"-"`
+	ReportedCostKnown   bool  `json:"-"`
 }
 
 // Copy returns usage with independent detail records for retained settlement evidence.

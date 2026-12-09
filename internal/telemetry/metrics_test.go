@@ -150,3 +150,26 @@ func TestObserveWebhookDeadLettersCounts(t *testing.T) {
 	var nilMetrics *Metrics
 	nilMetrics.ObserveWebhookDeadLetters(1)
 }
+
+// A provider cost more than 1% away from Starport's cost counts once per call,
+// by provider and model. A call within 1%, or one with no provider figure,
+// does not count.
+func TestObserveUsageCountsAProviderCostMismatch(t *testing.T) {
+	m := NewMetrics()
+	record := func(reported *usage.Cost) usage.Record {
+		return usage.Record{
+			Protocol: "openai", Operation: usage.OperationChat, Provider: "deepinfra", ModelUsed: "meta/llama",
+			Status: usage.StatusOK, Cost: &usage.Cost{NanoUSD: 347500, Currency: "USD"}, ProviderReportedCost: reported,
+		}
+	}
+	m.ObserveUsage(record(&usage.Cost{NanoUSD: 500000, Currency: "USD"}))
+	m.ObserveUsage(record(&usage.Cost{NanoUSD: 347500, Currency: "USD"}))
+	m.ObserveUsage(record(nil))
+
+	recorder := httptest.NewRecorder()
+	m.Handler().ServeHTTP(recorder, httptest.NewRequest("GET", "/metrics", nil))
+	want := `starport_provider_cost_mismatches_total{model="meta/llama",provider="deepinfra"} 1`
+	if !strings.Contains(recorder.Body.String(), want) {
+		t.Errorf("scrape is missing %q", want)
+	}
+}

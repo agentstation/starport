@@ -418,6 +418,14 @@ type Usage struct {
 	// appear on the wire as provider-reported facts; accounting records
 	// carry the flag so operators can tell estimates from measurements.
 	Estimated bool
+
+	// ReportedCostNanoUSD is the cost that the provider states for the call,
+	// in nano-USD. It is audit data for the usage record, not the bill.
+	// ReportedCostKnown is false when the provider states no usable cost.
+	// A cached answer can carry these fields, so the usage capture ignores
+	// them on a cache hit: the hit caused no provider charge.
+	ReportedCostNanoUSD int64
+	ReportedCostKnown   bool
 }
 
 // LogProb reports one token probability and its alternatives.

@@ -33,13 +33,14 @@ The doctor output keeps secret values redacted. Common messages and corrections 
 | `admin` | The scrape needs a gateway API key with the `admin` scope. |
 | `off` | The route does not exist. |
 
-Each metric name starts with `starport_`. Labels name the protocol, operation, provider, model, and outcome. Labels never carry an account or a key. These counters show lost signals.
+Each metric name starts with `starport_`. Labels name the protocol, operation, provider, model, and outcome. Labels never carry an account or a key. These counters show lost signals and cost faults.
 
 | Counter | Counts |
 | --- | --- |
 | `starport_budget_refusals_total` | Refusals of a budget that is used up. The label `scope` is `account`, `key`, or `team`. The label `dimension` is `spend` or `token`. |
 | `starport_usage_export_dropped_total` | Usage records that the export sink dropped |
 | `starport_webhook_dead_letters_total` | Webhook events that Starport did not deliver |
+| `starport_provider_cost_mismatches_total` | Calls where the provider-reported cost differs from the Starport cost by more than 1%. The labels are `provider` and `model`. Refer to [Provider-reported cost](#provider-reported-cost). |
 
 ## Traces
 
@@ -54,6 +55,14 @@ One chat request makes the spans `starport.request`, `starport.route_plan`, `sta
 The sink writes its buffer each 5 seconds and holds at most 10,000 records. Each batch gets three post attempts in total. After the third failure, the batch drops, and `starport_usage_export_dropped_total` increases. The durable store keeps each record.
 
 `GET /api/v1/activity/export` streams the records of the caller key with the `activity:read` scope. `GET /api/v1/admin/activity/export` streams the records of each key with the `admin` or `admin:read` scope. The default format is NDJSON. Add `format=csv` for CSV. Both routes accept the filters `since` and `until` (RFC 3339 times), `model`, `provider`, `status`, `request_id`, and `guardrail`. The admin route also accepts `key_id`.
+
+### Provider-reported cost
+
+Some providers state their own cost of a call in the `estimated_cost` field of the usage object. Starport keeps that figure in the usage record as `provider_reported_cost`, with `nano_usd` and `currency`. The figure is audit data. The `cost` field stays the bill, and the provider figure changes no budget or spend limit. A caller never sees the figure in a response body or a header.
+
+A record has no `provider_reported_cost` when the provider stated no cost, when the value is not a non-negative decimal, and on a cache hit. The CSV export writes the figure in the columns `provider_reported_cost_nano_usd` and `provider_reported_cost_currency`, and leaves them empty when the record has no figure. The request detail in the console shows it as **Provider-reported cost**.
+
+Starport compares the figure with its own cost of the same provider call. The cost of a document read is not part of that call. A difference of more than 1% of the Starport cost is a mismatch. When the Starport cost is 0, each provider figure above 0 is a mismatch. A record without a Starport cost is not compared. Each mismatch increases `starport_provider_cost_mismatches_total` and writes one warning log line. The line holds `request_id`, `provider`, `model`, `starport_cost_nano_usd`, and `provider_reported_cost_nano_usd`. A mismatch usually shows a wrong catalog price or a wrong billing rule for the model.
 
 ## Audit log
 

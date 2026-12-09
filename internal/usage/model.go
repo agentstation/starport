@@ -249,6 +249,11 @@ type Record struct {
 	// included.
 	Cost                  *Cost  `json:"cost,omitempty"`
 	CostUnavailableReason string `json:"cost_unavailable_reason,omitempty"`
+	// ProviderReportedCost is the cost that the provider itself stated for
+	// the call, when it stated one. It is audit data beside Cost: Cost stays
+	// the bill, and this figure changes no spend. It is nil when the provider
+	// stated no usable cost and on a cache hit, which no provider charged.
+	ProviderReportedCost *Cost `json:"provider_reported_cost,omitempty"`
 }
 
 // Validate reports whether the record can be persisted.

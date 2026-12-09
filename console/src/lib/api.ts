@@ -1004,6 +1004,9 @@ export type ActivityRecord = {
   }[];
   cost?: { nano_usd?: number; currency?: string };
   cost_unavailable_reason?: string;
+  // The cost the provider itself stated for the call. It is audit data beside
+  // cost, never the bill, and it is absent when the provider stated none.
+  provider_reported_cost?: { nano_usd?: number; currency?: string };
 };
 
 // ACTIVITY_RECORD_KEYS names every wire field the record type reads, so a
@@ -1046,6 +1049,7 @@ export const ACTIVITY_RECORD_KEYS = [
   "extractions",
   "cost",
   "cost_unavailable_reason",
+  "provider_reported_cost",
 ] as const satisfies readonly (keyof ActivityRecord)[];
 
 export type ActivityPage = {

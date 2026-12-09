@@ -162,3 +162,42 @@ func TestActivityExportCarriesCacheAndGuardrailColumns(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(recorder.Body.String())), &record))
 	assert.Equal(t, "req-1", record.RequestID)
 }
+
+// The provider-reported cost is audit data beside the bill. Both export
+// formats carry it under its own name, and a record without one leaves the
+// columns blank rather than writing a zero that reads as a free call.
+func TestActivityExportCarriesTheProviderReportedCost(t *testing.T) {
+	repository := newActivityTestRepository(t)
+	base := time.Now().UTC().Add(-time.Minute)
+	unreported := activityTestRecord("key-a", "req-1", "meta/llama", "deepinfra", usage.StatusOK, base)
+	reported := activityTestRecord("key-a", "req-2", "meta/llama", "deepinfra", usage.StatusOK, base.Add(time.Second))
+	reported.ProviderReportedCost = &usage.Cost{NanoUSD: 347500, Currency: "USD"}
+	seedActivityRecords(t, repository, unreported, reported)
+	controller := NewActivityController(repository)
+
+	recorder := httptest.NewRecorder()
+	controller.ActivityExport(recorder, authenticatedActivityRequest("/api/v1/activity/export?format=csv", "key-a"))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	rows, err := csv.NewReader(recorder.Body).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	column := map[string]int{}
+	for index, name := range rows[0] {
+		column[name] = index
+	}
+	require.Contains(t, column, "provider_reported_cost_nano_usd")
+	require.Contains(t, column, "provider_reported_cost_currency")
+	// Newest first: the reported record, then the unreported one.
+	assert.Equal(t, "347500", rows[1][column["provider_reported_cost_nano_usd"]])
+	assert.Equal(t, "USD", rows[1][column["provider_reported_cost_currency"]])
+	assert.Equal(t, "", rows[2][column["provider_reported_cost_nano_usd"]])
+	assert.Equal(t, "", rows[2][column["provider_reported_cost_currency"]])
+
+	recorder = httptest.NewRecorder()
+	controller.ActivityExport(recorder, authenticatedActivityRequest("/api/v1/activity/export", "key-a"))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	lines := strings.Split(strings.TrimSpace(recorder.Body.String()), "\n")
+	require.Len(t, lines, 2)
+	assert.Contains(t, lines[0], `"provider_reported_cost":{"nano_usd":347500,"currency":"USD"}`)
+	assert.NotContains(t, lines[1], "provider_reported_cost")
+}

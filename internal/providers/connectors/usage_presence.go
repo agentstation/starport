@@ -1,8 +1,11 @@
 package connectors
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"math"
+
+	"github.com/agentstation/starport/internal/limits/reservation"
 )
 
 const (
@@ -40,13 +43,31 @@ type usageWire struct {
 	Output     *CompletionTokensDetails `json:"completion_tokens_details,omitempty"`
 }
 
+// usageDecodeWire adds the fields that Usage reads from a provider and never
+// writes back. MarshalJSON encodes usageWire alone.
+type usageDecodeWire struct {
+	usageWire
+	// EstimatedCost keeps the exact JSON text of the provider's cost, so the
+	// decimal never passes through a binary float.
+	EstimatedCost jsontext.Value `json:"estimated_cost,omitzero"`
+}
+
 // UnmarshalJSON retains absent and null counts independently of their values.
+// It reads the OpenAI-compatible `estimated_cost` field of any provider that
+// sends it. A cost that is not a non-negative decimal in range stays absent
+// and does not fail the decode.
 func (u *Usage) UnmarshalJSON(data []byte) error {
-	var wire usageWire
-	if err := json.Unmarshal(data, &wire); err != nil {
+	var decoded usageDecodeWire
+	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	wire := decoded.usageWire
 	*u = Usage{PromptTokensDetails: wire.Input, CompletionTokensDetails: wire.Output}
+	if len(decoded.EstimatedCost) > 0 {
+		if nanoUSD, err := reservation.DecimalNanoUSD(string(decoded.EstimatedCost)); err == nil {
+			u.ReportedCostNanoUSD, u.ReportedCostKnown = nanoUSD, true
+		}
+	}
 	u.setReportedTotals(wire.Prompt != nil, wire.Completion != nil, wire.Total != nil)
 	if wire.Prompt != nil {
 		u.PromptTokens = *wire.Prompt

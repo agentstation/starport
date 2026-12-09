@@ -78,7 +78,28 @@ func (v Valuation) NanoUSD(quantities Quantities) (int64, error) {
 		price.Quo(price, new(big.Rat).SetInt64(component.Price.PerUnits))
 		total.Add(total, price)
 	}
-	total.Mul(total, new(big.Rat).SetInt64(1_000_000_000))
+	return ceilNanoUSD(total)
+}
+
+// DecimalNanoUSD converts one exact decimal USD amount, such as a cost that a
+// provider reports, to nano-USD with the arithmetic of NanoUSD: exact decimal
+// digits and one upward rounding. It refuses a value that is not a
+// non-negative decimal with ErrValuation and a value outside the integer
+// range with ErrOverflow.
+func DecimalNanoUSD(usd string) (int64, error) {
+	if !decimalUSD.MatchString(usd) {
+		return 0, ErrValuation
+	}
+	amount, ok := new(big.Rat).SetString(usd)
+	if !ok {
+		return 0, ErrValuation
+	}
+	return ceilNanoUSD(amount)
+}
+
+// ceilNanoUSD rounds one exact USD amount upward to a whole nano-USD.
+func ceilNanoUSD(total *big.Rat) (int64, error) {
+	total = new(big.Rat).Mul(total, new(big.Rat).SetInt64(1_000_000_000))
 	integer, remainder := new(big.Int), new(big.Int)
 	integer.QuoRem(total.Num(), total.Denom(), remainder)
 	if remainder.Sign() != 0 {

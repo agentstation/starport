@@ -1,13 +1,18 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/v2"
 	"io"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/agentstation/starmap"
 	starmapcatalogs "github.com/agentstation/starmap/pkg/catalogs"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/require"
 
 	runtimecatalog "github.com/agentstation/starport/internal/catalog"
@@ -311,4 +316,146 @@ func TestAnOpenChatStreamIsUnmeasured(t *testing.T) {
 	cost := evidence.ChatCost()
 	require.Nil(t, cost.NanoUSD)
 	require.Equal(t, routepkg.ChatCostUnmeasured, cost.Gap)
+}
+
+// reportedCostUsage is cachedPromptUsage as a provider sends it, with the
+// cost that the provider states for the call in `estimated_cost`.
+func reportedCostUsage(t *testing.T, estimatedCost string) connectors.Usage {
+	t.Helper()
+	var reported connectors.Usage
+	require.NoError(t, json.Unmarshal([]byte(`{"prompt_tokens":1000,"completion_tokens":200,"total_tokens":1200,`+
+		`"prompt_tokens_details":{"cached_tokens":300},"estimated_cost":`+estimatedCost+`}`), &reported))
+	return reported
+}
+
+// TestTheUsageRecordKeepsTheProviderReportedCost holds the audit figure. The
+// provider states 0.0003475 USD for the call. The record keeps it beside
+// Starport's own cost, and Starport's cost stays the bill.
+func TestTheUsageRecordKeepsTheProviderReportedCost(t *testing.T) {
+	for name, stream := range map[string]bool{"completion": false, "stream": true} {
+		t.Run(name, func(t *testing.T) {
+			billing, pricing := textChatContract()
+			router, ctx := chatCostRouting(t, billing, pricing, &meteredConnector{usage: reportedCostUsage(t, "0.0003475")})
+
+			record := recordChatCost(t, router, ctx, stream)
+
+			require.Equal(t, &usage.Cost{NanoUSD: 347500, Currency: "USD"}, record.ProviderReportedCost)
+			require.Equal(t, &usage.Cost{NanoUSD: 347500, Currency: "USD"}, record.Cost)
+		})
+	}
+}
+
+// lockedLog is a log destination that the race detector accepts when a
+// background goroutine logs too.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) lines(t *testing.T, requestID string) []map[string]any {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var lines []map[string]any
+	for line := range bytes.Lines(l.buf.Bytes()) {
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal(line, &entry))
+		if entry["request_id"] == requestID {
+			lines = append(lines, entry)
+		}
+	}
+	return lines
+}
+
+// captureProxyLog sends the global logger to a buffer for one test. The test
+// must not run in parallel, because the logger is process state.
+func captureProxyLog(t *testing.T) *lockedLog {
+	t.Helper()
+	destination := &lockedLog{}
+	previous := log.Logger
+	log.Logger = zerolog.New(destination)
+	t.Cleanup(func() { log.Logger = previous })
+	return destination
+}
+
+// TestAProviderCostMismatchWritesOneWarning holds the operator signal. Starport
+// prices the call at 347500 nanoUSD. A provider figure more than 1% away from
+// it writes one warning that holds both figures and names the call. A figure
+// within 1% writes nothing.
+func TestAProviderCostMismatchWritesOneWarning(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		estimatedCost string
+		warnings      int
+	}{
+		{name: "more than 1% away", estimatedCost: "0.0005", warnings: 1},
+		{name: "within 1%", estimatedCost: "0.00035", warnings: 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			destination := captureProxyLog(t)
+			billing, pricing := textChatContract()
+			router, ctx := chatCostRouting(t, billing, pricing, &meteredConnector{usage: reportedCostUsage(t, test.estimatedCost)})
+
+			record := recordChatCost(t, router, ctx, false)
+
+			lines := destination.lines(t, record.RequestID)
+			require.Len(t, lines, test.warnings)
+			if test.warnings == 0 {
+				return
+			}
+			require.Equal(t, "warn", lines[0]["level"])
+			require.Equal(t, "acme", lines[0]["provider"])
+			require.Equal(t, record.ModelUsed, lines[0]["model"])
+			require.NotEmpty(t, lines[0]["model"])
+			require.EqualValues(t, 347500, lines[0]["starport_cost_nano_usd"])
+			require.EqualValues(t, 500000, lines[0]["provider_reported_cost_nano_usd"])
+		})
+	}
+}
+
+// TestACacheHitKeepsNoProviderReportedCost holds the cache rule. A cached
+// answer reaches no provider, so no provider charged for it. A cost that the
+// cached usage still carries is not stored, and it cannot raise a mismatch.
+func TestACacheHitKeepsNoProviderReportedCost(t *testing.T) {
+	response := canonicalChatResponse()
+	response.CacheStatus = CacheStatusHit
+	response.Response.Usage.ReportedCostNanoUSD = 500000
+	response.Response.Usage.ReportedCostKnown = true
+	for name, stream := range map[string]bool{"completion": false, "stream": true} {
+		t.Run(name, func(t *testing.T) {
+			repository := &recordingUsageRepository{}
+			capture := NewUsageCapture(repository)
+			request := usageChatRequest()
+			if stream {
+				cached := &similarityStream{ChatCompletionStreamResponse: newMockStream(response)}
+				service := capture.Wrap(&semanticCacheProxy{mockProxyImpl: &mockProxyImpl{chatResponse: response}, stream: cached})
+				request.Request.Stream = true
+				streamed, err := service.ProcessChatCompletionStream(context.Background(), request)
+				require.NoError(t, err)
+				for {
+					if _, err := streamed.Read(); err != nil {
+						require.ErrorIs(t, err, io.EOF)
+						break
+					}
+				}
+				require.NoError(t, streamed.Close())
+			} else {
+				service := capture.Wrap(&mockProxyImpl{chatResponse: response})
+				_, err := service.ProcessChatCompletion(context.Background(), request)
+				require.NoError(t, err)
+			}
+			capture.Flush()
+
+			records := repository.all()
+			require.Len(t, records, 1)
+			require.Equal(t, CacheStatusHit, records[0].CacheStatus)
+			require.Nil(t, records[0].ProviderReportedCost)
+		})
+	}
 }
