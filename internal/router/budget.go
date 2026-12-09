@@ -97,13 +97,15 @@ func (c *chatBoundRefusals) refuse(refusal *failure.Failure) (*failure.Failure, 
 
 // chatTokenQuote uses provider limits, never a local token estimate.
 // It retains the exact billing declaration for settlement after catalog refresh.
-func chatTokenQuote(snapshot *runtimecatalog.RoutableSnapshot, route routing.Route, request *connectors.ChatRequest, retained **catalogs.TextChatBilling) admission.QuoteFunc {
+// The spend hold reads the same valuation that prices the attempt's usage
+// record, resolved once at the given instant.
+func chatTokenQuote(snapshot *runtimecatalog.RoutableSnapshot, route routing.Route, request *connectors.ChatRequest, at time.Time, retained **catalogs.TextChatBilling) admission.QuoteFunc {
 	return func(needed admission.Requirements) (admission.Quote, error) {
-		if snapshot == nil || snapshot.GenerationID() != route.CatalogGenerationID || request == nil || len(request.ProviderOptions) != 0 {
+		if request == nil || len(request.ProviderOptions) != 0 {
 			return admission.Quote{}, admission.ErrBoundUnknown
 		}
-		offering, err := snapshot.Offering(runtimecatalog.Route{ProviderID: catalogs.ProviderID(route.ProviderID), ProviderModelID: catalogs.ProviderModelID(route.ProviderModelID)})
-		if err != nil || offering.Limits == nil {
+		offering, ok := chatRouteOffering(snapshot, route)
+		if !ok || offering.Limits == nil {
 			return admission.Quote{}, admission.ErrBoundUnknown
 		}
 		count := int64(1)
@@ -116,13 +118,11 @@ func chatTokenQuote(snapshot *runtimecatalog.RoutableSnapshot, route routing.Rou
 		}
 		quote := admission.Quote{Tokens: &bound}
 		if needed.Spend {
-			if !textChatBillingScope(request) {
-				return admission.Quote{}, admission.ErrBoundUnknown
-			}
-			valuation, err := runtimecatalog.TextChatValuation(offering, time.Now())
+			pricing, err := textChatValuation(offering, request, at)
 			if err != nil {
 				return admission.Quote{}, admission.ErrBoundUnknown
 			}
+			valuation := pricing.valuation
 			definition, err := snapshot.Definition(offering.DefinitionID)
 			if err != nil {
 				return admission.Quote{}, admission.ErrBoundUnknown
@@ -240,12 +240,11 @@ func finishChatBudget(ctx context.Context, ticket admission.Ticket, usage *conne
 		return nil
 	}
 	var evidence *reservation.Evidence
-	if usage != nil && usage.HasReportedTotals() && usage.PromptTokens >= 0 && usage.CompletionTokens >= 0 && usage.TotalTokens >= 0 &&
-		usage.PromptTokens <= math.MaxInt-usage.CompletionTokens && usage.TotalTokens == usage.PromptTokens+usage.CompletionTokens {
+	if usage != nil && usage.HasReportedTotals() && consistentChatTotals(usage) {
 		evidence = &reservation.Evidence{ID: ticket.ID() + ":usage", Tokens: int64(usage.TotalTokens)}
 		if billing != nil {
-			quantities, known := textChatQuantities(billing, usage)
-			if !known {
+			quantities, err := textChatQuantities(billing, usage)
+			if err != nil {
 				evidence = nil
 			} else {
 				evidence.Quantities = quantities
@@ -255,11 +254,14 @@ func finishChatBudget(ctx context.Context, ticket admission.Ticket, usage *conne
 	return ticket.Finish(ctx, evidence)
 }
 
-func textChatQuantities(billing *catalogs.TextChatBilling, usage *connectors.Usage) (reservation.Quantities, bool) {
+// textChatQuantities splits provider usage into the declared billing classes.
+// It reports errChatUsageUnmeasured when a declared class lacks its count and
+// errChatUsageUnpriced when usage carries a class the contract does not name.
+func textChatQuantities(billing *catalogs.TextChatBilling, usage *connectors.Usage) (reservation.Quantities, error) {
 	input, output := int64(usage.PromptTokens), int64(usage.CompletionTokens)
 	quantities := reservation.Quantities{}
 	if usage.PromptTokensDetails != nil && usage.PromptTokensDetails.AudioTokens != 0 || usage.CompletionTokensDetails != nil && usage.CompletionTokensDetails.AudioTokens != 0 {
-		return nil, false
+		return nil, errChatUsageUnpriced
 	}
 	for _, class := range billing.Input {
 		switch class {
@@ -267,20 +269,20 @@ func textChatQuantities(billing *catalogs.TextChatBilling, usage *connectors.Usa
 		case catalogs.TokenBillingCacheRead:
 			count, known := usage.PromptTokensDetails.ReportedCachedTokens()
 			if !known || count < 0 || int64(count) > input {
-				return nil, false
+				return nil, errChatUsageUnmeasured
 			}
 			quantities[string(class)] = int64(count)
 			input -= int64(count)
 		case catalogs.TokenBillingCacheWrite:
 			// The existing normalized field has no absence marker. It cannot
 			// establish a complete cache-write count for strict settlement.
-			return nil, false
+			return nil, errChatUsageUnmeasured
 		default:
-			return nil, false
+			return nil, errChatUsageUnpriced
 		}
 	}
 	if !slices.Contains(billing.Input, catalogs.TokenBillingCacheWrite) && usage.CacheWriteTokens != 0 {
-		return nil, false
+		return nil, errChatUsageUnpriced
 	}
 	for _, class := range billing.Output {
 		switch class {
@@ -288,12 +290,12 @@ func textChatQuantities(billing *catalogs.TextChatBilling, usage *connectors.Usa
 		case catalogs.TokenBillingReasoning:
 			count, known := usage.CompletionTokensDetails.ReportedReasoningTokens()
 			if !known || count < 0 || int64(count) > output {
-				return nil, false
+				return nil, errChatUsageUnmeasured
 			}
 			quantities[string(class)] = int64(count)
 			output -= int64(count)
 		default:
-			return nil, false
+			return nil, errChatUsageUnpriced
 		}
 	}
 	quantities[string(catalogs.TokenBillingInput)] = input
@@ -301,5 +303,5 @@ func textChatQuantities(billing *catalogs.TextChatBilling, usage *connectors.Usa
 	if *billing.RequestCharge {
 		quantities["request"] = 1
 	}
-	return quantities, true
+	return quantities, nil
 }

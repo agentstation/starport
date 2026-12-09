@@ -119,8 +119,8 @@ func recognitionEvidence(billing *catalogs.RecognitionBilling, response *connect
 	}
 	result := &reservation.Evidence{Tokens: int64(u.TotalTokens)}
 	if billing.RequestCharge != nil {
-		units, known := textChatQuantities(&catalogs.TextChatBilling{Input: billing.Input, Output: billing.Output, RequestCharge: billing.RequestCharge}, u)
-		if !known {
+		units, err := textChatQuantities(&catalogs.TextChatBilling{Input: billing.Input, Output: billing.Output, RequestCharge: billing.RequestCharge}, u)
+		if err != nil {
 			return nil
 		}
 		result.Quantities = units

@@ -151,6 +151,7 @@ func (s *usageCaptureService) ProcessChatCompletion(ctx context.Context, req *Ch
 	record.BatchID = req.BatchID
 	applyOutcome(&record, err)
 	var snapshot *runtimecatalog.RoutableSnapshot
+	var chatCost router.ChatCost
 	if response != nil {
 		record.ModelUsed = response.Response.ModelUsed
 		record.Provider = response.ProviderUsed
@@ -163,8 +164,9 @@ func (s *usageCaptureService) ProcessChatCompletion(ctx context.Context, req *Ch
 		record.Media = usageMedia(response.Response.Usage)
 		record.GuardrailVerdict = response.GuardrailVerdict
 		snapshot = response.CatalogSnapshot
+		chatCost = response.ChatCost
 	}
-	record.Cost, record.CostUnavailableReason = usageCost(snapshot, record)
+	record.Cost, record.CostUnavailableReason = chatUsageCost(snapshot, record, chatCost)
 	applyCapturedExtraction(ctx, &record, response)
 	if overheadMS, ok := OverheadMS(ctx); ok {
 		record.OverheadMS = overheadMS
@@ -449,14 +451,16 @@ func (s *usageCaptureStream) finalize(terminal error) {
 			record.TokensEstimated = latched.Estimated
 		}
 		var snapshot *runtimecatalog.RoutableSnapshot
+		var chatCost router.ChatCost
 		if evidence := findStreamEvidence(s.stream); evidence != nil {
 			record.Provider = evidence.ProviderUsed()
 			record.CredentialSource = evidence.CredentialSourceUsed()
 			record.Attempts = evidence.AttemptCount()
 			record.RoutingMS = evidence.RoutingDuration().Milliseconds()
 			snapshot = evidence.CatalogSnapshot()
+			chatCost = evidence.ChatCost()
 		}
-		record.Cost, record.CostUnavailableReason = usageCost(snapshot, record)
+		record.Cost, record.CostUnavailableReason = chatUsageCost(snapshot, record, chatCost)
 		applyCapturedExtraction(s.requestCtx, &record, nil)
 		if s.timer != nil {
 			record.OverheadMS = s.timer.OverheadMS()
@@ -685,6 +689,42 @@ func applyExtraction(record *usage.Record, response *ChatCompletionResponse) {
 	record.Cost.NanoUSD += response.ExtractionNanoUSD
 }
 
+// chatUsageCost reads the cost of one chat turn from the router's catalog
+// valuation, the same figure that admission holds and settlement charges. It
+// prices nothing itself, so a chat has one cost engine. A turn the valuation
+// cannot price has no cost and a reason, never a guess.
+func chatUsageCost(snapshot *runtimecatalog.RoutableSnapshot, record usage.Record, cost router.ChatCost) (*usage.Cost, string) {
+	if record.CacheStatus == CacheStatusHit {
+		// A cache hit spends no provider tokens.
+		return &usage.Cost{NanoUSD: 0, Currency: usageCurrency}, ""
+	}
+	if snapshot == nil || record.ModelUsed == "" {
+		return nil, usage.CostReasonNoRoute
+	}
+	// The text_chat contract prices no generated picture, video, or audio, so
+	// a turn that produced one has a media cost that no valuation states.
+	if media := record.Media; media != nil && (media.GeneratedImages > 0 || media.GeneratedVideos > 0) {
+		return nil, usage.CostReasonMediaUnpriced
+	}
+	if record.Tokens.AudioInput > 0 || record.Tokens.AudioOutput > 0 {
+		return nil, usage.CostReasonMediaUnpriced
+	}
+	if record.Tokens.Input == 0 && record.Tokens.Output == 0 && record.Tokens.Total == 0 {
+		return nil, usage.CostReasonNoUsage
+	}
+	if cost.NanoUSD != nil {
+		return &usage.Cost{NanoUSD: *cost.NanoUSD, Currency: usageCurrency}, ""
+	}
+	switch cost.Gap {
+	case router.ChatCostUnmeasured:
+		return nil, usage.CostReasonNoUsage
+	case router.ChatCostInvalidUsage:
+		return nil, usage.CostReasonInvalidUsage
+	default:
+		return nil, usage.CostReasonNoPricing
+	}
+}
+
 // usageCost derives one request's cost from the exact catalog snapshot that
 // routed it. A missing cost carries a reason, never a silent zero.
 //
@@ -732,6 +772,10 @@ func usageCost(snapshot *runtimecatalog.RoutableSnapshot, record usage.Record) (
 	}
 	offering, err := snapshot.Offering(route)
 	if err != nil || offering.Pricing == nil {
+		return nil, usage.CostReasonNoPricing
+	}
+	// A usage cost is in USD. A rate in another currency is not a USD rate.
+	if offering.Pricing.Currency != starmapcatalogs.ModelPricingCurrencyUSD {
 		return nil, usage.CostReasonNoPricing
 	}
 	// The media half decides first. A media unit the offering does not price
@@ -805,28 +849,20 @@ func mediaCost(pricing *starmapcatalogs.ModelPricing, tokens usage.Tokens, units
 // reason when the turn reported no tokens, because an image-only answer is
 // priced entirely by mediaCost and an offering that generates pictures need
 // not publish a token rate at all.
+//
+// tokenCost prices each token class at its own catalog rate. If the turn used
+// a class that has no published rate, tokenCost withdraws the whole cost. The
+// input rate is not a cache rate, and a guess reads as the bill.
 func tokenCost(prices *starmapcatalogs.ModelTokenPricing, tokens usage.Tokens) (float64, string) {
 	if tokens.Input == 0 && tokens.Output == 0 && tokens.Total == 0 {
 		return 0, ""
 	}
-	if prices == nil || (prices.Input == nil && prices.Output == nil) {
+	if prices == nil {
 		return 0, usage.CostReasonNoPricing
-	}
-	inputRate := modelTokenPrice(prices.Input)
-	outputRate := modelTokenPrice(prices.Output)
-	readRate := inputRate
-	if prices.CacheRead != nil {
-		readRate = modelTokenPrice(prices.CacheRead)
-	}
-	writeRate := inputRate
-	if prices.CacheWrite != nil {
-		writeRate = modelTokenPrice(prices.CacheWrite)
 	}
 	// Audio, cache reads, and cache writes are all shares of the totals rather
 	// than additions to them. Each one is subtracted from the plain share and
 	// added back at its own rate, so the same token is billed exactly once.
-	audioInputRate := modelTokenPrice(prices.AudioInput)
-	audioOutputRate := modelTokenPrice(prices.AudioOutput)
 	uncachedInput := tokens.Input - tokens.CacheRead - tokens.CacheWrite - tokens.AudioInput
 	if uncachedInput < 0 {
 		uncachedInput = 0
@@ -835,12 +871,27 @@ func tokenCost(prices *starmapcatalogs.ModelTokenPricing, tokens usage.Tokens) (
 	if plainOutput < 0 {
 		plainOutput = 0
 	}
-	total := float64(uncachedInput)*inputRate +
-		float64(tokens.CacheRead)*readRate +
-		float64(tokens.CacheWrite)*writeRate +
-		float64(tokens.AudioInput)*audioInputRate +
-		float64(plainOutput)*outputRate +
-		float64(tokens.AudioOutput)*audioOutputRate
+	var total float64
+	for _, class := range []struct {
+		count int64
+		rate  *starmapcatalogs.ModelTokenCost
+	}{
+		{uncachedInput, prices.Input},
+		{tokens.CacheRead, prices.CacheRead},
+		{tokens.CacheWrite, prices.CacheWrite},
+		{tokens.AudioInput, prices.AudioInput},
+		{plainOutput, prices.Output},
+		{tokens.AudioOutput, prices.AudioOutput},
+	} {
+		if class.count == 0 {
+			continue
+		}
+		rate, known := modelTokenPrice(class.rate)
+		if !known {
+			return 0, usage.CostReasonNoPricing
+		}
+		total += float64(class.count) * rate
+	}
 	return total, ""
 }
 

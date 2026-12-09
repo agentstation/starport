@@ -56,7 +56,9 @@ func cacheReadAndWritePricedRoute(t *testing.T) (*runtimecatalog.RoutableSnapsho
 				continue
 			}
 			tokens := offering.Pricing.Tokens
-			if tokens.CacheRead == nil || tokens.CacheWrite == nil || modelTokenPrice(tokens.CacheRead) <= 0 {
+			readRate, readKnown := modelTokenPrice(tokens.CacheRead)
+			writeRate, writeKnown := modelTokenPrice(tokens.CacheWrite)
+			if !readKnown || !writeKnown || readRate <= 0 {
 				continue
 			}
 			types := make([]catalogs.EndpointType, 0, len(offering.Endpoints))
@@ -68,7 +70,7 @@ func cacheReadAndWritePricedRoute(t *testing.T) (*runtimecatalog.RoutableSnapsho
 				Operations: offering.Service.Operations, EndpointTypes: types,
 			}))
 			routeID := string(provider.ID) + "/" + string(offering.ProviderModelID)
-			return plane.Current(), routeID, modelTokenPrice(tokens.CacheWrite), modelTokenPrice(tokens.CacheRead)
+			return plane.Current(), routeID, writeRate, readRate
 		}
 	}
 	t.Fatal("Starmap embedded catalog has no offering with cache read and write prices")

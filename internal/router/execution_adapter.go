@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agentstation/starmap/pkg/catalogs"
@@ -56,6 +57,9 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 	}
 	requestID := budgetRequestID(req.RequestID)
 	var refusals chatBoundRefusals
+	// served is the provider stream of the attempt that answered. A later
+	// attempt starts only after an earlier one failed to establish.
+	var served atomic.Pointer[budgetChatStream]
 	stream, err := r.executor.StartChatStream(ctx, plan, func(attemptCtx context.Context, planned routing.Attempt) (execution.Stream, *failure.Failure, execution.AttemptAction) {
 		connector := runtime.Get(planned.Route.ProviderID)
 		if connector == nil {
@@ -78,8 +82,10 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 		request := prepareChatAttempt(req, boundRoute, true)
 		request.Credential = selected.material
 		request.Stream = true
+		pricedAt := time.Now()
+		pricing := resolveChatPricing(runtime.Snapshot(), boundRoute, request, pricedAt)
 		var billing *catalogs.TextChatBilling
-		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, &billing))
+		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, pricedAt, &billing))
 		if refusal != nil {
 			final, action := refusals.refuse(refusal)
 			return nil, final, action
@@ -95,8 +101,12 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 		)
 		endUpstream := timer.TrackUpstream()
 		stream, streamErr := connector.ChatStream(callCtx, request)
-		if stream != nil && ticket.ID() != "" {
-			stream = &budgetChatStream{stream: stream, ctx: attemptCtx, ticket: ticket, billing: billing}
+		var budgeted *budgetChatStream
+		if stream != nil {
+			// Without a ticket the settlement is a no-op, and the wrapper
+			// still prices the attempt from its complete usage.
+			budgeted = &budgetChatStream{stream: stream, ctx: attemptCtx, ticket: ticket, billing: billing, pricing: pricing}
+			stream = budgeted
 		}
 		if stream == nil {
 			if settlementErr := ticket.Finish(attemptCtx, nil); settlementErr != nil {
@@ -135,6 +145,7 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 			return nil, providerFailure, credentialPolicy.afterFailure(planned.Route, providerFailure)
 		}
 		execution.RecordCredentialAccepted(attemptCtx)
+		served.Store(budgeted)
 		return &connectorEventStream{
 			stream:   stream,
 			first:    firstChunk,
@@ -158,7 +169,7 @@ func (r *modelRouter) RouteStream(ctx context.Context, req *Request) (execution.
 	if owned {
 		managed = &runtimeManagedStream{ManagedStream: stream, runtime: runtime}
 	}
-	return &evidenceManagedStream{ManagedStream: managed, snapshot: plannedSnapshot}, nil
+	return &evidenceManagedStream{ManagedStream: managed, snapshot: plannedSnapshot, served: &served}, nil
 }
 
 // StreamEvidence exposes route evidence from a managed stream for usage
@@ -169,6 +180,9 @@ type StreamEvidence interface {
 	AttemptCount() int
 	RoutingDuration() time.Duration
 	CatalogSnapshot() *runtimecatalog.RoutableSnapshot
+	// ChatCost is the catalog cost of the attempt that answered. The router
+	// knows it only after the stream ends with complete usage.
+	ChatCost() ChatCost
 }
 
 // servedAttempt is the attempt that answered: the last one that was not
@@ -199,6 +213,7 @@ func credentialSourceUsed(evidence []execution.AttemptEvidence) string {
 type evidenceManagedStream struct {
 	execution.ManagedStream
 	snapshot *runtimecatalog.RoutableSnapshot
+	served   *atomic.Pointer[budgetChatStream]
 }
 
 func (s *evidenceManagedStream) ProviderUsed() string {
@@ -225,6 +240,16 @@ func (s *evidenceManagedStream) RoutingDuration() time.Duration {
 
 func (s *evidenceManagedStream) CatalogSnapshot() *runtimecatalog.RoutableSnapshot {
 	return s.snapshot
+}
+
+func (s *evidenceManagedStream) ChatCost() ChatCost {
+	if s.served == nil {
+		return ChatCost{}
+	}
+	if served := s.served.Load(); served != nil {
+		return served.ChatCost()
+	}
+	return ChatCost{}
 }
 
 type runtimeManagedStream struct {

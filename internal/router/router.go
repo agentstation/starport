@@ -267,6 +267,9 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 
 	requestID := budgetRequestID(req.RequestID)
 	var refusals chatBoundRefusals
+	// Attempts run one at a time, so the attempt that answers writes the cost
+	// last and alone.
+	var servedCost ChatCost
 	result, err := r.executor.ExecuteChat(ctx, plan, func(attemptCtx context.Context, planned routing.Attempt) (*inference.ChatResponse, *failure.Failure, execution.AttemptAction) {
 		connector := runtime.Get(planned.Route.ProviderID)
 		if connector == nil {
@@ -288,8 +291,10 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 		}
 		request := prepareChatAttempt(req, boundRoute, false)
 		request.Credential = selected.material
+		pricedAt := time.Now()
+		pricing := resolveChatPricing(runtime.Snapshot(), boundRoute, request, pricedAt)
 		var billing *catalogs.TextChatBilling
-		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, &billing))
+		ticket, refusal := r.admit(attemptCtx, requestID, accountID, boundRoute, string(routing.OperationChatCompletions), chatTokenQuote(runtime.Snapshot(), boundRoute, request, pricedAt, &billing))
 		if refusal != nil {
 			final, action := refusals.refuse(refusal)
 			return nil, final, action
@@ -327,6 +332,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 				conversionErr,
 			), execution.AttemptActionDefault
 		}
+		servedCost = pricing.cost(reported)
 		return &canonical, nil, execution.AttemptActionDefault
 	})
 	if err != nil {
@@ -354,6 +360,7 @@ func (r *modelRouter) RouteWithFallback(ctx context.Context, req *Request) (*Res
 		Attempts:         len(result.Attempts),
 		Metadata:         responseMetadata(result.Attempts, selectionReason(result.Attempts)),
 		CatalogSnapshot:  plannedSnapshot,
+		ChatCost:         servedCost,
 	}, nil
 }
 
