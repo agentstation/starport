@@ -3,9 +3,10 @@ package proxy
 import (
 	"context"
 	"testing"
+	"time"
 
-	"github.com/agentstation/starmap"
 	"github.com/agentstation/starmap/pkg/catalogs"
+	"github.com/agentstation/utc"
 	"github.com/stretchr/testify/require"
 
 	runtimecatalog "github.com/agentstation/starport/internal/catalog"
@@ -34,47 +35,35 @@ func (r *cacheUsageRouter) RouteWithFallback(ctx context.Context, req *routepkg.
 	return response, nil
 }
 
-// cacheReadAndWritePricedRoute registers the first embedded offering that
-// caches prompts and states a positive cache read price and a cache write
-// price, and returns its route and both prices for one token.
-func cacheReadAndWritePricedRoute(t *testing.T) (*runtimecatalog.RoutableSnapshot, string, float64, float64) {
-	t.Helper()
-	client, err := starmap.New()
-	require.NoError(t, err)
-	plane, err := runtimecatalog.Open(client)
-	require.NoError(t, err)
-	source := client.Catalog()
-	for _, provider := range source.Providers().List() {
-		offerings, err := source.ProviderOfferings(provider.ID)
-		if err != nil {
-			continue
-		}
-		for _, offering := range offerings {
-			if offering.Pricing == nil || offering.Pricing.Tokens == nil ||
-				offering.Service.PromptCache == nil || !*offering.Service.PromptCache ||
-				!offering.Supports(catalogs.ProviderOperationChatCompletions) || len(offering.Endpoints) == 0 {
-				continue
-			}
-			tokens := offering.Pricing.Tokens
-			readRate, readKnown := modelTokenPrice(tokens.CacheRead)
-			writeRate, writeKnown := modelTokenPrice(tokens.CacheWrite)
-			if !readKnown || !writeKnown || readRate <= 0 {
-				continue
-			}
-			types := make([]catalogs.EndpointType, 0, len(offering.Endpoints))
-			for _, endpoint := range offering.Endpoints {
-				types = append(types, endpoint.Type)
-			}
-			require.NoError(t, plane.SetAdapter(runtimecatalog.AdapterAvailability{
-				ProviderID: provider.ID, Registered: true,
-				Operations: offering.Service.Operations, EndpointTypes: types,
-			}))
-			routeID := string(provider.ID) + "/" + string(offering.ProviderModelID)
-			return plane.Current(), routeID, writeRate, readRate
-		}
+// cacheContract declares and prices input, cache reads, cache writes, and
+// output for the synthetic offering acme/opaque-chat.
+func cacheContract() (*catalogs.ModelBilling, *catalogs.ModelPricing) {
+	billing := &catalogs.ModelBilling{TextChat: &catalogs.TextChatBilling{
+		Input:         []catalogs.TokenBillingClass{catalogs.TokenBillingInput, catalogs.TokenBillingCacheRead, catalogs.TokenBillingCacheWrite},
+		Output:        []catalogs.TokenBillingClass{catalogs.TokenBillingOutput},
+		RequestCharge: new(false),
+	}}
+	pricing := &catalogs.ModelPricing{
+		Currency: catalogs.ModelPricingCurrencyUSD,
+		Tokens: &catalogs.ModelTokenPricing{
+			Input:      &catalogs.ModelTokenCost{Per1M: 3},
+			CacheRead:  &catalogs.ModelTokenCost{Per1M: 0.3},
+			CacheWrite: &catalogs.ModelTokenCost{Per1M: 3.75},
+			Output:     &catalogs.ModelTokenCost{Per1M: 15},
+		},
 	}
-	t.Fatal("Starmap embedded catalog has no offering with cache read and write prices")
-	return nil, "", 0, 0
+	return billing, pricing
+}
+
+// cacheContractRouter answers every chat from the synthetic offering that
+// carries the given contract.
+func cacheContractRouter(t *testing.T, billing *catalogs.ModelBilling, pricing *catalogs.ModelPricing) *cacheUsageRouter {
+	t.Helper()
+	snapshot := chatCostSnapshot(t, billing, pricing)
+	return &cacheUsageRouter{
+		capturingRouter: &capturingRouter{}, snapshot: snapshot,
+		routeID: snapshot.RoutesForProvider("acme")[0].ID(),
+	}
 }
 
 func cacheMarkedRequest() *ChatCompletionRequest {
@@ -90,14 +79,17 @@ func cacheMarkedRequest() *ChatCompletionRequest {
 }
 
 // TestCacheCostPricesMeasuredCacheUse holds the cache cost headers to the
-// counts the provider reported. The read cost was always zero and the write
-// cost priced every prompt token as a cache write, so a caller who reused a
-// cached prefix read a cost that did not happen.
+// counts the provider reported, at the rates of the text_chat valuation. The
+// read cost was always zero and the write cost priced every prompt token as a
+// cache write, so a caller who reused a cached prefix read a cost that did not
+// happen.
 func TestCacheCostPricesMeasuredCacheUse(t *testing.T) {
-	snapshot, routeID, writeRate, readRate := cacheReadAndWritePricedRoute(t)
-	router := &cacheUsageRouter{capturingRouter: &capturingRouter{}, snapshot: snapshot, routeID: routeID}
+	billing, pricing := cacheContract()
+	router := cacheContractRouter(t, billing, pricing)
 	service := &proxy{router: router}
 
+	// 800 cached tokens at 0.3 USD and 150 written tokens at 3.75 USD for each
+	// million tokens.
 	router.usage = connectors.Usage{
 		PromptTokens: 1000, CompletionTokens: 10, TotalTokens: 1010,
 		PromptTokensDetails: &connectors.PromptTokensDetails{CachedTokens: 800},
@@ -105,14 +97,9 @@ func TestCacheCostPricesMeasuredCacheUse(t *testing.T) {
 	}
 	response, err := service.ProcessChatCompletion(t.Context(), cacheMarkedRequest())
 	require.NoError(t, err)
-	require.NotNil(t, response.CacheCost)
-	require.NotNil(t, response.CacheCost.ReadTokens)
-	require.InDelta(t, 800*readRate, *response.CacheCost.ReadTokens, 1e-12)
-	require.Positive(t, *response.CacheCost.ReadTokens)
-	require.NotNil(t, response.CacheCost.WriteTokens)
-	require.InDelta(t, 150*writeRate, *response.CacheCost.WriteTokens, 1e-12)
-	require.NotNil(t, response.CacheCost.TotalCost)
-	require.InDelta(t, 800*readRate+150*writeRate, *response.CacheCost.TotalCost, 1e-12)
+	require.Equal(t, &CacheCost{
+		ReadNanoUSD: new(int64(240_000)), WriteNanoUSD: new(int64(562_500)), TotalNanoUSD: new(int64(802_500)),
+	}, response.CacheCost)
 
 	// A provider that reports no cache write count leaves the write cost and
 	// the total unknown. The read cost it measured stays.
@@ -122,14 +109,84 @@ func TestCacheCostPricesMeasuredCacheUse(t *testing.T) {
 	}
 	response, err = service.ProcessChatCompletion(t.Context(), cacheMarkedRequest())
 	require.NoError(t, err)
-	require.NotNil(t, response.CacheCost)
-	require.NotNil(t, response.CacheCost.ReadTokens)
-	require.Nil(t, response.CacheCost.WriteTokens)
-	require.Nil(t, response.CacheCost.TotalCost)
+	require.Equal(t, &CacheCost{ReadNanoUSD: new(int64(240_000))}, response.CacheCost)
 
 	// A provider that reports neither count leaves no cache cost to state.
 	router.usage = connectors.Usage{PromptTokens: 1000, CompletionTokens: 10, TotalTokens: 1010}
 	response, err = service.ProcessChatCompletion(t.Context(), cacheMarkedRequest())
 	require.NoError(t, err)
 	require.Nil(t, response.CacheCost)
+}
+
+// TestACacheCostRoundsOneTime holds the cache cost arithmetic. Eleven cached
+// tokens at 0.0375 USD for each million cost exactly 412.5 nanoUSD, and one
+// written token at 0.0125 USD for each million costs exactly 12.5 nanoUSD.
+// Each part rounds upward to 413 and 13. The total is one valuation of both
+// parts, so it is exactly 425, not the sum of the rounded parts.
+func TestACacheCostRoundsOneTime(t *testing.T) {
+	billing, pricing := cacheContract()
+	pricing.Tokens.CacheRead = &catalogs.ModelTokenCost{Per1M: 0.0375}
+	pricing.Tokens.CacheWrite = &catalogs.ModelTokenCost{Per1M: 0.0125}
+	router := cacheContractRouter(t, billing, pricing)
+	router.usage = connectors.Usage{
+		PromptTokens: 20, CompletionTokens: 1, TotalTokens: 21,
+		PromptTokensDetails: &connectors.PromptTokensDetails{CachedTokens: 11},
+		CacheWriteTokens:    1,
+	}
+	response, err := (&proxy{router: router}).ProcessChatCompletion(t.Context(), cacheMarkedRequest())
+	require.NoError(t, err)
+	require.Equal(t, &CacheCost{
+		ReadNanoUSD: new(int64(413)), WriteNanoUSD: new(int64(13)), TotalNanoUSD: new(int64(425)),
+	}, response.CacheCost)
+}
+
+// TestOfferingPriceHasNoFallback holds the owner rule for cache writes. The
+// contract declares no cache_write class, so the cache writes the provider
+// reports have no rate. The input rate and the catalog cache_write price that
+// the contract does not name are not used. The read cost stays.
+func TestOfferingPriceHasNoFallback(t *testing.T) {
+	billing, pricing := cacheContract()
+	billing.TextChat.Input = []catalogs.TokenBillingClass{catalogs.TokenBillingInput, catalogs.TokenBillingCacheRead}
+	router := cacheContractRouter(t, billing, pricing)
+	router.usage = connectors.Usage{
+		PromptTokens: 1000, CompletionTokens: 10, TotalTokens: 1010,
+		PromptTokensDetails: &connectors.PromptTokensDetails{CachedTokens: 800},
+		CacheWriteTokens:    150,
+	}
+	response, err := (&proxy{router: router}).ProcessChatCompletion(t.Context(), cacheMarkedRequest())
+	require.NoError(t, err)
+	require.Equal(t, &CacheCost{ReadNanoUSD: new(int64(240_000))}, response.CacheCost)
+}
+
+// TestACacheCostNeedsAFlatUSDPrice holds the cache cost headers to the
+// valuation that prices the turn. A price in another currency, a tiered price,
+// or a price that is not effective yet is not a USD rate for this turn, so the
+// cache cost is unknown and no header reports it.
+func TestACacheCostNeedsAFlatUSDPrice(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(*catalogs.ModelPricing)
+	}{
+		{"another currency", func(pricing *catalogs.ModelPricing) { pricing.Currency = "EUR" }},
+		{"a tiered price", func(pricing *catalogs.ModelPricing) {
+			pricing.Tiers = []catalogs.ModelPricingTier{{Type: catalogs.ModelPricingTierTypeContext, Size: 100, Tokens: &catalogs.ModelTokenPricing{CacheRead: &catalogs.ModelTokenCost{Per1M: 0.6}}}}
+		}},
+		{"a price that is not effective yet", func(pricing *catalogs.ModelPricing) {
+			pricing.EffectiveFrom = new(utc.New(time.Now().Add(24 * time.Hour)))
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			billing, pricing := cacheContract()
+			test.change(pricing)
+			router := cacheContractRouter(t, billing, pricing)
+			router.usage = connectors.Usage{
+				PromptTokens: 1000, CompletionTokens: 10, TotalTokens: 1010,
+				PromptTokensDetails: &connectors.PromptTokensDetails{CachedTokens: 800},
+				CacheWriteTokens:    150,
+			}
+			response, err := (&proxy{router: router}).ProcessChatCompletion(t.Context(), cacheMarkedRequest())
+			require.NoError(t, err)
+			require.Nil(t, response.CacheCost)
+		})
+	}
 }

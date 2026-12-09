@@ -61,15 +61,17 @@ provider fields.
 ## Response Headers
 
 For a non-streaming prompt-cache request, Starport can return these cost
-headers when Starmap supplies cache token prices for the selected offering:
+headers when the `text_chat` billing contract of the selected offering
+declares the cache class and Starmap supplies a flat USD price for it:
 
 - `X-Cache-Write-Cost`
 - `X-Cache-Read-Cost`
 - `X-Cache-Total-Cost`
 
-These values use the price data from the same Starmap offering. A missing
-header means that Starport could not calculate that value from the selected
-offering and response.
+These values use the `text_chat` valuation of the offering. Starport
+calculates each value with exact decimal arithmetic and rounds it upward to
+the next whole microUSD. A missing header means that Starport could not
+calculate that value from the selected offering and response.
 
 `X-Cache` and `X-Cache-Age` describe Starport response-cache state. They do not
 describe provider prompt-cache state.

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	starmapcatalogs "github.com/agentstation/starmap/pkg/catalogs"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/agentstation/starport/internal/catalog/view"
 	"github.com/agentstation/starport/internal/document"
 	"github.com/agentstation/starport/internal/inference"
+	"github.com/agentstation/starport/internal/limits/reservation"
 	"github.com/agentstation/starport/internal/providers/connectors"
 	"github.com/agentstation/starport/internal/router"
 	"github.com/agentstation/starport/internal/routing"
@@ -781,30 +783,61 @@ func (p *proxy) acquireSnapshot(ctx context.Context) (*runtimecatalog.RoutableSn
 // unknown, so a header never reports a zero that Starport did not measure.
 // The total is nil unless both parts are known. The result is nil when no
 // part is known.
+//
+// The rates come from the text_chat valuation of the offering, which also
+// prices a text chat turn that has no cache markers. Thus a price in another
+// currency, a tiered price, or a price that is not effective now gives no
+// cache cost. The request has cache markers, so the router does not price it
+// (the text_chat request scope excludes cache markers), and its usage record
+// has no cost. This function therefore resolves the valuation itself, but
+// only to read the two cache rates.
 func cacheCost(snapshot *runtimecatalog.RoutableSnapshot, modelID string, usage connectors.Usage) *CacheCost {
-	writeRate, readRate := cacheTokenPrices(snapshot, modelID)
+	write, read := cacheTokenPrices(snapshot, modelID, time.Now())
 	cost := &CacheCost{}
+	quantities := reservation.Quantities{}
+	var parts []reservation.Component
 	// The cache write count has no presence marker, so only a nonzero count
 	// is a measurement.
-	if writeRate != nil && usage.CacheWriteTokens > 0 {
-		cost.WriteTokens = new(float64(usage.CacheWriteTokens) * *writeRate)
+	if write != nil && usage.CacheWriteTokens > 0 {
+		quantities[write.Unit] = int64(usage.CacheWriteTokens)
+		cost.WriteNanoUSD = cacheNanoUSD(quantities, *write)
+		parts = append(parts, *write)
 	}
-	if cached, known := usage.PromptTokensDetails.ReportedCachedTokens(); readRate != nil && known {
-		cost.ReadTokens = new(float64(cached) * *readRate)
+	if cached, known := usage.PromptTokensDetails.ReportedCachedTokens(); read != nil && known {
+		quantities[read.Unit] = int64(cached)
+		cost.ReadNanoUSD = cacheNanoUSD(quantities, *read)
+		parts = append(parts, *read)
 	}
 	switch {
-	case cost.WriteTokens != nil && cost.ReadTokens != nil:
-		cost.TotalCost = new(*cost.WriteTokens + *cost.ReadTokens)
-	case cost.WriteTokens == nil && cost.ReadTokens == nil:
+	case cost.WriteNanoUSD != nil && cost.ReadNanoUSD != nil:
+		// The total is one valuation of both parts, so it rounds one time.
+		cost.TotalNanoUSD = cacheNanoUSD(quantities, parts...)
+	case cost.WriteNanoUSD == nil && cost.ReadNanoUSD == nil:
 		return nil
 	}
 	return cost
 }
 
-// cacheTokenPrices returns the cache write and read prices for one token of
-// the offering that serves modelID. A nil price is one the catalog does not
-// state, or the offering does not cache prompts.
-func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string) (write, read *float64) {
+// cacheNanoUSD values the given cache components exactly and rounds the sum
+// upward one time. It returns nil when the valuation refuses the counts.
+func cacheNanoUSD(quantities reservation.Quantities, components ...reservation.Component) *int64 {
+	valuation := reservation.Valuation{Version: reservation.ArithmeticVersion, Components: components}
+	counts := make(reservation.Quantities, len(components))
+	for _, component := range components {
+		counts[component.Unit] = quantities[component.Unit]
+	}
+	nanoUSD, err := valuation.NanoUSD(counts)
+	if err != nil {
+		return nil
+	}
+	return &nanoUSD
+}
+
+// cacheTokenPrices returns the cache write and read components of the
+// text_chat valuation of the offering that serves modelID at the given
+// instant. A nil component is one that the valuation does not declare, or
+// the offering has no complete flat USD valuation at that instant.
+func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string, at time.Time) (write, read *reservation.Component) {
 	if snapshot == nil {
 		return nil, nil
 	}
@@ -813,35 +846,22 @@ func cacheTokenPrices(snapshot *runtimecatalog.RoutableSnapshot, modelID string)
 		return nil, nil
 	}
 	offering, err := snapshot.Offering(route)
-	if err != nil || !offering.Supports(starmapcatalogs.ProviderOperationChatCompletions) ||
-		offering.Service.PromptCache == nil || !*offering.Service.PromptCache ||
-		offering.Pricing == nil || offering.Pricing.Tokens == nil {
+	if err != nil || !offering.Supports(starmapcatalogs.ProviderOperationChatCompletions) {
 		return nil, nil
 	}
-	tokens := offering.Pricing.Tokens
-	if price, known := modelTokenPrice(tokens.CacheWrite); known {
-		write = &price
+	valuation, err := runtimecatalog.TextChatValuation(offering, at)
+	if err != nil {
+		return nil, nil
 	}
-	if price, known := modelTokenPrice(tokens.CacheRead); known {
-		read = &price
+	for _, component := range valuation.Components {
+		switch component.Unit {
+		case string(starmapcatalogs.TokenBillingCacheWrite):
+			write = &component
+		case string(starmapcatalogs.TokenBillingCacheRead):
+			read = &component
+		}
 	}
 	return write, read
-}
-
-// modelTokenPrice reads one per-token rate from the catalog. It reports false
-// when the catalog publishes no known amount, so an absent rate is never read
-// as free.
-func modelTokenPrice(cost *starmapcatalogs.ModelTokenCost) (float64, bool) {
-	if cost == nil {
-		return 0, false
-	}
-	if value, presence := cost.Amount(starmapcatalogs.CostUnitPerToken); presence == starmapcatalogs.ValueKnown {
-		return value, true
-	}
-	if value, presence := cost.Amount(starmapcatalogs.CostUnitPerMillion); presence == starmapcatalogs.ValueKnown {
-		return value / 1_000_000, true
-	}
-	return 0, false
 }
 
 // GetModelEndpoints returns provider endpoints for a specific model

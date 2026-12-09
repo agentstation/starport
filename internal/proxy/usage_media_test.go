@@ -170,15 +170,19 @@ func TestAGeneratedImagePricesAtTheImageRate(t *testing.T) {
 	}
 	tokens := usage.Tokens{Input: 1000, Output: 100, Total: 1100}
 
-	media, reason := mediaCost(pricing, tokens, usage.Media{GeneratedImages: 3})
-	require.Empty(t, reason)
-	require.InDelta(t, 0.12, media, 1e-12)
+	var mediaCharges usageCharges
+	require.Empty(t, mediaCost(pricing, tokens, usage.Media{GeneratedImages: 3}, &mediaCharges))
+	media, err := mediaCharges.nanoUSD()
+	require.NoError(t, err)
+	require.Equal(t, int64(120_000_000), media)
 
 	// The pictures are twelve cents and the tokens are worth a fraction of one,
 	// so a cost that dropped them would be off by two orders of magnitude.
-	text, reason := tokenCost(pricing.Tokens, tokens)
-	require.Empty(t, reason)
-	require.Greater(t, media, text*20)
+	var textCharges usageCharges
+	require.Empty(t, tokenCost(pricing.Tokens, tokens, &textCharges))
+	text, err := textCharges.nanoUSD()
+	require.NoError(t, err)
+	require.Equal(t, int64(3_500_000), text)
 }
 
 // TestAnImageOnlyAnswerNeedsNoTokenPrice states why the two halves are
@@ -189,13 +193,12 @@ func TestAnImageOnlyAnswerNeedsNoTokenPrice(t *testing.T) {
 		Currency:   starmapcatalogs.ModelPricingCurrencyUSD,
 		Operations: &starmapcatalogs.ModelOperationPricing{ImageGen: float(0.04)},
 	}
-	media, reason := mediaCost(pricing, usage.Tokens{}, usage.Media{GeneratedImages: 1})
-	require.Empty(t, reason)
-	require.InDelta(t, 0.04, media, 1e-12)
-
-	text, reason := tokenCost(pricing.Tokens, usage.Tokens{})
-	require.Empty(t, reason)
-	require.Zero(t, text)
+	var charges usageCharges
+	require.Empty(t, mediaCost(pricing, usage.Tokens{}, usage.Media{GeneratedImages: 1}, &charges))
+	require.Empty(t, tokenCost(pricing.Tokens, usage.Tokens{}, &charges))
+	cost, err := charges.nanoUSD()
+	require.NoError(t, err)
+	require.Equal(t, int64(40_000_000), cost)
 }
 
 // TestAnAudioTurnAgainstAPricedOfferingHasNoCost holds the audio rule. The
@@ -253,6 +256,42 @@ func TestATokenPriceInAnotherCurrencyIsNotAUSDCost(t *testing.T) {
 	})
 	require.Nil(t, cost)
 	require.Equal(t, usage.CostReasonNoPricing, reason)
+}
+
+// TestATranscriptionCostIsExact holds the arithmetic of a token-priced
+// transcription. The rate is 0.0375 USD for each million input tokens, and a
+// float64 cannot hold that rate exactly. Eleven tokens cost exactly 412.5
+// nanoUSD, and the one upward rounding gives 413. The float product is a
+// little less than 412.5, so float arithmetic gave 412. Twelve tokens cost
+// exactly 450 nanoUSD, and no rounding adds to an exact figure.
+func TestATranscriptionCostIsExact(t *testing.T) {
+	snapshot, routeID := mediaPricedSnapshot(t, &starmapcatalogs.ModelPricing{
+		Currency: starmapcatalogs.ModelPricingCurrencyUSD,
+		Tokens:   &starmapcatalogs.ModelTokenPricing{Input: priceOf(0.0375), Output: priceOf(0.15)},
+	})
+	for _, test := range []struct {
+		tokens  int
+		nanoUSD int64
+	}{{tokens: 11, nanoUSD: 413}, {tokens: 12, nanoUSD: 450}} {
+		repository := &recordingUsageRepository{}
+		capture := NewUsageCapture(repository)
+		service := &usageCaptureService{capture: capture}
+		request := &TranscriptionRequest{RequestID: "transcription-cost", AccountID: "account", Request: inference.TranscriptionRequest{Model: routeID}}
+		response, err := captureOperation(t.Context(), service, usage.OperationTranscription, request, routeID,
+			func(context.Context, *TranscriptionRequest) (*TranscriptionResponse, error) {
+				return &TranscriptionResponse{ModelUsed: routeID, ProviderUsed: "openai", CatalogSnapshot: snapshot, Response: inference.TranscriptionResponse{
+					Text: "hello", Usage: inference.Usage{InputTokens: test.tokens, TotalTokens: test.tokens},
+				}}, nil
+			})
+		require.NoError(t, err)
+		capture.Flush()
+		records := repository.all()
+		require.Len(t, records, 1)
+		require.Empty(t, records[0].CostUnavailableReason)
+		require.NotNil(t, response.Cost)
+		require.Equal(t, test.nanoUSD, response.Cost.NanoUSD, "%d tokens", test.tokens)
+		require.Equal(t, records[0].Cost, response.Cost)
+	}
 }
 
 // TestATextTurnCarriesNoMediaOnItsRecord states the cost of the field. Every

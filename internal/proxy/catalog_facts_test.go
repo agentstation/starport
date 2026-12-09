@@ -36,51 +36,6 @@ func TestOfferingCacheCapability(t *testing.T) {
 	route, found := plane.Current().ResolveRoute(routeID)
 	require.True(t, found)
 	require.True(t, route.SupportsPromptCache())
-	write, read := cacheTokenPrices(plane.Current(), routeID)
-	require.Equal(t, statedTokenPrice(offering.Pricing.Tokens.CacheWrite), write)
-	require.Equal(t, statedTokenPrice(offering.Pricing.Tokens.CacheRead), read)
-
-	write, read = cacheTokenPrices(nil, routeID)
-	require.Nil(t, write)
-	require.Nil(t, read)
-	write, read = cacheTokenPrices(plane.Current(), "missing/model")
-	require.Nil(t, write)
-	require.Nil(t, read)
-}
-
-// statedTokenPrice is the price for one token that a catalog cost states, or
-// nil when the catalog states none.
-func statedTokenPrice(cost *catalogs.ModelTokenCost) *float64 {
-	price, known := modelTokenPrice(cost)
-	if !known {
-		return nil
-	}
-	return &price
-}
-
-func TestOfferingPriceHasNoFallback(t *testing.T) {
-	write, read := cacheTokenPrices(nil, "provider/model")
-	require.Nil(t, write)
-	require.Nil(t, read)
-
-	client, err := starmap.New()
-	require.NoError(t, err)
-	plane, err := runtimecatalog.Open(client)
-	require.NoError(t, err)
-	providerID, offering := firstOfferingWithoutCachePrice(t, client.Catalog())
-	types := make([]catalogs.EndpointType, 0, len(offering.Endpoints))
-	for _, endpoint := range offering.Endpoints {
-		types = append(types, endpoint.Type)
-	}
-	require.NoError(t, plane.SetAdapter(runtimecatalog.AdapterAvailability{
-		ProviderID: providerID, Registered: true,
-		Operations: offering.Service.Operations, EndpointTypes: types,
-	}))
-	_, found := plane.Current().ResolveRoute(string(providerID) + "/" + string(offering.ProviderModelID))
-	require.True(t, found)
-	write, read = cacheTokenPrices(plane.Current(), string(providerID)+"/"+string(offering.ProviderModelID))
-	require.Nil(t, write)
-	require.Nil(t, read)
 }
 
 func TestSnapshotOnlyDiscovery(t *testing.T) {
@@ -223,29 +178,5 @@ func firstCachePricedOffering(
 		}
 	}
 	t.Fatal("Starmap embedded catalog has no cache-priced offering")
-	return "", catalogs.ProviderOffering{}
-}
-
-func firstOfferingWithoutCachePrice(
-	t *testing.T,
-	source *catalogs.Catalog,
-) (catalogs.ProviderID, catalogs.ProviderOffering) {
-	t.Helper()
-	for _, provider := range source.Providers().List() {
-		offerings, err := source.ProviderOfferings(provider.ID)
-		if err != nil {
-			continue
-		}
-		for _, offering := range offerings {
-			if len(offering.Service.Operations) == 0 || len(offering.Endpoints) == 0 {
-				continue
-			}
-			if offering.Pricing == nil || offering.Pricing.Tokens == nil ||
-				(offering.Pricing.Tokens.CacheWrite == nil && offering.Pricing.Tokens.CacheRead == nil) {
-				return provider.ID, offering
-			}
-		}
-	}
-	t.Fatal("Starmap embedded catalog has no offering without cache pricing")
 	return "", catalogs.ProviderOffering{}
 }

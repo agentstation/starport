@@ -31,14 +31,14 @@ func ImageValuation(offering catalogs.ProviderOffering, operation catalogs.Provi
 			return reservation.Valuation{}, err
 		}
 	}
-	imageComponent, ok := unitPriceComponent(unit, pricing.Operations.ImageUnit)
+	imageComponent, ok := UnitPriceComponent(unit, pricing.Operations.ImageUnit)
 	if !ok {
 		return reservation.Valuation{}, reservation.ErrValuation
 	}
 	imageComponent.Price.PerUnits = per
 	v := reservation.Valuation{Version: reservation.ArithmeticVersion, Components: []reservation.Component{imageComponent}}
 	if *billing.Images.RequestCharge {
-		reqComponent, ok := unitPriceComponent(requestBillingUnit, pricing.Operations.Request)
+		reqComponent, ok := UnitPriceComponent(requestBillingUnit, pricing.Operations.Request)
 		if !ok {
 			return reservation.Valuation{}, reservation.ErrValuation
 		}

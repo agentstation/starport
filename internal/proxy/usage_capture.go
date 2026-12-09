@@ -20,6 +20,7 @@ import (
 	"github.com/agentstation/starport/internal/failure"
 	"github.com/agentstation/starport/internal/guardrails"
 	"github.com/agentstation/starport/internal/inference"
+	"github.com/agentstation/starport/internal/limits/reservation"
 	"github.com/agentstation/starport/internal/router"
 	"github.com/agentstation/starport/internal/telemetry"
 	"github.com/agentstation/starport/internal/usage"
@@ -812,20 +813,48 @@ func usageCost(snapshot *runtimecatalog.RoutableSnapshot, record usage.Record) (
 	// The media half decides first. A media unit the offering does not price
 	// withdraws the whole cost, because the token half of such a turn is the
 	// cheap half and reporting it alone reads as the bill.
-	mediaTotal, reason := mediaCost(offering.Pricing, tokens, units)
-	if reason != "" {
+	var charges usageCharges
+	if reason := mediaCost(offering.Pricing, tokens, units, &charges); reason != "" {
 		return nil, reason
 	}
-	searchTotal, reason := searchUnitCost(offering.Pricing, record.SearchUnits)
-	if reason != "" {
+	if reason := searchUnitCost(offering.Pricing, record.SearchUnits, &charges); reason != "" {
 		return nil, reason
 	}
-	tokenTotal, reason := tokenCost(offering.Pricing.Tokens, tokens)
-	if reason != "" {
+	if reason := tokenCost(offering.Pricing.Tokens, tokens, &charges); reason != "" {
 		return nil, reason
 	}
-	total := tokenTotal + mediaTotal + searchTotal
-	return &usage.Cost{NanoUSD: int64(math.Round(total * 1e9)), Currency: usageCurrency}, ""
+	nanoUSD, err := charges.nanoUSD()
+	if err != nil {
+		return nil, usage.CostReasonInvalidUsage
+	}
+	return &usage.Cost{NanoUSD: nanoUSD, Currency: usageCurrency}, ""
+}
+
+// usageCharges collects the priced units of one turn into one valuation. The
+// valuation keeps the decimal rates of the catalog, multiplies them exactly,
+// and rounds the sum upward to a whole nanoUSD one time. Admission and
+// settlement use the same arithmetic.
+type usageCharges struct {
+	valuation  reservation.Valuation
+	quantities reservation.Quantities
+}
+
+// add records count units at one catalog price.
+func (c *usageCharges) add(count int64, component reservation.Component) {
+	if c.quantities == nil {
+		c.valuation.Version = reservation.ArithmeticVersion
+		c.quantities = reservation.Quantities{}
+	}
+	c.valuation.Components = append(c.valuation.Components, component)
+	c.quantities[component.Unit] = count
+}
+
+// nanoUSD values the collected units. A turn with no priced unit costs zero.
+func (c usageCharges) nanoUSD() (int64, error) {
+	if len(c.valuation.Components) == 0 {
+		return 0, nil
+	}
+	return c.valuation.NanoUSD(c.quantities)
 }
 
 // searchUnitCost prices the rerank half of one turn.
@@ -835,14 +864,19 @@ func usageCost(snapshot *runtimecatalog.RoutableSnapshot, record usage.Record) (
 // projection refuses a rerank offering that publishes no price in the unit it
 // names, so an offering this gateway routes always answers; the reason below
 // covers a snapshot that reached this point without that guard.
-func searchUnitCost(pricing *starmapcatalogs.ModelPricing, searchUnits int64) (float64, string) {
+func searchUnitCost(pricing *starmapcatalogs.ModelPricing, searchUnits int64, charges *usageCharges) string {
 	if searchUnits == 0 {
-		return 0, ""
+		return ""
 	}
-	if pricing.Operations == nil || pricing.Operations.SearchUnit == nil {
-		return 0, usage.CostReasonRerankUnpriced
+	if pricing.Operations == nil {
+		return usage.CostReasonRerankUnpriced
 	}
-	return float64(searchUnits) * *pricing.Operations.SearchUnit, ""
+	component, ok := runtimecatalog.UnitPriceComponent("search_unit", pricing.Operations.SearchUnit)
+	if !ok {
+		return usage.CostReasonRerankUnpriced
+	}
+	charges.add(searchUnits, component)
+	return ""
 }
 
 // mediaCost prices the units no plain token rate describes. It answers with a
@@ -850,33 +884,40 @@ func searchUnitCost(pricing *starmapcatalogs.ModelPricing, searchUnits int64) (f
 // picture billed as free and a spoken minute billed at the text rate are both
 // silent understatements, and providers charge many times the text rate for
 // audio, so a named gap is the honest answer.
-func mediaCost(pricing *starmapcatalogs.ModelPricing, tokens usage.Tokens, units usage.Media) (float64, string) {
-	var total float64
+func mediaCost(pricing *starmapcatalogs.ModelPricing, tokens usage.Tokens, units usage.Media, charges *usageCharges) string {
 	if units.GeneratedImages > 0 {
-		if pricing.Operations == nil || pricing.Operations.ImageGen == nil {
-			return 0, usage.CostReasonMediaUnpriced
+		if pricing.Operations == nil {
+			return usage.CostReasonMediaUnpriced
 		}
-		total += float64(units.GeneratedImages) * *pricing.Operations.ImageGen
+		component, ok := runtimecatalog.UnitPriceComponent("generated_image", pricing.Operations.ImageGen)
+		if !ok {
+			return usage.CostReasonMediaUnpriced
+		}
+		charges.add(units.GeneratedImages, component)
 	}
 	if units.GeneratedVideos > 0 {
 		// Video counts price only declared per-video rates. A duration rate
 		// needs measured duration and a complete billing contract.
-		if pricing.Operations == nil || pricing.Operations.VideoGen == nil || pricing.Operations.InputSecond != nil || pricing.Operations.OutputSecond != nil {
-			return 0, usage.CostReasonMediaUnpriced
+		if pricing.Operations == nil || pricing.Operations.InputSecond != nil || pricing.Operations.OutputSecond != nil {
+			return usage.CostReasonMediaUnpriced
 		}
-		total += float64(units.GeneratedVideos) * *pricing.Operations.VideoGen
+		component, ok := runtimecatalog.UnitPriceComponent("generated_video", pricing.Operations.VideoGen)
+		if !ok {
+			return usage.CostReasonMediaUnpriced
+		}
+		charges.add(units.GeneratedVideos, component)
 	}
 	audioPriced := pricing.Tokens != nil
 	if tokens.AudioInput > 0 && (!audioPriced || pricing.Tokens.AudioInput == nil) {
-		return 0, usage.CostReasonMediaUnpriced
+		return usage.CostReasonMediaUnpriced
 	}
 	if tokens.AudioOutput > 0 && (!audioPriced || pricing.Tokens.AudioOutput == nil) {
-		return 0, usage.CostReasonMediaUnpriced
+		return usage.CostReasonMediaUnpriced
 	}
-	return total, ""
+	return ""
 }
 
-// tokenCost prices the token half of one turn. It returns zero without a
+// tokenCost prices the token half of one turn. It adds nothing and gives no
 // reason when the turn reported no tokens, because an image-only answer is
 // priced entirely by mediaCost and an offering that generates pictures need
 // not publish a token rate at all.
@@ -884,12 +925,12 @@ func mediaCost(pricing *starmapcatalogs.ModelPricing, tokens usage.Tokens, units
 // tokenCost prices each token class at its own catalog rate. If the turn used
 // a class that has no published rate, tokenCost withdraws the whole cost. The
 // input rate is not a cache rate, and a guess reads as the bill.
-func tokenCost(prices *starmapcatalogs.ModelTokenPricing, tokens usage.Tokens) (float64, string) {
+func tokenCost(prices *starmapcatalogs.ModelTokenPricing, tokens usage.Tokens, charges *usageCharges) string {
 	if tokens.Input == 0 && tokens.Output == 0 && tokens.Total == 0 {
-		return 0, ""
+		return ""
 	}
 	if prices == nil {
-		return 0, usage.CostReasonNoPricing
+		return usage.CostReasonNoPricing
 	}
 	// Audio, cache reads, and cache writes are all shares of the totals rather
 	// than additions to them. Each one is subtracted from the plain share and
@@ -902,28 +943,28 @@ func tokenCost(prices *starmapcatalogs.ModelTokenPricing, tokens usage.Tokens) (
 	if plainOutput < 0 {
 		plainOutput = 0
 	}
-	var total float64
 	for _, class := range []struct {
+		unit  string
 		count int64
 		rate  *starmapcatalogs.ModelTokenCost
 	}{
-		{uncachedInput, prices.Input},
-		{tokens.CacheRead, prices.CacheRead},
-		{tokens.CacheWrite, prices.CacheWrite},
-		{tokens.AudioInput, prices.AudioInput},
-		{plainOutput, prices.Output},
-		{tokens.AudioOutput, prices.AudioOutput},
+		{string(starmapcatalogs.TokenBillingInput), uncachedInput, prices.Input},
+		{string(starmapcatalogs.TokenBillingCacheRead), tokens.CacheRead, prices.CacheRead},
+		{string(starmapcatalogs.TokenBillingCacheWrite), tokens.CacheWrite, prices.CacheWrite},
+		{"audio_input", tokens.AudioInput, prices.AudioInput},
+		{string(starmapcatalogs.TokenBillingOutput), plainOutput, prices.Output},
+		{"audio_output", tokens.AudioOutput, prices.AudioOutput},
 	} {
 		if class.count == 0 {
 			continue
 		}
-		rate, known := modelTokenPrice(class.rate)
-		if !known {
-			return 0, usage.CostReasonNoPricing
+		component, ok := runtimecatalog.TokenPriceComponent(class.unit, class.rate)
+		if !ok {
+			return usage.CostReasonNoPricing
 		}
-		total += float64(class.count) * rate
+		charges.add(class.count, component)
 	}
-	return total, ""
+	return ""
 }
 
 // fallbackRequestID mints a random identifier when the transport supplied

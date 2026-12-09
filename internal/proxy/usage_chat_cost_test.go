@@ -53,6 +53,17 @@ func textChatContract() (*starmapcatalogs.ModelBilling, *starmapcatalogs.ModelPr
 // attempt, so the cost on the record comes from the router's real path.
 func chatCostRouting(t *testing.T, billing *starmapcatalogs.ModelBilling, pricing *starmapcatalogs.ModelPricing, connector connectors.Connector) (routepkg.ModelRouter, context.Context) {
 	t.Helper()
+	lease := &servingRuntimeLease{
+		cacheRuntimeLease: &cacheRuntimeLease{snapshot: chatCostSnapshot(t, billing, pricing)},
+		connector:         connector,
+	}
+	return routepkg.New(nil), connectors.ContextWithRuntimeLease(context.Background(), lease)
+}
+
+// chatCostSnapshot publishes one synthetic chat offering, acme/opaque-chat,
+// with the given billing declaration and prices.
+func chatCostSnapshot(t *testing.T, billing *starmapcatalogs.ModelBilling, pricing *starmapcatalogs.ModelPricing) *runtimecatalog.RoutableSnapshot {
+	t.Helper()
 	builder := starmapcatalogs.NewEmpty()
 	require.NoError(t, builder.SetAuthor(starmapcatalogs.Author{ID: "author", Name: "Author"}))
 	features := &starmapcatalogs.ModelFeatures{Modalities: starmapcatalogs.ModelModalities{
@@ -94,11 +105,7 @@ func chatCostRouting(t *testing.T, billing *starmapcatalogs.ModelBilling, pricin
 		EndpointTypes: []starmapcatalogs.EndpointType{starmapcatalogs.EndpointTypeOpenAI},
 	}))
 	require.Len(t, plane.Current().RoutesForProvider("acme"), 1)
-	lease := &servingRuntimeLease{
-		cacheRuntimeLease: &cacheRuntimeLease{snapshot: plane.Current()},
-		connector:         connector,
-	}
-	return routepkg.New(nil), connectors.ContextWithRuntimeLease(context.Background(), lease)
+	return plane.Current()
 }
 
 // meteredConnector answers each chat with one fixed provider usage report.
