@@ -48,6 +48,8 @@ github.com/agentstation/starmap v0.17.6-0.20261207092040-2fa533b53ce0 h1:PORkQYh
 github.com/agentstation/starmap v0.17.6-0.20261207092040-2fa533b53ce0/go.mod h1:KH9m2BeuaTlTeHsod1pXwMIwbRfPLsvdZ7HOFVQT/CI=
 github.com/agentstation/starmap v0.17.6-0.20261208063204-75d08babf342 h1:ohn9yFxERAp8cQUHWYSy4ocZiqrwW1SubOoUKQCrn4I=
 github.com/agentstation/starmap v0.17.6-0.20261208063204-75d08babf342/go.mod h1:KH9m2BeuaTlTeHsod1pXwMIwbRfPLsvdZ7HOFVQT/CI=
+github.com/agentstation/starmap v0.17.6-0.20261209005436-0faef496908c h1:ZEjAAT8GnxZHkxYqxW0uwAsuKgV6Ikqoua/b6B0a8Ow=
+github.com/agentstation/starmap v0.17.6-0.20261209005436-0faef496908c/go.mod h1:KH9m2BeuaTlTeHsod1pXwMIwbRfPLsvdZ7HOFVQT/CI=
 github.com/agentstation/utc v0.2.0 h1:zKeYoUA65am9lL9k70iKDci17hXlt9l+N9OCAJvD/Wk=
 github.com/agentstation/utc v0.2.0/go.mod h1:6/sYtnBRR4MhH8Oj9JTG9buSeBgWA9c1ppctsY1nFa8=
 github.com/agentstation/uuidkey v1.2.0 h1:kR6oaO5irgmo3Nbp0/y68SFFAGSzObLY6x44m5/ff24=
