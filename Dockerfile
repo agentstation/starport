@@ -19,7 +19,7 @@ RUN if [ "$COMMIT" != unknown ]; then export STARPORT_DOCS_COMMIT="$COMMIT"; fi 
 
 FROM --platform=$BUILDPLATFORM ghcr.io/agentstation/fixtures/golang@sha256:85dc1069ac644ea3c527b177303a406eb3358192816cd7f9e5848eb658851673 AS build
 
-ENV GOTOOLCHAIN=go1.27.4
+ENV GOTOOLCHAIN=go1.27.5
 
 ARG TARGETOS
 ARG TARGETARCH

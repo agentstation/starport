@@ -40,7 +40,7 @@ starport --version`,
   {
     id: 'source',
     title: 'Source',
-    note: 'Go 1.27.4 · Node.js 24 · pnpm 11.22.0',
+    note: 'Go 1.27.5 · Node.js 24 · pnpm 11.22.0',
     command: `git clone https://github.com/agentstation/starport.git
 cd starport
 make build

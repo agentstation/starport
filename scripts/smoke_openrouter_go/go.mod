@@ -1,6 +1,6 @@
 module github.com/agentstation/starport/scripts/smoke_openrouter_go
 
-go 1.27.4
+go 1.27.5
 
 require github.com/OpenRouterTeam/go-sdk v0.7.32
 

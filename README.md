@@ -104,7 +104,7 @@ CI tests each release archive on a native runner for each supported target.
 The job checks the checksum and the version and runs the two catalog commands below.
 It also starts a temporary gateway and stops it.
 
-To build from source, install Go 1.27.4, Node.js 24, and pnpm 11.22.0.
+To build from source, install Go 1.27.5, Node.js 24, and pnpm 11.22.0.
 
 Starport and Starmap use the same exact Go version for development, CI, and releases.
 Qualify future upgrades across both repositories and update their pins together.
