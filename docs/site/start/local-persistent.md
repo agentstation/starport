@@ -29,7 +29,7 @@ fi
 
 The other commands call `starport`. After you extract an archive, copy the binary to a directory on your `PATH`, for example `sudo install -m 0755 ./starport /usr/local/bin/starport`. You can also type `./starport` in place of `starport`.
 
-To build from source, install Go 1.27.4, Node.js 24, and pnpm 11.22.0. Then run these commands:
+To build from source, install Go 1.27.5, Node.js 24, and pnpm 11.22.0. Then run these commands:
 
 ```bash
 git clone https://github.com/agentstation/starport.git

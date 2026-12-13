@@ -1,4 +1,4 @@
-export GOTOOLCHAIN := go1.27.4
+export GOTOOLCHAIN := go1.27.5
 
 # Starport Makefile
 MAKEFLAGS += --no-print-directory
