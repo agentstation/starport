@@ -5,10 +5,10 @@ Starport is an LLM inference gateway. It provides OpenAI-compatible routes at
 
 ## Work control
 
-- Read `docs/TASKS.md` before a task. It is the status source of truth.
+- Use `docs/TASKS.md` to select, resume, or update roadmap work.
 - Read `docs/ARCHITECTURE.md` before an architecture change.
-- Follow the active durable plan when one exists. Keep its ledger and proof
-  records current.
+- For work that an active plan covers, follow that plan and update its
+  ledger and evidence as work completes.
 - Preserve unrelated worktree changes.
 - Prefer direct breaking changes before the first release. Do not add legacy
   provider names, storage prefixes, or compatibility paths.
@@ -27,15 +27,14 @@ Starport is an LLM inference gateway. It provides OpenAI-compatible routes at
 - Keep catalog-acquisition credentials separate from inference credentials.
 - Keep gateway API keys separate from provider credentials. A gateway API key
   authenticates a caller to Starport. A provider credential pays a provider.
-- Use BYOK only for a provider credential an account brings for itself. A
-  provider credential the operator shares with the deployment's accounts is a
-  shared credential, and one read from the process environment is an
-  environment credential.
+- BYOK means the account supplies its own provider credential.
+  The operator supplies shared credentials. The process environment supplies
+  environment credentials.
 - Keep Starmap acquisition, source, and sync option imports in
   `internal/catalog`. Application composition uses the catalog-owned refresh
   contract.
 
-## Concept seams
+## Module responsibilities
 
 - Put canonical inference types in `internal/inference`.
 - Put catalog projection and generation rules in `internal/catalog`.
@@ -118,45 +117,47 @@ bash scripts/smoke-openrouter-sdks.sh
 `../starmap` by default. Set `CATALOG_DRIVEN_STARMAP_ROOT` to select another
 tree, such as the published module that CI resolves.
 
-Add contract tests at each changed seam. Do not weaken tests or verification
+Add contract tests at each changed boundary. Do not weaken tests or verification
 guards to hide a defect. Report skipped optional SDK checks as `UNVERIFIED`.
-This list holds every gate that blocks a pull request except the three that
-need a release build: `verify-release-binaries.sh`, `verify-release-archives.sh`,
-and `verify-homebrew-cask.sh` read a goreleaser `dist` tree, so the Release
-Snapshot job owns them. Keep the list and the required CI jobs in step. A gate
+
+This list covers all PR gates except three release checks. The Release
+Snapshot job owns them. They read the goreleaser `dist` tree.
+The checks are `verify-release-binaries.sh`, `verify-release-archives.sh`,
+and `verify-homebrew-cask.sh`.
+
+Keep the list and the required CI jobs in step. A gate
 that no workflow runs cannot report a regression.
 
 `scripts/verify-openrouter-parity.sh` guards the shipped OpenRouter parity
 surface (conditions `ORP-V01` through `ORP-V17`) and runs in CI. It grows only
 when OpenRouter publishes a route outside the media surface.
 
-`scripts/verify-auth-onboarding.sh` guards the separation of the credential
-ideas: a gateway API key authenticates and owns nothing else, a provider
-credential comes from the environment, the operator's shared plane, or an
-account, only the account one is BYOK, authentication is required unless an operator disables it,
-and the console reaches the gateway without holding a gateway key. It is
+`scripts/verify-auth-onboarding.sh` checks credential boundaries. Gateway keys only
+authenticate callers. The console needs no gateway key. The gateway requires
+authentication unless the operator disables it.
+
+Only account credentials
+qualify as BYOK. The process environment and operator can also supply credentials. It is
 terminal at 26 conditions (`AON-V01` through `AON-V26`) and runs in CI.
 
-`scripts/verify-console-session-grants.sh` guards how a console session is
-minted: one registered set of grants, two machine-local ones that ship (a
-launch ticket and the local admin token a reader pastes), an identity grant
-that ships inert and is filled only when an operator configures an identity
-provider (`internal/identity` performs the OAuth dance and the composition
-root fills the slot), one first-contact page outside the shell that states
-its trust scope, and the words *sign in* reserved for the identity grant's
-own surfaces alone. It is terminal at 16 conditions (`CSG-V01` through
+`scripts/verify-console-session-grants.sh` checks one registry of console session grants.
+Local grants accept launch tickets and pasted local admin tokens. The identity
+grant stays inactive until an operator configures a provider. Then
+`internal/identity` handles OAuth and the composition root supplies the grant.
+
+The first page outside the shell states its trust scope. Only identity grant
+surfaces use the words *sign in*. It is terminal at 16 conditions (`CSG-V01` through
 `CSG-V16`) and runs in CI.
 
-`scripts/verify-model-modalities.sh` guards the media surface: the modality
-vocabulary, the operation set, the catalog projection that names what each
-offering serves, the eight dedicated media routes, the two media scopes, and
-the console facet that reads output modalities. It is terminal at 26 conditions
+`scripts/verify-model-modalities.sh` checks modality terms, operations, and
+the catalog mapping for each offering. It checks eight media routes, two media
+scopes, and the console filter for output modalities. It is terminal at 26 conditions
 (`MMD-V01` through `MMD-V26`) and runs in CI.
 
-`scripts/verify-files-api.sh` guards the file store: the five routes and their
-two scopes, the record and byte split across `internal/files` and
-`internal/blob`, both backends, the retention window, the stored-byte bound,
-the stored file reference a chat request carries, and the console file view. It
+`scripts/verify-files-api.sh` checks five routes and two scopes. It checks
+records in `internal/files` and bytes in `internal/blob` across both backends.
+It covers retention, byte limits, stored file references in chat requests,
+and the console file view. It
 is terminal at 22 conditions (`FIL-V01` through `FIL-V22`) and runs in CI.
 
 `scripts/verify-async-media-jobs.sh` guards the asynchronous job surface. It
@@ -190,32 +191,32 @@ stated meaning, so a new media route does not move it. Re-open the split when Op
 the parity gate already guards.
 
 `scripts/verify-credential-sharing.sh` guards the credential-sharing and
-identity campaign. It covers the relational contract in `internal/sqlstore`
-(embedded SQLite with a PostgreSQL or MySQL connect), the many shared
-credentials per provider with per-credential grants in
-`internal/providers/keyring`, the operator BYOK policy and account provider
-and model access in `internal/account`, account templates that stamp
-creation defaults, the people plane in `internal/identity` (users, teams,
-and account grants acquired through gothic OAuth or WorkOS SSO), and the
-console surfaces that render them. It is terminal at 23 conditions
+identity campaign. It checks SQLite, PostgreSQL, and MySQL in `internal/sqlstore`.
+It covers multiple credentials per provider and grants per credential in
+`internal/providers/keyring`. It checks operator BYOK policy and account
+access to providers and models in `internal/account`.
+
+It covers account
+template defaults and users, teams, and account grants in `internal/identity`
+through gothic OAuth or WorkOS SSO. It also checks the console views. It is terminal at 23 conditions
 (`CSH-V01` through `CSH-V23`) and runs in CI.
 
 `scripts/verify-enterprise-readiness.sh` guards the enterprise-readiness
-campaign. It covers telemetry export (Prometheus metrics, distributed
-traces, usage export), the audit log, webhooks, the moderation and
-guardrail surfaces, team budgets, the semantic cache, preset revisions,
-the agent surface (the catalog verbs and the embedded skill), and the
-IDENTITY-001 repair in the `internal/apikey` hash index. It is terminal
+campaign. It covers Prometheus metrics, distributed traces, usage export,
+the audit log, webhooks, moderation, and guardrails. It also checks team
+budgets, the semantic cache, preset revisions, catalog verbs, and the embedded
+skill. It covers the IDENTITY-001 repair in the `internal/apikey` hash index. It is terminal
 at 33 conditions (`ENR-V01` through `ENR-V33`) and runs in CI.
 
 A console change runs `pnpm -C console lint` and fixes every error before the
-other checks. The lint enforces the ownership rule in `DESIGN.md`: a component
-under `console/src/components/ui` owns its styling, a call site adds layout
-alone, and a dynamic value is a CSS custom property, not an inline style. Add
-a variant or a size to the component; do not disable a rule at a call site.
-The shadcn skill lives at `.agents/skills/shadcn` (canonical, pinned by
-`skills-lock.json`; `.claude/skills/shadcn` is a symlink). Read it before a
-console change.
+other checks. Follow `DESIGN.md`. Components in `console/src/components/ui`
+own their styles.
+
+Call sites add layout only. Use CSS custom properties for
+dynamic values. Add variants or sizes to components. Keep lint rules active.
+
+Read `.agents/skills/shadcn` before console changes. The lock file
+`skills-lock.json` pins this skill. The Claude directory links to it.
 
 Use branches with the `codex/` prefix unless the task gives another name. Use
 pull requests as the primary repository update method.
