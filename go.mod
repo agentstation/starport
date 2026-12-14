@@ -8,7 +8,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets v1.5.1
-	github.com/agentstation/starmap v0.17.6-0.20261209005436-0faef496908c
+	github.com/agentstation/starmap v0.17.6-0.20261214073312-cf2b88811027
 	github.com/agentstation/utc v0.2.0
 	github.com/agentstation/uuidkey v1.2.0
 	github.com/aws/aws-sdk-go-v2 v1.49.0
