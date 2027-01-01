@@ -652,7 +652,7 @@ See the [development guide](DEVELOPMENT.md) and
 
 ## License and security
 
-Copyright 2025-2026 AgentStation, AGPL-3.0-only. See [LICENSE](LICENSE).
+Copyright 2025-2027 AgentStation, AGPL-3.0-only. See [LICENSE](LICENSE).
 
 By default, Starport sends no telemetry. An operator can configure OTLP trace
 export and an HTTP usage export sink. The default `public` catalog source polls the
